@@ -16,33 +16,78 @@ export type Database = {
     Tables: {
       questions: {
         Row: {
-          answer: number
+          answer: number | null
           created_at: string
           created_by: string
           grade: number
           id: string
-          options: string[]
+          kind: string
+          options: string[] | null
           question: string
           subject: string
         }
         Insert: {
-          answer: number
+          answer?: number | null
           created_at?: string
           created_by?: string
           grade: number
           id?: string
-          options: string[]
+          kind?: string
+          options?: string[] | null
           question: string
           subject: string
         }
         Update: {
-          answer?: number
+          answer?: number | null
           created_at?: string
           created_by?: string
           grade?: number
           id?: string
-          options?: string[]
+          kind?: string
+          options?: string[] | null
           question?: string
+          subject?: string
+        }
+        Relationships: []
+      }
+      submissions: {
+        Row: {
+          created_at: string
+          essays: Json
+          final_score: number | null
+          grade: number
+          graded_at: string | null
+          id: string
+          mc_correct: number
+          mc_total: number
+          student_name: string
+          student_no: string
+          subject: string
+        }
+        Insert: {
+          created_at?: string
+          essays?: Json
+          final_score?: number | null
+          grade: number
+          graded_at?: string | null
+          id?: string
+          mc_correct?: number
+          mc_total?: number
+          student_name: string
+          student_no: string
+          subject: string
+        }
+        Update: {
+          created_at?: string
+          essays?: Json
+          final_score?: number | null
+          grade?: number
+          graded_at?: string | null
+          id?: string
+          mc_correct?: number
+          mc_total?: number
+          student_name?: string
+          student_no?: string
           subject?: string
         }
         Relationships: []
