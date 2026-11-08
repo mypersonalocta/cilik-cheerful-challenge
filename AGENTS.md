@@ -31,3 +31,4 @@ use the editor.
 
 - Exam questions live in the `questions` table (per grade + subject); the student page falls back to built-in samples in src/lib/exam.ts when none exist, so the exam always works.
 - Any signed-in account is treated as a teacher; teachers can only edit/delete their own questions (RLS).
+- Student exam results (incl. essay answers) are saved to `submissions`; teachers grade essays 0–100 and the final score is the average over all questions (see finalScore).
