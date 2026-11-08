@@ -61,11 +61,11 @@ function Index() {
     const r = score(qs, answers);
     const es = qs.map((q, i) => ({ q, i })).filter((x) => x.q.kind === "esai")
       .map((x) => ({ question_id: x.q.id, question: x.q.q, answer: essays[x.i] ?? "", score: null }));
-    void supabase.from("submissions").insert({
+    supabase.from("submissions").insert({
       grade: kelas!, subject: subject!, student_name: name.trim(), student_no: no.trim(),
       mc_correct: r.correct, mc_total: r.total, essays: es,
       final_score: es.length ? null : r.value,
-    });
+    }).then(({ error }) => { if (error) console.error("Gagal mengirim hasil", error); });
   };
   const reset = () => { setStep(1); setSubject(null); setKelas(null); };
 
