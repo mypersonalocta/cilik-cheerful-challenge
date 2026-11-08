@@ -15,6 +15,13 @@
       "when": 1794134827781,
       "tag": "0001_more_subjects",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1794135466354,
+      "tag": "0002_essay_and_submissions",
+      "breakpoints": true
     }
   ]
 }

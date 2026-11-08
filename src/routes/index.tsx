@@ -30,6 +30,7 @@ function Index() {
   const [kelas, setKelas] = useState<number | null>(null);
   const [subject, setSubject] = useState<Subject | null>(null);
   const [answers, setAnswers] = useState<(number | null)[]>([]);
+  const [essays, setEssays] = useState<string[]>([]);
   const [idx, setIdx] = useState(0);
   const [left, setLeft] = useState(EXAM_MINUTES * 60);
 
@@ -38,25 +39,40 @@ function Index() {
 
   useEffect(() => {
     if (step !== 3) return;
-    const t = setInterval(() => setLeft((s) => (s <= 1 ? (setStep(4), 0) : s - 1)), 1000);
+    const t = setInterval(() => setLeft((s) => (s <= 1 ? 0 : s - 1)), 1000);
     return () => clearInterval(t);
   }, [step]);
 
   const start = async () => {
     if (!subject || !kelas) return;
     setLoading(true);
-    const { data } = await supabase.from("questions").select("question, options, answer").eq("grade", kelas).eq("subject", subject).order("created_at");
+    const { data } = await supabase.from("questions").select("id, kind, question, options, answer").eq("grade", kelas).eq("subject", subject).order("created_at");
     setLoading(false);
-    const list: Question[] = data && data.length > 0 ? data.map((d) => ({ q: d.question, options: d.options, answer: d.answer })) : QUESTIONS[subject];
+    const list: Question[] = data && data.length > 0 ? data.map((d) => ({ id: d.id, kind: d.kind as "pg" | "esai", q: d.question, options: d.options ?? [], answer: d.answer ?? -1 })) : QUESTIONS[subject];
     setQs(list);
     setAnswers(list.map(() => null));
+    setEssays(list.map(() => ""));
     setIdx(0);
     setLeft(EXAM_MINUTES * 60);
     setStep(3);
   };
+  const finish = () => {
+    setStep(4);
+    const r = score(qs, answers);
+    const es = qs.map((q, i) => ({ q, i })).filter((x) => x.q.kind === "esai")
+      .map((x) => ({ question_id: x.q.id, question: x.q.q, answer: essays[x.i] ?? "", score: null }));
+    supabase.from("submissions").insert({
+      grade: kelas!, subject: subject!, student_name: name.trim(), student_no: no.trim(),
+      mc_correct: r.correct, mc_total: r.total, essays: es,
+      final_score: es.length ? null : r.value,
+    }).then(({ error }) => { if (error) console.error("Gagal mengirim hasil", error); });
+  };
   const reset = () => { setStep(1); setSubject(null); setKelas(null); };
 
+  useEffect(() => { if (step === 3 && left === 0) finish(); }, [left, step]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const result = score(qs, answers);
+  const essayCount = qs.filter((q) => q.kind === "esai").length;
   const mm = String(Math.floor(left / 60)).padStart(2, "0");
   const ss = String(left % 60).padStart(2, "0");
 
@@ -153,12 +169,15 @@ function Index() {
               </div>
               <div className="flex gap-1">
                 {qs.map((_, i) => (
-                  <button key={i} onClick={() => setIdx(i)} aria-label={`Soal ${i + 1}`} className={`h-2 flex-1 rounded-full ${i === idx ? "bg-accent" : answers[i] !== null ? "bg-primary" : "bg-muted"}`} />
+                  <button key={i} onClick={() => setIdx(i)} aria-label={`Soal ${i + 1}`} className={`h-2 flex-1 rounded-full ${i === idx ? "bg-accent" : answers[i] !== null || essays[i]?.trim() ? "bg-primary" : "bg-muted"}`} />
                 ))}
               </div>
               <p className="text-lg font-semibold">{qs[idx].q}</p>
               <div className="grid gap-2">
-                {qs[idx].options.map((o, i) => (
+                {qs[idx].kind === "esai" ? (
+                  <textarea rows={6} value={essays[idx]} onChange={(e) => setEssays((a) => a.map((v, j) => (j === idx ? e.target.value : v)))}
+                    placeholder="Tulis jawabanmu di sini…" className="w-full rounded-2xl border-2 border-input bg-background p-4 outline-none focus:border-ring" />
+                ) : qs[idx].options.map((o, i) => (
                   <button key={o} onClick={() => setAnswers((a) => a.map((v, j) => (j === idx ? i : v)))} className={chip(answers[idx] === i)}>
                     {String.fromCharCode(65 + i)}. {o}
                   </button>
@@ -169,7 +188,7 @@ function Index() {
                 {idx < qs.length - 1 ? (
                   <button onClick={() => setIdx(idx + 1)} className={`${btn} flex-1 bg-primary text-primary-foreground`}>Berikutnya</button>
                 ) : (
-                  <button onClick={() => setStep(4)} className={`${btn} flex-1 bg-accent text-accent-foreground`}>Selesai</button>
+                  <button onClick={finish} className={`${btn} flex-1 bg-accent text-accent-foreground`}>Selesai</button>
                 )}
               </div>
             </div>
@@ -180,9 +199,10 @@ function Index() {
               <h2 className="text-2xl font-bold">Hebat, {name}! 🎉</h2>
               <p className="text-muted-foreground">No. {no} · Kelas {kelas} · {SUBJECTS.find((s) => s.id === subject)?.name}</p>
               <div className="mx-auto flex h-36 w-36 items-center justify-center rounded-full bg-secondary text-5xl font-bold text-secondary-foreground shadow-pop font-display">
-                {result.value}
+                {result.total ? result.value : "—"}
               </div>
-              <p className="font-semibold">Benar {result.correct} dari {result.total} soal</p>
+              <p className="font-semibold">Pilihan ganda: benar {result.correct} dari {result.total} soal</p>
+              {essayCount > 0 && <p className="rounded-xl bg-muted p-3 text-sm">Ada {essayCount} soal esai yang akan dinilai oleh guru. Nilai akhir menyusul.</p>}
               <p className="text-muted-foreground">{result.value >= 80 ? "Luar biasa! Pertahankan ya." : result.value >= 60 ? "Bagus! Terus berlatih." : "Jangan menyerah, ayo coba lagi!"}</p>
               <button onClick={reset} className={`${btn} w-full bg-primary text-primary-foreground`}>Ulangi simulasi</button>
             </div>
