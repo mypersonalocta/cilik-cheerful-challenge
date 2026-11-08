@@ -30,6 +30,7 @@ function GuruPage() {
   const [q, setQ] = useState("");
   const [opts, setOpts] = useState(["", "", "", ""]);
   const [answer, setAnswer] = useState(0);
+  const [kind, setKind] = useState<"pg" | "esai">("pg");
   const [err, setErr] = useState<string | null>(null);
 
   const key = ["questions", grade, subject];
@@ -45,8 +46,13 @@ function GuruPage() {
   const add = async (e: React.FormEvent) => {
     e.preventDefault();
     setErr(null);
-    if (!q.trim() || opts.some((o) => !o.trim())) return setErr("Isi pertanyaan dan keempat pilihan jawaban.");
-    const { error } = await supabase.from("questions").insert({ grade, subject, question: q.trim(), options: opts.map((o) => o.trim()), answer });
+    if (!q.trim()) return setErr("Isi pertanyaannya dulu.");
+    if (kind === "pg" && opts.some((o) => !o.trim())) return setErr("Isi keempat pilihan jawaban.");
+    const { error } = await supabase.from("questions").insert(
+      kind === "pg"
+        ? { grade, subject, kind, question: q.trim(), options: opts.map((o) => o.trim()), answer }
+        : { grade, subject, kind, question: q.trim(), options: null, answer: null },
+    );
     if (error) return setErr("Gagal menyimpan soal.");
     setQ(""); setOpts(["", "", "", ""]); setAnswer(0);
     qc.invalidateQueries({ queryKey: key });
@@ -72,7 +78,10 @@ function GuruPage() {
           <h1 className="text-3xl font-bold">Kelola Soal</h1>
           <p className="truncate text-sm text-muted-foreground">{user.email}</p>
         </div>
+        <div className="flex flex-col gap-2">
+        <Link to="/guru/nilai" className="rounded-xl bg-primary px-3 py-2 text-center text-sm font-semibold text-primary-foreground">Penilaian</Link>
         <button onClick={signOut} className="rounded-xl border-2 border-border bg-card px-3 py-2 text-sm font-semibold">Keluar</button>
+        </div>
       </header>
 
       <section className="space-y-3 rounded-3xl border-2 border-border bg-card p-5 shadow-pop">
@@ -88,8 +97,12 @@ function GuruPage() {
 
       <form onSubmit={add} className="space-y-4 rounded-3xl border-2 border-border bg-card p-5 shadow-pop">
         <h2 className="text-xl font-bold">Tambah soal · Kelas {grade}</h2>
+        <div className="grid grid-cols-2 gap-2">
+          <button type="button" onClick={() => setKind("pg")} className={chip(kind === "pg")}>Pilihan ganda</button>
+          <button type="button" onClick={() => setKind("esai")} className={chip(kind === "esai")}>Esai</button>
+        </div>
         <label className="block font-semibold">Pertanyaan<textarea rows={3} value={q} onChange={(e) => setQ(e.target.value)} className={input} /></label>
-        <div className="space-y-2">
+        {kind === "esai" ? <p className="text-sm text-muted-foreground">Jawaban esai murid akan Anda nilai di halaman Penilaian.</p> : <div className="space-y-2">
           <p className="text-sm text-muted-foreground">Ketuk huruf untuk menandai jawaban benar.</p>
           {opts.map((o, i) => (
             <div key={i} className="flex items-center gap-2">
@@ -100,7 +113,7 @@ function GuruPage() {
               <input value={o} onChange={(e) => setOpts(opts.map((v, j) => (j === i ? e.target.value : v)))} placeholder={`Pilihan ${String.fromCharCode(65 + i)}`} className={`${input} mt-0`} />
             </div>
           ))}
-        </div>
+        </div>}
         {err && <p className="text-sm font-semibold text-destructive">{err}</p>}
         <button className="w-full rounded-2xl bg-accent px-6 py-3 font-bold text-accent-foreground shadow-pop">Simpan soal</button>
       </form>
@@ -112,11 +125,11 @@ function GuruPage() {
         ) : list.map((it, n) => (
           <div key={it.id} className="rounded-2xl border-2 border-border bg-card p-4">
             <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-3">
-              <p className="font-semibold">{n + 1}. {it.question}</p>
+              <p className="font-semibold">{n + 1}. {it.question} {it.kind === "esai" && <span className="ml-1 rounded-full bg-secondary px-2 py-0.5 text-xs text-secondary-foreground">Esai</span>}</p>
               {it.created_by === user.id && <button onClick={() => remove(it.id)} className="text-sm font-semibold text-destructive">Hapus</button>}
             </div>
             <ul className="mt-2 grid gap-1 text-sm sm:grid-cols-2">
-              {it.options.map((o, i) => <li key={i} className={i === it.answer ? "font-bold text-success" : ""}>{String.fromCharCode(65 + i)}. {o}{i === it.answer && " ✓"}</li>)}
+              {(it.options ?? []).map((o, i) => <li key={i} className={i === it.answer ? "font-bold text-success" : ""}>{String.fromCharCode(65 + i)}. {o}{i === it.answer && " ✓"}</li>)}
             </ul>
           </div>
         ))}

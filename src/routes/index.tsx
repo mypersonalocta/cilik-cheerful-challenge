@@ -199,7 +199,7 @@ function Index() {
               <h2 className="text-2xl font-bold">Hebat, {name}! 🎉</h2>
               <p className="text-muted-foreground">No. {no} · Kelas {kelas} · {SUBJECTS.find((s) => s.id === subject)?.name}</p>
               <div className="mx-auto flex h-36 w-36 items-center justify-center rounded-full bg-secondary text-5xl font-bold text-secondary-foreground shadow-pop font-display">
-                {result.value}
+                {result.total ? result.value : "—"}
               </div>
               <p className="font-semibold">Pilihan ganda: benar {result.correct} dari {result.total} soal</p>
               {essayCount > 0 && <p className="rounded-xl bg-muted p-3 text-sm">Ada {essayCount} soal esai yang akan dinilai oleh guru. Nilai akhir menyusul.</p>}
