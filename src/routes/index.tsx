@@ -113,7 +113,7 @@ function Index() {
               </div>
               <div>
                 <p className="mb-2 font-semibold">Pilih mata pelajaran</p>
-                <div className="grid gap-2">
+                <div className="grid grid-cols-2 gap-2">
                   {SUBJECTS.map((s) => (
                     <button key={s.id} onClick={() => setSubject(s.id)} className={chip(subject === s.id)}>
                       {s.name}<span className="block text-sm font-normal opacity-80">{s.desc}</span>

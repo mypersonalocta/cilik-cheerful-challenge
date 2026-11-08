@@ -81,7 +81,7 @@ function GuruPage() {
           {[1, 2, 3, 4, 5, 6].map((k) => <button key={k} onClick={() => setGrade(k)} className={chip(grade === k)}>{k}</button>)}
         </div>
         <p className="font-semibold">Mata pelajaran</p>
-        <div className="grid gap-2 sm:grid-cols-3">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           {SUBJECTS.map((s) => <button key={s.id} onClick={() => setSubject(s.id)} className={chip(subject === s.id)}>{s.name}</button>)}
         </div>
       </section>

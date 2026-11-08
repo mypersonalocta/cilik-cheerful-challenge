@@ -8,6 +8,13 @@
       "when": 1794134336337,
       "tag": "0000_create_questions",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1794134827781,
+      "tag": "0001_more_subjects",
+      "breakpoints": true
     }
   ]
 }
