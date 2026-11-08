@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { supabase } from "@/integrations/supabase/client";
 import { useEffect, useState } from "react";
 import hero from "@/assets/exam-classroom.jpg";
+import logo from "@/assets/logo-sekolah.png";
 import { EXAM_MINUTES, QUESTIONS, SUBJECTS, score, type Question, type Subject } from "@/lib/exam";
 
 export const Route = createFileRoute("/")({
@@ -60,14 +61,20 @@ function Index() {
   const ss = String(left % 60).padStart(2, "0");
 
   return (
-    <main className="min-h-screen px-4 py-6 md:py-12">
+    <main className="min-h-screen">
+      <header className="border-b-4 border-primary bg-card px-4 py-3">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
+          <img src={logo} alt="SD Hj. Isriati Baiturrahman 2" className="h-10 w-auto min-w-0 md:h-14" />
+          <Link to="/guru" className="shrink-0 rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">Masuk guru</Link>
+        </div>
+      </header>
+      <div className="px-4 py-6 md:py-12">
       <div className="mx-auto grid max-w-6xl gap-8 lg:grid-cols-2 lg:items-start">
         <section className="space-y-5">
           <div className="flex items-center justify-between gap-3">
           <span className="inline-block rounded-full bg-secondary px-4 py-1 text-sm font-bold text-secondary-foreground">
             SIMULASI UAS
           </span>
-          <Link to="/guru" className="shrink-0 rounded-full border-2 border-border bg-card px-4 py-1 text-sm font-semibold">Masuk guru</Link>
           </div>
           <h1 className="text-3xl font-bold leading-tight md:text-5xl">Siap menghadapi ujian akhir semester?</h1>
           <p className="text-lg text-muted-foreground">
@@ -181,6 +188,7 @@ function Index() {
             </div>
           )}
         </section>
+      </div>
       </div>
     </main>
   );
