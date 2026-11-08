@@ -14,7 +14,7 @@ export const SUBJECTS: { id: Subject; name: string; desc: string }[] = [
 
 export const EXAM_MINUTES = 20;
 
-export type Question = { q: string; options: string[]; answer: number };
+export type Question = { id?: string; kind?: "pg" | "esai"; q: string; options: string[]; answer: number };
 
 export const QUESTIONS: Record<Subject, Question[]> = {
   bindo: [
@@ -84,6 +84,15 @@ export const QUESTIONS: Record<Subject, Question[]> = {
 
 /** Skor 0–100 dari jawaban (null = kosong). */
 export function score(questions: Question[], answers: (number | null)[]) {
-  const correct = questions.filter((q, i) => answers[i] === q.answer).length;
-  return { correct, total: questions.length, value: Math.round((correct / questions.length) * 100) };
+  const mc = questions.map((q, i) => ({ q, a: answers[i] })).filter((x) => x.q.kind !== "esai");
+  const correct = mc.filter((x) => x.a === x.q.answer).length;
+  const total = mc.length;
+  return { correct, total, value: total ? Math.round((correct / total) * 100) : 0 };
+}
+
+/** Nilai akhir: rata-rata semua soal; PG benar = 100, salah = 0, esai = nilai guru (0–100). */
+export function finalScore(mcCorrect: number, mcTotal: number, essayScores: number[]) {
+  const n = mcTotal + essayScores.length;
+  if (!n) return 0;
+  return Math.round((mcCorrect * 100 + essayScores.reduce((a, b) => a + b, 0)) / n);
 }
