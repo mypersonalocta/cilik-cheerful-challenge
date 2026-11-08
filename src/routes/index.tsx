@@ -1,7 +1,8 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { supabase } from "@/integrations/supabase/client";
 import { useEffect, useState } from "react";
 import hero from "@/assets/exam-classroom.jpg";
-import { EXAM_MINUTES, QUESTIONS, SUBJECTS, score, type Subject } from "@/lib/exam";
+import { EXAM_MINUTES, QUESTIONS, SUBJECTS, score, type Question, type Subject } from "@/lib/exam";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -31,7 +32,8 @@ function Index() {
   const [idx, setIdx] = useState(0);
   const [left, setLeft] = useState(EXAM_MINUTES * 60);
 
-  const qs = subject ? QUESTIONS[subject] : [];
+  const [qs, setQs] = useState<Question[]>([]);
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     if (step !== 3) return;
@@ -39,8 +41,14 @@ function Index() {
     return () => clearInterval(t);
   }, [step]);
 
-  const start = () => {
-    setAnswers(qs.map(() => null));
+  const start = async () => {
+    if (!subject || !kelas) return;
+    setLoading(true);
+    const { data } = await supabase.from("questions").select("question, options, answer").eq("grade", kelas).eq("subject", subject).order("created_at");
+    setLoading(false);
+    const list: Question[] = data && data.length > 0 ? data.map((d) => ({ q: d.question, options: d.options, answer: d.answer })) : QUESTIONS[subject];
+    setQs(list);
+    setAnswers(list.map(() => null));
     setIdx(0);
     setLeft(EXAM_MINUTES * 60);
     setStep(3);
@@ -52,22 +60,25 @@ function Index() {
   const ss = String(left % 60).padStart(2, "0");
 
   return (
-    <main className="min-h-screen px-4 py-8 md:py-12">
+    <main className="min-h-screen px-4 py-6 md:py-12">
       <div className="mx-auto grid max-w-6xl gap-8 lg:grid-cols-2 lg:items-start">
         <section className="space-y-5">
+          <div className="flex items-center justify-between gap-3">
           <span className="inline-block rounded-full bg-secondary px-4 py-1 text-sm font-bold text-secondary-foreground">
-            SIMULASI UJIAN AKHIR SEMESTER
+            SIMULASI UAS
           </span>
-          <h1 className="text-4xl font-bold leading-tight md:text-5xl">Siap menghadapi ujian akhir semester?</h1>
+          <Link to="/guru" className="shrink-0 rounded-full border-2 border-border bg-card px-4 py-1 text-sm font-semibold">Masuk guru</Link>
+          </div>
+          <h1 className="text-3xl font-bold leading-tight md:text-5xl">Siap menghadapi ujian akhir semester?</h1>
           <p className="text-lg text-muted-foreground">
             Isi data peserta, pilih kelas dan mata pelajaran. Yuk, kerjakan dengan tenang dan percaya diri!
           </p>
           <div className="flex flex-wrap gap-2 text-sm font-semibold">
-            {["Kelas 1–6", `Waktu ${EXAM_MINUTES} menit`, "5 soal contoh"].map((t) => (
+            {["Kelas 1–6", `Waktu ${EXAM_MINUTES} menit`, "Soal dari guru"].map((t) => (
               <span key={t} className="rounded-full border-2 border-border bg-card px-3 py-1">{t}</span>
             ))}
           </div>
-          <img src={hero} width={1280} height={896} alt="Murid-murid sedang mengerjakan ujian di kelas" className="w-full rounded-3xl shadow-pop" />
+          <img src={hero} width={1280} height={896} alt="Murid-murid sedang mengerjakan ujian di kelas" className="hidden w-full rounded-3xl shadow-pop lg:block" />
         </section>
 
         <section className="rounded-3xl border-2 border-border bg-card p-6 shadow-pop md:p-8">
@@ -122,7 +133,7 @@ function Index() {
               </ul>
               <div className="flex gap-3">
                 <button onClick={() => setStep(1)} className={`${btn} border-2 border-border bg-card`}>Kembali</button>
-                <button onClick={start} className={`${btn} flex-1 bg-accent text-accent-foreground`}>Mulai ujian</button>
+                <button disabled={loading} onClick={start} className={`${btn} flex-1 bg-accent text-accent-foreground`}>{loading ? "Menyiapkan soal…" : "Mulai ujian"}</button>
               </div>
             </div>
           )}

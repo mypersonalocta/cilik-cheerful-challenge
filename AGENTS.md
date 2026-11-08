@@ -28,3 +28,6 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+- Exam questions live in the `questions` table (per grade + subject); the student page falls back to built-in samples in src/lib/exam.ts when none exist, so the exam always works.
+- Any signed-in account is treated as a teacher; teachers can only edit/delete their own questions (RLS).
