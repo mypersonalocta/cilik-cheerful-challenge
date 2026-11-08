@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as AuthenticatedGuruRouteImport } from './routes/_authenticated/guru'
+import { Route as AuthenticatedGuruNilaiRouteImport } from './routes/_authenticated/guru.nilai'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -33,30 +34,44 @@ const AuthenticatedGuruRoute = AuthenticatedGuruRouteImport.update({
   path: '/guru',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedGuruNilaiRoute = AuthenticatedGuruNilaiRouteImport.update({
+  id: '/nilai',
+  path: '/nilai',
+  getParentRoute: () => AuthenticatedGuruRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
-  '/guru': typeof AuthenticatedGuruRoute
+  '/guru': typeof AuthenticatedGuruRouteWithChildren
+  '/guru/nilai': typeof AuthenticatedGuruNilaiRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
-  '/guru': typeof AuthenticatedGuruRoute
+  '/guru': typeof AuthenticatedGuruRouteWithChildren
+  '/guru/nilai': typeof AuthenticatedGuruNilaiRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/auth': typeof AuthRoute
-  '/_authenticated/guru': typeof AuthenticatedGuruRoute
+  '/_authenticated/guru': typeof AuthenticatedGuruRouteWithChildren
+  '/_authenticated/guru/nilai': typeof AuthenticatedGuruNilaiRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/auth' | '/guru'
+  fullPaths: '/' | '/auth' | '/guru' | '/guru/nilai'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/auth' | '/guru'
-  id: '__root__' | '/' | '/_authenticated' | '/auth' | '/_authenticated/guru'
+  to: '/' | '/auth' | '/guru' | '/guru/nilai'
+  id:
+    | '__root__'
+    | '/'
+    | '/_authenticated'
+    | '/auth'
+    | '/_authenticated/guru'
+    | '/_authenticated/guru/nilai'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -95,15 +110,33 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedGuruRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/guru/nilai': {
+      id: '/_authenticated/guru/nilai'
+      path: '/nilai'
+      fullPath: '/guru/nilai'
+      preLoaderRoute: typeof AuthenticatedGuruNilaiRouteImport
+      parentRoute: typeof AuthenticatedGuruRoute
+    }
   }
 }
 
+interface AuthenticatedGuruRouteChildren {
+  AuthenticatedGuruNilaiRoute: typeof AuthenticatedGuruNilaiRoute
+}
+
+const AuthenticatedGuruRouteChildren: AuthenticatedGuruRouteChildren = {
+  AuthenticatedGuruNilaiRoute: AuthenticatedGuruNilaiRoute,
+}
+
+const AuthenticatedGuruRouteWithChildren =
+  AuthenticatedGuruRoute._addFileChildren(AuthenticatedGuruRouteChildren)
+
 interface AuthenticatedRouteRouteChildren {
-  AuthenticatedGuruRoute: typeof AuthenticatedGuruRoute
+  AuthenticatedGuruRoute: typeof AuthenticatedGuruRouteWithChildren
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
-  AuthenticatedGuruRoute: AuthenticatedGuruRoute,
+  AuthenticatedGuruRoute: AuthenticatedGuruRouteWithChildren,
 }
 
 const AuthenticatedRouteRouteWithChildren =

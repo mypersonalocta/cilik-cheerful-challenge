@@ -4,7 +4,7 @@ import { useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { SUBJECTS, finalScore } from "@/lib/exam";
 
-export const Route = createFileRoute("/_authenticated/guru/nilai")({
+export const Route = createFileRoute("/_authenticated/guru_/nilai")({
   head: () => ({
     meta: [
       { title: "Penilaian — Ujian Ceria Cilik" },
