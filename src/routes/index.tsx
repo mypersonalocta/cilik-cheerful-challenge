@@ -101,7 +101,7 @@ function Index() {
               <span key={t} className="rounded-full border-2 border-border bg-card px-3 py-1">{t}</span>
             ))}
           </div>
-          <img src={hero} width={1280} height={896} alt="Murid-murid sedang mengerjakan ujian di kelas" className="hidden w-full rounded-3xl shadow-pop lg:block" />
+          <img src={hero} width={1280} height={896} alt="Murid-murid sedang mengerjakan ujian di kelas" className="w-full rounded-3xl shadow-pop max-h-56 object-cover md:max-h-none" />
         </section>
 
         <section className="rounded-3xl border-2 border-border bg-card p-6 shadow-pop md:p-8">
