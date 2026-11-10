@@ -30,8 +30,8 @@ use the editor.
 <!-- LOVABLE:END -->
 
 - Exam questions live in the `questions` table (per grade + room A–D + subject; each room has its own questions); submissions also record the room so results can be filtered; the student page falls back to built-in samples in src/lib/exam.ts when none exist, so the exam always works.
-- Any signed-in account is treated as a teacher; teachers can only edit/delete their own questions (RLS).
+- Teacher access comes from a `teacher` row in `public.user_roles` (checked via `has_role` in RLS), not from merely signing in — open sign-up must not expose results or answer keys; teachers can only edit/delete their own questions.
 - Word (.docx) question import: browser converts the file with mammoth, a `requireSupabaseAuth` server fn sends the text to Lovable AI for structured extraction, and the teacher reviews drafts before the browser inserts them — keeps the AI key server-side and nothing is saved unreviewed.
 - Question kinds are `pg` (one key in `answer`) and `mcma` (keys in `answers`, partial credit via questionPoints); `esai` is retired and excluded from exams but kept in the schema for old data.
-- Student exam results are saved to `submissions` with the final score computed in the browser; the essay-grading UI only remains for legacy essay submissions.
+- Students never read `questions` directly: public server fns in src/lib/exam.functions.ts send questions without answer keys and score + save the submission server-side, so keys never reach the browser; the essay-grading UI only remains for legacy essay submissions.
 - Results Excel export is built in the browser with exceljs (lazy-imported) from all filtered submissions; grouping/sorting lives in src/lib/export-nilai.ts so the sheet-per-class, names A–Z rule stays testable.
