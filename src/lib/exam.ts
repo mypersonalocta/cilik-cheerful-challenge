@@ -14,7 +14,13 @@ export const SUBJECTS: { id: Subject; name: string; desc: string }[] = [
 
 export const EXAM_MINUTES = 20;
 
-export type Question = { id?: string; kind?: "pg" | "esai"; q: string; options: string[]; answer: number };
+export type QuestionKind = "pg" | "mcma" | "esai";
+
+/** answer = kunci PG biasa; answers = semua kunci untuk PG kompleks (MCMA). */
+export type Question = { id?: string; kind?: QuestionKind; q: string; options: string[]; answer: number; answers?: number[] };
+
+/** Jawaban murid: PG = satu indeks, MCMA = daftar indeks, null = kosong. */
+export type Answer = number | number[] | null;
 
 export const QUESTIONS: Record<Subject, Question[]> = {
   bindo: [
@@ -23,6 +29,7 @@ export const QUESTIONS: Record<Subject, Question[]> = {
     { q: "Huruf kapital digunakan di awal…", options: ["Kalimat", "Kata kerja", "Setiap kata", "Akhir kalimat"], answer: 0 },
     { q: "Tanda baca di akhir kalimat tanya adalah…", options: ["Titik", "Koma", "Seru", "Tanda tanya"], answer: 3 },
     { q: "'Ibu memasak di dapur.' Siapa yang memasak?", options: ["Ayah", "Ibu", "Kakak", "Adik"], answer: 1 },
+    { kind: "mcma", q: "Manakah yang termasuk kata benda? (pilih semua yang benar)", options: ["Meja", "Berlari", "Buku", "Indah"], answer: -1, answers: [0, 2] },
   ],
   mtk: [
     { q: "8 + 7 = …", options: ["14", "15", "16", "13"], answer: 1 },
@@ -30,6 +37,7 @@ export const QUESTIONS: Record<Subject, Question[]> = {
     { q: "3 × 4 = …", options: ["7", "10", "12", "14"], answer: 2 },
     { q: "20 : 5 = …", options: ["5", "4", "3", "6"], answer: 1 },
     { q: "Bangun yang memiliki 3 sisi adalah…", options: ["Persegi", "Lingkaran", "Segitiga", "Trapesium"], answer: 2 },
+    { kind: "mcma", q: "Manakah bilangan genap? (pilih semua yang benar)", options: ["4", "7", "10", "13"], answer: -1, answers: [0, 2] },
   ],
   ppkn: [
     { q: "Lambang negara Indonesia adalah…", options: ["Garuda Pancasila", "Harimau", "Banteng", "Merpati"], answer: 0 },
@@ -37,6 +45,7 @@ export const QUESTIONS: Record<Subject, Question[]> = {
     { q: "Bendera Indonesia berwarna…", options: ["Merah biru", "Putih hijau", "Merah putih", "Kuning merah"], answer: 2 },
     { q: "Sikap saat teman berbeda agama berdoa adalah…", options: ["Mengganggu", "Menghormati", "Menertawakan", "Pergi"], answer: 1 },
     { q: "Hari Kemerdekaan Indonesia diperingati tanggal…", options: ["17 Agustus", "1 Juni", "2 Mei", "10 November"], answer: 0 },
+    { kind: "mcma", q: "Contoh sikap menghargai teman adalah… (pilih semua yang benar)", options: ["Mendengarkan teman bicara", "Mengejek teman", "Meminjamkan pensil", "Merusak barang teman"], answer: -1, answers: [0, 2] },
   ],
   pai: [
     { q: "Rukun Islam yang pertama adalah…", options: ["Salat", "Zakat", "Syahadat", "Puasa"], answer: 2 },
@@ -44,6 +53,7 @@ export const QUESTIONS: Record<Subject, Question[]> = {
     { q: "Kitab suci umat Islam adalah…", options: ["Al-Qur'an", "Injil", "Taurat", "Zabur"], answer: 0 },
     { q: "Sebelum salat kita harus…", options: ["Makan", "Berwudu", "Tidur", "Bermain"], answer: 1 },
     { q: "Nabi terakhir adalah Nabi…", options: ["Musa", "Isa", "Ibrahim", "Muhammad"], answer: 3 },
+    { kind: "mcma", q: "Manakah yang termasuk rukun Islam? (pilih semua yang benar)", options: ["Salat", "Zakat", "Berwisata", "Puasa Ramadan"], answer: -1, answers: [0, 1, 3] },
   ],
   ipas: [
     { q: "Tumbuhan membuat makanan dengan bantuan…", options: ["Bulan", "Sinar matahari", "Angin", "Batu"], answer: 1 },
@@ -51,6 +61,7 @@ export const QUESTIONS: Record<Subject, Question[]> = {
     { q: "Alat untuk melihat adalah…", options: ["Mata", "Telinga", "Hidung", "Lidah"], answer: 0 },
     { q: "Air yang dipanaskan akan berubah menjadi…", options: ["Es", "Uap", "Pasir", "Batu"], answer: 1 },
     { q: "Ibu kota Provinsi Jawa Tengah adalah…", options: ["Solo", "Magelang", "Semarang", "Kudus"], answer: 2 },
+    { kind: "mcma", q: "Hewan yang hidup di air adalah… (pilih semua yang benar)", options: ["Ikan", "Kambing", "Lumba-lumba", "Ayam"], answer: -1, answers: [0, 2] },
   ],
   binggris: [
     { q: "'Kucing' in English is…", options: ["Dog", "Cat", "Bird", "Fish"], answer: 1 },
@@ -58,6 +69,7 @@ export const QUESTIONS: Record<Subject, Question[]> = {
     { q: "Red, blue, green are…", options: ["Colors", "Animals", "Fruits", "Numbers"], answer: 0 },
     { q: "Angka 7 dalam bahasa Inggris adalah…", options: ["Six", "Eight", "Nine", "Seven"], answer: 3 },
     { q: "'Book' artinya…", options: ["Pensil", "Buku", "Meja", "Tas"], answer: 1 },
+    { kind: "mcma", q: "Which ones are fruits? (pilih semua yang benar)", options: ["Apple", "Chair", "Banana", "Pencil"], answer: -1, answers: [0, 2] },
   ],
   pjok: [
     { q: "Sebelum olahraga sebaiknya melakukan…", options: ["Pemanasan", "Tidur", "Makan banyak", "Pendinginan"], answer: 0 },
@@ -65,6 +77,7 @@ export const QUESTIONS: Record<Subject, Question[]> = {
     { q: "Agar gigi sehat kita harus…", options: ["Makan permen", "Sikat gigi", "Minum soda", "Tidak mandi"], answer: 1 },
     { q: "Jumlah pemain bola voli satu regu adalah…", options: ["5", "6", "7", "11"], answer: 1 },
     { q: "Makanan bergizi contohnya…", options: ["Sayur dan buah", "Keripik", "Permen", "Minuman bersoda"], answer: 0 },
+    { kind: "mcma", q: "Contoh olahraga permainan bola adalah… (pilih semua yang benar)", options: ["Sepak bola", "Renang", "Bola basket", "Lari"], answer: -1, answers: [0, 2] },
   ],
   seni: [
     { q: "Warna primer adalah merah, kuning, dan…", options: ["Hijau", "Biru", "Ungu", "Oranye"], answer: 1 },
@@ -72,6 +85,7 @@ export const QUESTIONS: Record<Subject, Question[]> = {
     { q: "Angklung berasal dari daerah…", options: ["Jawa Barat", "Bali", "Papua", "Aceh"], answer: 0 },
     { q: "Lagu 'Gundul-Gundul Pacul' berasal dari…", options: ["Jawa Tengah", "Sumatra", "Maluku", "Kalimantan"], answer: 0 },
     { q: "Alat musik yang dipukul adalah…", options: ["Seruling", "Gitar", "Kendang", "Biola"], answer: 2 },
+    { kind: "mcma", q: "Alat musik yang dipetik adalah… (pilih semua yang benar)", options: ["Gitar", "Drum", "Kecapi", "Seruling"], answer: -1, answers: [0, 2] },
   ],
   bjawa: [
     { q: "Bahasa Jawa 'mangan' artinya…", options: ["Minum", "Makan", "Tidur", "Mandi"], answer: 1 },
@@ -79,15 +93,29 @@ export const QUESTIONS: Record<Subject, Question[]> = {
     { q: "'Matur nuwun' artinya…", options: ["Maaf", "Permisi", "Terima kasih", "Selamat"], answer: 2 },
     { q: "Bahasa Jawa 'sikil' artinya…", options: ["Tangan", "Kaki", "Kepala", "Mata"], answer: 1 },
     { q: "Huruf Jawa disebut aksara…", options: ["Latin", "Arab", "Hanacaraka", "Pallawa"], answer: 2 },
+    { kind: "mcma", q: "Manakah yang termasuk basa krama? (pilih semua yang benar)", options: ["Dhahar", "Mangan", "Sare", "Turu"], answer: -1, answers: [0, 2] },
   ],
 };
 
-/** Skor 0–100 dari jawaban (null = kosong). */
-export function score(questions: Question[], answers: (number | null)[]) {
-  const mc = questions.map((q, i) => ({ q, a: answers[i] })).filter((x) => x.q.kind !== "esai");
-  const correct = mc.filter((x) => x.a === x.q.answer).length;
-  const total = mc.length;
-  return { correct, total, value: total ? Math.round((correct / total) * 100) : 0 };
+/** Poin satu soal (0–1). MCMA dinilai sebagian: (pilihan benar − pilihan salah) / jumlah kunci, minimal 0. */
+export function questionPoints(q: Question, a: Answer): number {
+  if (q.kind === "mcma") {
+    const key = q.answers ?? [];
+    if (!key.length || !Array.isArray(a)) return 0;
+    const picked = [...new Set(a)];
+    const right = picked.filter((i) => key.includes(i)).length;
+    return Math.max(0, (right - (picked.length - right)) / key.length);
+  }
+  return a === q.answer ? 1 : 0;
+}
+
+/** Skor 0–100 dari jawaban (null = kosong). correct = soal yang benar penuh. */
+export function score(questions: Question[], answers: Answer[]) {
+  const graded = questions.map((q, i) => ({ q, a: answers[i] ?? null })).filter((x) => x.q.kind !== "esai");
+  const points = graded.map((x) => questionPoints(x.q, x.a));
+  const correct = points.filter((p) => p === 1).length;
+  const total = graded.length;
+  return { correct, total, value: total ? Math.round((points.reduce((s, p) => s + p, 0) / total) * 100) : 0 };
 }
 
 /** Nilai akhir: rata-rata semua soal; PG benar = 100, salah = 0, esai = nilai guru (0–100). */
