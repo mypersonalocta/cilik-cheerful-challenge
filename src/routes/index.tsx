@@ -3,7 +3,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useEffect, useState } from "react";
 import hero from "@/assets/exam-classroom.jpg";
 import logo from "@/assets/logo-sekolah.png";
-import { EXAM_MINUTES, QUESTIONS, SUBJECTS, score, type Question, type Subject } from "@/lib/exam";
+import { EXAM_MINUTES, QUESTIONS, SUBJECTS, score, type Answer, type Question, type QuestionKind, type Subject } from "@/lib/exam";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -29,7 +29,7 @@ function Index() {
   const [no, setNo] = useState("");
   const [kelas, setKelas] = useState<number | null>(null);
   const [subject, setSubject] = useState<Subject | null>(null);
-  const [answers, setAnswers] = useState<(number | null)[]>([]);
+  const [answers, setAnswers] = useState<Answer[]>([]);
   const [essays, setEssays] = useState<string[]>([]);
   const [idx, setIdx] = useState(0);
   const [left, setLeft] = useState(EXAM_MINUTES * 60);
@@ -46,9 +46,9 @@ function Index() {
   const start = async () => {
     if (!subject || !kelas) return;
     setLoading(true);
-    const { data } = await supabase.from("questions").select("id, kind, question, options, answer").eq("grade", kelas).eq("subject", subject).order("created_at");
+    const { data } = await supabase.from("questions").select("id, kind, question, options, answer, answers").eq("grade", kelas).eq("subject", subject).neq("kind", "esai").order("created_at");
     setLoading(false);
-    const list: Question[] = data && data.length > 0 ? data.map((d) => ({ id: d.id, kind: d.kind as "pg" | "esai", q: d.question, options: d.options ?? [], answer: d.answer ?? -1 })) : QUESTIONS[subject];
+    const list: Question[] = data && data.length > 0 ? data.map((d) => ({ id: d.id, kind: d.kind as QuestionKind, q: d.question, options: d.options ?? [], answer: d.answer ?? -1, answers: d.answers ?? [] })) : QUESTIONS[subject];
     setQs(list);
     setAnswers(list.map(() => null));
     setEssays(list.map(() => ""));
@@ -148,7 +148,7 @@ function Index() {
             <div className="mt-2 space-y-5">
               <h2 className="text-2xl font-bold">Aturan ujian</h2>
               <ul className="space-y-2">
-                {[`Waktu mengerjakan ${EXAM_MINUTES} menit.`, "Pilih satu jawaban yang paling tepat.", "Kamu boleh kembali ke soal sebelumnya.", "Ujian otomatis selesai saat waktu habis.", "Berdoalah sebelum mulai, ya!"].map((r, i) => (
+                {[`Waktu mengerjakan ${EXAM_MINUTES} menit.`, "Pilihan ganda: pilih satu jawaban yang paling tepat.", "PG kompleks: pilih semua jawaban yang benar (bisa lebih dari satu).", "Kamu boleh kembali ke soal sebelumnya.", "Ujian otomatis selesai saat waktu habis.", "Berdoalah sebelum mulai, ya!"].map((r, i) => (
                   <li key={r} className="flex gap-3 rounded-xl bg-muted p-3">
                     <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-secondary font-bold text-secondary-foreground">{i + 1}</span>{r}
                   </li>
@@ -169,15 +169,26 @@ function Index() {
               </div>
               <div className="flex gap-1">
                 {qs.map((_, i) => (
-                  <button key={i} onClick={() => setIdx(i)} aria-label={`Soal ${i + 1}`} className={`h-2 flex-1 rounded-full ${i === idx ? "bg-accent" : answers[i] !== null || essays[i]?.trim() ? "bg-primary" : "bg-muted"}`} />
+                  <button key={i} onClick={() => setIdx(i)} aria-label={`Soal ${i + 1}`} className={`h-2 flex-1 rounded-full ${i === idx ? "bg-accent" : (Array.isArray(answers[i]) ? (answers[i] as number[]).length > 0 : answers[i] !== null) || essays[i]?.trim() ? "bg-primary" : "bg-muted"}`} />
                 ))}
               </div>
               <p className="text-lg font-semibold">{qs[idx].q}</p>
+              {qs[idx].kind === "mcma" && <p className="rounded-xl bg-secondary px-3 py-2 text-sm font-semibold text-secondary-foreground">Pilih semua jawaban yang benar — bisa lebih dari satu.</p>}
               <div className="grid gap-2">
                 {qs[idx].kind === "esai" ? (
                   <textarea rows={6} value={essays[idx]} onChange={(e) => setEssays((a) => a.map((v, j) => (j === idx ? e.target.value : v)))}
                     placeholder="Tulis jawabanmu di sini…" className="w-full rounded-2xl border-2 border-input bg-background p-4 outline-none focus:border-ring" />
-                ) : qs[idx].options.map((o, i) => (
+                ) : qs[idx].kind === "mcma" ? qs[idx].options.map((o, i) => {
+                  const cur = answers[idx];
+                  const picked = Array.isArray(cur) ? cur : [];
+                  const on = picked.includes(i);
+                  return (
+                    <button key={o} role="checkbox" aria-checked={on} onClick={() => setAnswers((a) => a.map((v, j) => (j === idx ? (on ? picked.filter((x) => x !== i) : [...picked, i]) : v)))} className={`${chip(on)} flex items-center gap-3`}>
+                      <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-2 ${on ? "border-primary-foreground" : "border-border"}`}>{on ? "✓" : ""}</span>
+                      {String.fromCharCode(65 + i)}. {o}
+                    </button>
+                  );
+                }) : qs[idx].options.map((o, i) => (
                   <button key={o} onClick={() => setAnswers((a) => a.map((v, j) => (j === idx ? i : v)))} className={chip(answers[idx] === i)}>
                     {String.fromCharCode(65 + i)}. {o}
                   </button>
@@ -201,7 +212,8 @@ function Index() {
               <div className="mx-auto flex h-36 w-36 items-center justify-center rounded-full bg-secondary text-5xl font-bold text-secondary-foreground shadow-pop font-display">
                 {result.total ? result.value : "—"}
               </div>
-              <p className="font-semibold">Pilihan ganda: benar {result.correct} dari {result.total} soal</p>
+              <p className="font-semibold">Benar penuh {result.correct} dari {result.total} soal</p>
+              {qs.some((q) => q.kind === "mcma") && <p className="text-sm text-muted-foreground">Soal PG kompleks tetap mendapat nilai sebagian jika sebagian jawabannya benar.</p>}
               {essayCount > 0 && <p className="rounded-xl bg-muted p-3 text-sm">Ada {essayCount} soal esai yang akan dinilai oleh guru. Nilai akhir menyusul.</p>}
               <p className="text-muted-foreground">{result.value >= 80 ? "Luar biasa! Pertahankan ya." : result.value >= 60 ? "Bagus! Terus berlatih." : "Jangan menyerah, ayo coba lagi!"}</p>
               <button onClick={reset} className={`${btn} w-full bg-primary text-primary-foreground`}>Ulangi simulasi</button>
