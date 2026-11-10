@@ -3,6 +3,18 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { GRADES, ROOMS, SUBJECTS, finalScore } from "@/lib/exam";
+import { groupForExport, subjectName, type ExportRow } from "@/lib/export-nilai";
+
+function downloadBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}
 
 export const Route = createFileRoute("/_authenticated/guru_/nilai")({
   head: () => ({
@@ -39,6 +51,62 @@ function NilaiPage() {
       return data;
     },
   });
+  const [exporting, setExporting] = useState(false);
+  const [exportErr, setExportErr] = useState<string | null>(null);
+
+  const exportExcel = async () => {
+    setExporting(true);
+    setExportErr(null);
+    try {
+      const rows: ExportRow[] = [];
+      for (let from = 0; ; from += 1000) {
+        let q = supabase.from("submissions")
+          .select("student_name, student_no, grade, room, subject, mc_correct, mc_total, final_score, created_at")
+          .order("created_at").range(from, from + 999);
+        if (grade) q = q.eq("grade", grade);
+        if (room) q = q.eq("room", room);
+        if (subject) q = q.eq("subject", subject);
+        const { data, error } = await q;
+        if (error) throw error;
+        rows.push(...data);
+        if (data.length < 1000) break;
+      }
+      if (!rows.length) return setExportErr("Belum ada hasil ujian untuk diexport.");
+      const ExcelJS = (await import("exceljs")).default;
+      const wb = new ExcelJS.Workbook();
+      for (const sheet of groupForExport(rows)) {
+        const ws = wb.addWorksheet(sheet.name);
+        ws.columns = [
+          { header: "No", key: "n", width: 5 },
+          { header: "Nama Murid", key: "name", width: 28 },
+          { header: "No. Absen", key: "no", width: 10 },
+          { header: "Kelas", key: "kelas", width: 8 },
+          { header: "Mata Pelajaran", key: "mapel", width: 24 },
+          { header: "Benar Penuh", key: "benar", width: 12 },
+          { header: "Jumlah Soal", key: "total", width: 12 },
+          { header: "Nilai Akhir", key: "nilai", width: 11 },
+          { header: "Tanggal", key: "tgl", width: 20 },
+        ];
+        sheet.rows.forEach((r, i) => ws.addRow({
+          n: i + 1, name: r.student_name, no: r.student_no, kelas: `${r.grade}${r.room ?? ""}`,
+          mapel: subjectName(r.subject), benar: r.mc_correct, total: r.mc_total, nilai: r.final_score ?? "",
+          tgl: new Date(r.created_at).toLocaleString("id-ID"),
+        }));
+        const head = ws.getRow(1);
+        head.font = { bold: true, color: { argb: "FFFFFFFF" } };
+        head.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF15803D" } };
+        ws.views = [{ state: "frozen", ySplit: 1 }];
+      }
+      const buf = await wb.xlsx.writeBuffer();
+      const label = [grade ? `kelas-${grade}${room ?? ""}` : room ? `ruang-${room}` : "semua-kelas", subject ?? ""].filter(Boolean).join("-");
+      downloadBlob(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), `nilai-${label}.xlsx`);
+    } catch (e) {
+      console.error(e);
+      setExportErr("Gagal membuat file Excel. Coba lagi.");
+    } finally {
+      setExporting(false);
+    }
+  };
 
   return (
     <main className="mx-auto max-w-3xl space-y-5 px-4 py-6">
@@ -64,6 +132,11 @@ function NilaiPage() {
           {SUBJECTS.map((s) => <button key={s.id} onClick={() => setSubject(s.id)} className={chip(subject === s.id)}>{s.name}</button>)}
         </div>
         {!isLoading && <p className="text-sm text-muted-foreground">{data.length} hasil ujian</p>}
+        <button disabled={exporting} onClick={exportExcel} className="w-full rounded-2xl bg-primary px-6 py-3 font-bold text-primary-foreground shadow-pop disabled:opacity-50">
+          {exporting ? "Menyiapkan file…" : "Export ke Excel"}
+        </button>
+        <p className="text-xs text-muted-foreground">Satu sheet per kelas, nama murid urut A–Z. Mengikuti pilihan Kelas, Ruang, dan Mapel di atas.</p>
+        {exportErr && <p className="text-sm font-semibold text-destructive">{exportErr}</p>}
       </section>
       {isLoading ? <p className="text-muted-foreground">Memuat…</p> : data.length === 0 ? (
         <p className="rounded-2xl bg-muted p-4 text-muted-foreground">Belum ada hasil ujian di sini.</p>
