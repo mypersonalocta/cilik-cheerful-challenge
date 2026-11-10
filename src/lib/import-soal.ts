@@ -7,6 +7,8 @@ export type RawQuestion = { question: string; options: string[]; answer: number 
 
 export type DraftQuestion = { question: string; options: string[]; answer: number | null };
 
+export type ImportResult = { questions: DraftQuestion[]; error: string | null };
+
 export const MAX_OPTIONS = 6;
 export const MAX_DOC_CHARS = 120_000;
 

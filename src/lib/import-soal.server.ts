@@ -3,8 +3,7 @@ import { NoObjectGeneratedError, Output, streamText } from "ai";
 import { z } from "zod";
 import { getRequest } from "@tanstack/react-start/server";
 import { createLovableAiGatewayRunIdFetch, getLovableAiGatewayRunId } from "./ai/run-id.server";
-import { normalizeQuestions, type ImportKind } from "./import-soal";
-import type { ImportResult } from "./import-soal.functions";
+import { normalizeQuestions, type ImportKind, type ImportResult } from "./import-soal";
 
 const GATEWAY_URL = "https://ai.gateway.lovable.dev/v1";
 const MODEL = "openai/gpt-6-astra";
