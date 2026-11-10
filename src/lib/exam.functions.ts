@@ -3,7 +3,7 @@ import { z } from "zod";
 import { QUESTIONS, ROOMS, SUBJECTS, score, type Question, type QuestionKind, type Subject } from "./exam";
 
 /** Soal yang dikirim ke murid — tanpa kunci jawaban. */
-export type ExamQuestion = { id?: string; kind: QuestionKind; q: string; options: string[] };
+export type ExamQuestion = { id: string | null; kind: QuestionKind; q: string; options: string[] };
 
 const subjectIds = SUBJECTS.map((s) => s.id) as [Subject, ...Subject[]];
 const examSchema = z.object({
@@ -42,7 +42,7 @@ export const loadExam = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<ExamQuestion[]> => {
     const db = await loadQuestions(data);
     const list = db.length ? db : QUESTIONS[data.subject];
-    return list.map((q) => ({ id: q.id, kind: q.kind ?? "pg", q: q.q, options: q.options }));
+    return list.map((q) => ({ id: q.id ?? null, kind: q.kind ?? "pg", q: q.q, options: q.options }));
   });
 
 /** Nilai dihitung di server dengan kunci dari database, lalu hasilnya disimpan. */
