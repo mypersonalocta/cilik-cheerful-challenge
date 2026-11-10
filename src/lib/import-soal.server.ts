@@ -13,7 +13,7 @@ const schema = z.object({
     z.object({
       question: z.string(),
       options: z.array(z.string()),
-      answer: z.number().nullable(),
+      answers: z.array(z.number()),
     }),
   ),
 });
@@ -21,16 +21,16 @@ const schema = z.object({
 const PG_RULES = `Ekstrak SEMUA soal pilihan ganda dari dokumen guru berikut, berapa pun formatnya.
 - "question": teks pertanyaan saja, tanpa nomor soal di depannya.
 - "options": daftar pilihan jawaban sesuai urutan di file (bisa A–C, A–D, atau A–E), tanpa huruf "A." / "a)" di depannya.
-- "answer": indeks (mulai 0) dari jawaban benar HANYA jika file menuliskan kunci jawaban (mis. bagian "Kunci Jawaban: 1. B", tulisan "Jawaban: C", tanda ✓/*, atau pilihan yang dicetak tebal **...** / digarisbawahi __...__). Jika tidak ada kunci untuk soal itu, isi null. Jangan menebak.
+- "answers": array berisi SATU indeks (mulai 0) dari jawaban benar HANYA jika file menuliskan kunci jawaban (mis. bagian "Kunci Jawaban: 1. B", tulisan "Jawaban: C", tanda ✓/*, atau pilihan yang dicetak tebal **...** / digarisbawahi __...__). Jika tidak ada kunci untuk soal itu, isi []. Jangan menebak.
 - Jangan mengubah isi soal; perbaiki hanya spasi yang berantakan.
 - Abaikan judul, identitas sekolah, petunjuk umum, dan bagian kunci jawaban itu sendiri (jangan jadikan soal).`;
 
-const ESAI_RULES = `Ekstrak SEMUA soal esai/uraian/isian dari dokumen guru berikut, berapa pun formatnya.
+const MCMA_RULES = `Ekstrak SEMUA soal pilihan ganda kompleks (MCMA — jawaban benar bisa lebih dari satu) dari dokumen guru berikut, berapa pun formatnya.
 - "question": teks pertanyaan saja, tanpa nomor soal di depannya.
-- "options": selalu array kosong [].
-- "answer": selalu null.
+- "options": daftar pilihan jawaban sesuai urutan di file (bisa A–F atau berupa daftar pernyataan), tanpa huruf "A." / "a)" / kotak centang di depannya.
+- "answers": SEMUA indeks (mulai 0) jawaban benar HANYA jika file menuliskan kuncinya (mis. "Kunci Jawaban: 1. A, C", "Jawaban: B dan D", tanda ✓/☑/*, atau pilihan yang dicetak tebal **...** / digarisbawahi __...__). Jika tidak ada kunci untuk soal itu, isi []. Jangan menebak.
 - Jangan mengubah isi soal; perbaiki hanya spasi yang berantakan.
-- Abaikan judul, identitas sekolah, petunjuk umum, dan kunci/pembahasan jawaban.`;
+- Abaikan judul, identitas sekolah, petunjuk umum, dan bagian kunci jawaban itu sendiri (jangan jadikan soal).`;
 
 function errorMessage(status: number | undefined): string {
   if (status === 402) return "Kuota AI habis. Tambahkan kredit di pengaturan workspace, lalu coba lagi.";
@@ -56,7 +56,7 @@ export async function runExtraction(text: string, kind: ImportKind): Promise<Imp
   try {
     const result = streamText({
       model: provider.responses(MODEL),
-      instructions: kind === "pg" ? PG_RULES : ESAI_RULES,
+      instructions: kind === "pg" ? PG_RULES : MCMA_RULES,
       messages: [{ role: "user", content: `ISI DOKUMEN:\n\n${text}` }],
       output: Output.object({ schema }),
       abortSignal: request.signal,
@@ -74,7 +74,7 @@ export async function runExtraction(text: string, kind: ImportKind): Promise<Imp
     const output = await result.output;
     const questions = normalizeQuestions(output.questions, kind);
     if (questions.length === 0) {
-      return { questions: [], error: kind === "pg" ? "Tidak ditemukan soal pilihan ganda di file ini." : "Tidak ditemukan soal esai di file ini." };
+      return { questions: [], error: kind === "pg" ? "Tidak ditemukan soal pilihan ganda di file ini." : "Tidak ditemukan soal PG kompleks (MCMA) di file ini." };
     }
     return { questions, error: null };
   } catch (error) {

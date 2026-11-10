@@ -5,7 +5,7 @@ import { MAX_DOC_CHARS, type ImportResult } from "./import-soal";
 
 const inputSchema = z.object({
   text: z.string().min(1).max(MAX_DOC_CHARS),
-  kind: z.enum(["pg", "esai"]),
+  kind: z.enum(["pg", "mcma"]),
 });
 
 export const extractQuestionsFromWord = createServerFn({ method: "POST" })

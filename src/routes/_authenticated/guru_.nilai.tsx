@@ -7,10 +7,10 @@ import { SUBJECTS, finalScore } from "@/lib/exam";
 export const Route = createFileRoute("/_authenticated/guru_/nilai")({
   head: () => ({
     meta: [
-      { title: "Penilaian — Ujian Ceria Cilik" },
-      { name: "description", content: "Guru menilai jawaban esai murid dan melihat nilai akhir." },
-      { property: "og:title", content: "Penilaian — Ujian Ceria Cilik" },
-      { property: "og:description", content: "Nilai jawaban esai murid." },
+      { title: "Hasil Ujian — Ujian Ceria Cilik" },
+      { name: "description", content: "Guru melihat nilai akhir hasil ujian murid." },
+      { property: "og:title", content: "Hasil Ujian — Ujian Ceria Cilik" },
+      { property: "og:description", content: "Daftar nilai hasil ujian murid." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -22,7 +22,7 @@ type Essay = { question_id?: string; question: string; answer: string; score: nu
 
 function NilaiPage() {
   const qc = useQueryClient();
-  const [filter, setFilter] = useState<"belum" | "semua">("belum");
+  const [filter] = useState<"belum" | "semua">("semua");
   const { data = [], isLoading } = useQuery({
     queryKey: ["submissions", filter],
     queryFn: async () => {
@@ -38,14 +38,8 @@ function NilaiPage() {
     <main className="mx-auto max-w-3xl space-y-5 px-4 py-6">
       <div>
         <Link to="/guru" className="text-sm font-semibold text-primary">← Kelola soal</Link>
-        <h1 className="text-3xl font-bold">Penilaian</h1>
-      </div>
-      <div className="grid grid-cols-2 gap-2">
-        {(["belum", "semua"] as const).map((f) => (
-          <button key={f} onClick={() => setFilter(f)} className={`rounded-xl border-2 px-3 py-2 text-sm font-semibold ${filter === f ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card"}`}>
-            {f === "belum" ? "Perlu dinilai" : "Semua hasil"}
-          </button>
-        ))}
+        <h1 className="text-3xl font-bold">Hasil Ujian</h1>
+        <p className="text-sm text-muted-foreground">Nilai dihitung otomatis. Soal PG kompleks (MCMA) diberi nilai sebagian.</p>
       </div>
       {isLoading ? <p className="text-muted-foreground">Memuat…</p> : data.length === 0 ? (
         <p className="rounded-2xl bg-muted p-4 text-muted-foreground">Belum ada hasil ujian di sini.</p>
@@ -87,7 +81,7 @@ function SubmissionCard({ s, onSaved }: { s: { id: string; student_name: string;
           <p className="text-2xl font-bold">{s.final_score ?? "—"}</p>
         </div>
       </div>
-      <p className="text-sm font-semibold">Pilihan ganda: benar {s.mc_correct} dari {s.mc_total}</p>
+      <p className="text-sm font-semibold">Benar penuh {s.mc_correct} dari {s.mc_total} soal</p>
       {essays.map((e, i) => (
         <div key={i} className="space-y-2 rounded-2xl bg-muted p-3">
           <p className="font-semibold">Esai {i + 1}. {e.question}</p>
