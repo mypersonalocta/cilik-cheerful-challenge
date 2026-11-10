@@ -13,6 +13,6 @@ describe("groupForExport", () => {
 
   it("sorts students A–Z inside a sheet, ignoring letter case", () => {
     const sheets = groupForExport([row("zahra", 4, "A"), row("Budi", 4, "A"), row("aisyah", 4, "A")]);
-    expect(sheets[0].rows.map((r) => r.student_name)).toEqual(["aisyah", "Budi", "zahra"]);
+    expect(sheets[0]?.rows.map((r) => r.student_name)).toEqual(["aisyah", "Budi", "zahra"]);
   });
 });

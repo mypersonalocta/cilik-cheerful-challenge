@@ -34,3 +34,4 @@ use the editor.
 - Word (.docx) question import: browser converts the file with mammoth, a `requireSupabaseAuth` server fn sends the text to Lovable AI for structured extraction, and the teacher reviews drafts before the browser inserts them — keeps the AI key server-side and nothing is saved unreviewed.
 - Question kinds are `pg` (one key in `answer`) and `mcma` (keys in `answers`, partial credit via questionPoints); `esai` is retired and excluded from exams but kept in the schema for old data.
 - Student exam results are saved to `submissions` with the final score computed in the browser; the essay-grading UI only remains for legacy essay submissions.
+- Results Excel export is built in the browser with exceljs (lazy-imported) from all filtered submissions; grouping/sorting lives in src/lib/export-nilai.ts so the sheet-per-class, names A–Z rule stays testable.
