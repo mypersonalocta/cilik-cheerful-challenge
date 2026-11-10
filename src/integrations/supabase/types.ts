@@ -17,6 +17,7 @@ export type Database = {
       questions: {
         Row: {
           answer: number | null
+          answers: number[] | null
           created_at: string
           created_by: string
           grade: number
@@ -28,6 +29,7 @@ export type Database = {
         }
         Insert: {
           answer?: number | null
+          answers?: number[] | null
           created_at?: string
           created_by?: string
           grade: number
@@ -39,6 +41,7 @@ export type Database = {
         }
         Update: {
           answer?: number | null
+          answers?: number[] | null
           created_at?: string
           created_by?: string
           grade?: number
