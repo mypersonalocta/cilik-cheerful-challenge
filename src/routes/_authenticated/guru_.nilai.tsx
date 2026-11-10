@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { SUBJECTS, finalScore } from "@/lib/exam";
+import { GRADES, ROOMS, SUBJECTS, finalScore } from "@/lib/exam";
 
 export const Route = createFileRoute("/_authenticated/guru_/nilai")({
   head: () => ({
@@ -18,16 +18,22 @@ export const Route = createFileRoute("/_authenticated/guru_/nilai")({
   component: NilaiPage,
 });
 
+const chip = (on: boolean) => `rounded-xl border-2 px-2 py-2 text-sm font-semibold ${on ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card"}`;
+
 type Essay = { question_id?: string; question: string; answer: string; score: number | null };
 
 function NilaiPage() {
   const qc = useQueryClient();
-  const [filter] = useState<"belum" | "semua">("semua");
+  const [grade, setGrade] = useState<number | null>(null);
+  const [room, setRoom] = useState<string | null>(null);
+  const [subject, setSubject] = useState<string | null>(null);
   const { data = [], isLoading } = useQuery({
-    queryKey: ["submissions", filter],
+    queryKey: ["submissions", grade, room, subject],
     queryFn: async () => {
       let q = supabase.from("submissions").select("*").order("created_at", { ascending: false }).limit(200);
-      if (filter === "belum") q = q.is("final_score", null);
+      if (grade) q = q.eq("grade", grade);
+      if (room) q = q.eq("room", room);
+      if (subject) q = q.eq("subject", subject);
       const { data, error } = await q;
       if (error) throw error;
       return data;
@@ -41,6 +47,24 @@ function NilaiPage() {
         <h1 className="text-3xl font-bold">Hasil Ujian</h1>
         <p className="text-sm text-muted-foreground">Nilai dihitung otomatis. Soal PG kompleks (MCMA) diberi nilai sebagian.</p>
       </div>
+      <section className="space-y-3 rounded-3xl border-2 border-border bg-card p-5 shadow-pop">
+        <p className="font-semibold">Kelas</p>
+        <div className="grid grid-cols-7 gap-2">
+          <button onClick={() => setGrade(null)} className={chip(grade === null)}>Semua</button>
+          {GRADES.map((k) => <button key={k} onClick={() => setGrade(k)} className={chip(grade === k)}>{k}</button>)}
+        </div>
+        <p className="font-semibold">Ruang</p>
+        <div className="grid grid-cols-5 gap-2">
+          <button onClick={() => setRoom(null)} className={chip(room === null)}>Semua</button>
+          {ROOMS.map((r) => <button key={r} onClick={() => setRoom(r)} className={chip(room === r)}>{grade ?? ""}{r}</button>)}
+        </div>
+        <p className="font-semibold">Mata pelajaran</p>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          <button onClick={() => setSubject(null)} className={chip(subject === null)}>Semua</button>
+          {SUBJECTS.map((s) => <button key={s.id} onClick={() => setSubject(s.id)} className={chip(subject === s.id)}>{s.name}</button>)}
+        </div>
+        {!isLoading && <p className="text-sm text-muted-foreground">{data.length} hasil ujian</p>}
+      </section>
       {isLoading ? <p className="text-muted-foreground">Memuat…</p> : data.length === 0 ? (
         <p className="rounded-2xl bg-muted p-4 text-muted-foreground">Belum ada hasil ujian di sini.</p>
       ) : data.map((s) => <SubmissionCard key={s.id} s={s} onSaved={() => qc.invalidateQueries({ queryKey: ["submissions"] })} />)}
@@ -48,7 +72,7 @@ function NilaiPage() {
   );
 }
 
-function SubmissionCard({ s, onSaved }: { s: { id: string; student_name: string; student_no: string; grade: number; subject: string; mc_correct: number; mc_total: number; essays: unknown; final_score: number | null; created_at: string }; onSaved: () => void }) {
+function SubmissionCard({ s, onSaved }: { s: { id: string; student_name: string; student_no: string; grade: number; room: string | null; subject: string; mc_correct: number; mc_total: number; essays: unknown; final_score: number | null; created_at: string }; onSaved: () => void }) {
   const essays = (Array.isArray(s.essays) ? s.essays : []) as Essay[];
   const [scores, setScores] = useState<string[]>(essays.map((e) => (e.score == null ? "" : String(e.score))));
   const [busy, setBusy] = useState(false);
@@ -73,7 +97,7 @@ function SubmissionCard({ s, onSaved }: { s: { id: string; student_name: string;
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
         <div className="min-w-0">
           <p className="truncate text-lg font-bold">{s.student_name}</p>
-          <p className="text-sm text-muted-foreground">No. {s.student_no} · Kelas {s.grade} · {SUBJECTS.find((x) => x.id === s.subject)?.name ?? s.subject}</p>
+          <p className="text-sm text-muted-foreground">No. {s.student_no} · Kelas {s.grade}{s.room ?? ""} · {SUBJECTS.find((x) => x.id === s.subject)?.name ?? s.subject}</p>
           <p className="text-xs text-muted-foreground">{new Date(s.created_at).toLocaleString("id-ID")}</p>
         </div>
         <div className="shrink-0 rounded-2xl bg-secondary px-3 py-2 text-center text-secondary-foreground">

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Check } from "lucide-react";
 import hero from "@/assets/exam-classroom.jpg";
 import logo from "@/assets/logo-sekolah.png";
-import { EXAM_MINUTES, QUESTIONS, SUBJECTS, score, type Answer, type Question, type QuestionKind, type Subject } from "@/lib/exam";
+import { EXAM_MINUTES, QUESTIONS, ROOMS, SUBJECTS, score, type Room, type Answer, type Question, type QuestionKind, type Subject } from "@/lib/exam";
 
 export const Route = createFileRoute("/")({
   head: () => ({
