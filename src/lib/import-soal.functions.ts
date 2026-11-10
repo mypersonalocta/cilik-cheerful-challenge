@@ -10,7 +10,7 @@ const inputSchema = z.object({
 
 export const extractQuestionsFromWord = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: unknown) => inputSchema.parse(data))
+  .validator((data: unknown) => inputSchema.parse(data))
   .handler(async ({ data }): Promise<ImportResult> => {
     const { runExtraction } = await import("./import-soal.server");
     return runExtraction(data.text, data.kind);
