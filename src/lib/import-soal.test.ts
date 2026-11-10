@@ -9,13 +9,13 @@ describe("normalizeQuestions", () => {
 
   it("leaves the answer empty when the file has no valid key", () => {
     const out = normalizeQuestions([{ question: "Q", options: ["a", "b", "c", "d"], answer: 7 }], "pg");
-    expect(out[0].answer).toBeNull();
+    expect(out[0]!.answer).toBeNull();
   });
 
   it("follows the file's number of options (A–E)", () => {
     const out = normalizeQuestions([{ question: "Q", options: ["a", "b", "c", "d", "e"], answer: 4 }], "pg");
-    expect(out[0].options).toHaveLength(5);
-    expect(out[0].answer).toBe(4);
+    expect(out[0]!.options).toHaveLength(5);
+    expect(out[0]!.answer).toBe(4);
   });
 
   it("drops multiple-choice items with fewer than 2 options", () => {
