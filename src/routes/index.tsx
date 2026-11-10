@@ -1,10 +1,10 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { supabase } from "@/integrations/supabase/client";
 import { useEffect, useState } from "react";
 import { Check } from "lucide-react";
 import hero from "@/assets/exam-classroom.jpg";
 import logo from "@/assets/logo-sekolah.png";
-import { EXAM_MINUTES, QUESTIONS, ROOMS, SUBJECTS, score, type Room, type Answer, type Question, type QuestionKind, type Subject } from "@/lib/exam";
+import { EXAM_MINUTES, ROOMS, SUBJECTS, type Room, type Answer, type Subject } from "@/lib/exam";
+import { loadExam, submitExam, type ExamQuestion } from "@/lib/exam.functions";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -36,8 +36,10 @@ function Index() {
   const [idx, setIdx] = useState(0);
   const [left, setLeft] = useState(EXAM_MINUTES * 60);
 
-  const [qs, setQs] = useState<Question[]>([]);
+  const [qs, setQs] = useState<ExamQuestion[]>([]);
   const [loading, setLoading] = useState(false);
+  const [result, setResult] = useState<{ correct: number; total: number; value: number } | null>(null);
+  const [err, setErr] = useState<string | null>(null);
 
   useEffect(() => {
     if (step !== 3) return;
@@ -48,9 +50,16 @@ function Index() {
   const start = async () => {
     if (!subject || !kelas || !room) return;
     setLoading(true);
-    const { data } = await supabase.from("questions").select("id, kind, question, options, answer, answers").eq("grade", kelas).eq("room", room).eq("subject", subject).neq("kind", "esai").order("created_at");
+    setErr(null);
+    let list: ExamQuestion[];
+    try {
+      list = await loadExam({ data: { grade: kelas, room, subject } });
+    } catch {
+      setLoading(false);
+      return setErr("Soal tidak bisa dimuat. Periksa internet lalu coba lagi.");
+    }
     setLoading(false);
-    const list: Question[] = data && data.length > 0 ? data.map((d) => ({ id: d.id, kind: d.kind as QuestionKind, q: d.question, options: d.options ?? [], answer: d.answer ?? -1, answers: d.answers ?? [] })) : QUESTIONS[subject];
+    setResult(null);
     setQs(list);
     setAnswers(list.map(() => null));
     setEssays(list.map(() => ""));
@@ -58,23 +67,25 @@ function Index() {
     setLeft(EXAM_MINUTES * 60);
     setStep(3);
   };
-  const finish = () => {
+  const finish = async () => {
     setStep(4);
-    const r = score(qs, answers);
-    const es = qs.map((q, i) => ({ q, i })).filter((x) => x.q.kind === "esai")
-      .map((x) => ({ question_id: x.q.id, question: x.q.q, answer: essays[x.i] ?? "", score: null }));
-    supabase.from("submissions").insert({
-      grade: kelas!, room: room!, subject: subject!, student_name: name.trim(), student_no: no.trim(),
-      mc_correct: r.correct, mc_total: r.total, essays: es,
-      final_score: es.length ? null : r.value,
-    }).then(({ error }) => { if (error) console.error("Gagal mengirim hasil", error); });
+    setErr(null);
+    try {
+      const r = await submitExam({ data: {
+        grade: kelas!, room: room!, subject: subject!, studentName: name.trim(), studentNo: no.trim(),
+        questionIds: qs.flatMap((q) => (q.id ? [q.id] : [])), answers,
+      } });
+      setResult(r);
+    } catch (e) {
+      console.error("Gagal mengirim hasil", e);
+      setErr("Nilai tidak bisa dihitung. Periksa internet lalu ulangi simulasi.");
+    }
   };
-  const reset = () => { setStep(1); setSubject(null); setKelas(null); setRoom(null); };
+  const reset = () => { setStep(1); setSubject(null); setKelas(null); setRoom(null); setResult(null); setErr(null); };
 
   useEffect(() => { if (step === 3 && left === 0) finish(); }, [left, step]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const result = score(qs, answers);
-  const essayCount = qs.filter((q) => q.kind === "esai").length;
+  const essayCount = 0;
   const mm = String(Math.floor(left / 60)).padStart(2, "0");
   const ss = String(left % 60).padStart(2, "0");
 
