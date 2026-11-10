@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { SUBJECTS, type Subject } from "@/lib/exam";
+import { WordImport } from "@/components/WordImport";
 
 export const Route = createFileRoute("/_authenticated/guru")({
   head: () => ({
@@ -94,6 +95,8 @@ function GuruPage() {
           {SUBJECTS.map((s) => <button key={s.id} onClick={() => setSubject(s.id)} className={chip(subject === s.id)}>{s.name}</button>)}
         </div>
       </section>
+
+      <WordImport grade={grade} subject={subject} onSaved={() => qc.invalidateQueries({ queryKey: key })} />
 
       <form onSubmit={add} className="space-y-4 rounded-3xl border-2 border-border bg-card p-5 shadow-pop">
         <h2 className="text-xl font-bold">Tambah soal · Kelas {grade}</h2>
