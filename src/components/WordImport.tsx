@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
-import { SUBJECTS, type Subject } from "@/lib/exam";
+import { SUBJECTS, type Room, type Subject } from "@/lib/exam";
 import { extractQuestionsFromWord } from "@/lib/import-soal.functions";
 import { htmlToMarkedText, isDraftReady, MAX_DOC_CHARS, type DraftQuestion, type ImportKind } from "@/lib/import-soal";
 
@@ -9,7 +9,7 @@ const input = "w-full rounded-xl border-2 border-input bg-background px-3 py-2 o
 const chip = (on: boolean) => `rounded-xl border-2 px-3 py-2 text-sm font-semibold ${on ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card"}`;
 const letter = (i: number) => String.fromCharCode(65 + i);
 
-export function WordImport({ grade, subject, onSaved }: { grade: number; subject: Subject; onSaved: () => void }) {
+export function WordImport({ grade, room, subject, onSaved }: { grade: number; room: Room; subject: Subject; onSaved: () => void }) {
   const extract = useServerFn(extractQuestionsFromWord);
   const fileRef = useRef<HTMLInputElement>(null);
   const [kind, setKind] = useState<ImportKind>("pg");
@@ -58,17 +58,17 @@ export function WordImport({ grade, subject, onSaved }: { grade: number; subject
   const saveAll = async () => {
     if (!drafts?.length) return;
     if (missing > 0) { setErr(`${missing} soal belum lengkap (kunci jawaban atau pilihan kosong). Lengkapi atau hapus dulu.`); return; }
-    if (!confirm(`Simpan ${drafts.length} soal ke Kelas ${grade} · ${subjectName}?\n\nJika kelas atau mapel salah, tekan Batal lalu ganti pilihan di atas.`)) return;
+    if (!confirm(`Simpan ${drafts.length} soal ke Kelas ${grade}${room} · ${subjectName}?\n\nJika kelas atau mapel salah, tekan Batal lalu ganti pilihan di atas.`)) return;
     setErr(null); setBusy("save");
     const rows = drafts.map((d) =>
       draftKind === "pg"
-        ? { grade, subject, kind: "pg", question: d.question.trim(), options: d.options.map((o) => o.trim()), answer: d.answers[0] ?? null, answers: null }
-        : { grade, subject, kind: "mcma", question: d.question.trim(), options: d.options.map((o) => o.trim()), answer: null, answers: d.answers },
+        ? { grade, room, subject, kind: "pg", question: d.question.trim(), options: d.options.map((o) => o.trim()), answer: d.answers[0] ?? null, answers: null }
+        : { grade, room, subject, kind: "mcma", question: d.question.trim(), options: d.options.map((o) => o.trim()), answer: null, answers: d.answers },
     );
     const { error } = await supabase.from("questions").insert(rows);
     setBusy(null);
     if (error) { console.error(error); setErr("Gagal menyimpan soal. Coba lagi."); return; }
-    setMsg(`${rows.length} soal berhasil ditambahkan ke Kelas ${grade} · ${subjectName}.`);
+    setMsg(`${rows.length} soal berhasil ditambahkan ke Kelas ${grade}${room} · ${subjectName}.`);
     setDrafts(null);
     onSaved();
   };
@@ -78,7 +78,7 @@ export function WordImport({ grade, subject, onSaved }: { grade: number; subject
       <div>
         <h2 className="text-xl font-bold">Unggah soal dari Word</h2>
         <p className="text-sm text-muted-foreground">
-          Soal akan masuk ke <b>Kelas {grade} · {subjectName}</b>. Satu file untuk satu jenis soal. Format bebas — AI akan membaca soal, pilihan, dan kunci jawaban di file.
+          Soal akan masuk ke <b>Kelas {grade}{room} · {subjectName}</b>. Satu file untuk satu jenis soal. Format bebas — AI akan membaca soal, pilihan, dan kunci jawaban di file.
         </p>
       </div>
       <div className="grid grid-cols-2 gap-2">
