@@ -1,0 +1,89 @@
+import { createOpenAI } from "@ai-sdk/openai";
+import { NoObjectGeneratedError, Output, streamText } from "ai";
+import { z } from "zod";
+import { getRequest } from "@tanstack/react-start/server";
+import { createLovableAiGatewayRunIdFetch, getLovableAiGatewayRunId } from "./ai/run-id.server";
+import { normalizeQuestions, type ImportKind } from "./import-soal";
+import type { ImportResult } from "./import-soal.functions";
+
+const GATEWAY_URL = "https://ai.gateway.lovable.dev/v1";
+const MODEL = "openai/gpt-6-astra";
+
+const schema = z.object({
+  questions: z.array(
+    z.object({
+      question: z.string(),
+      options: z.array(z.string()),
+      answer: z.number().nullable(),
+    }),
+  ),
+});
+
+const PG_RULES = `Ekstrak SEMUA soal pilihan ganda dari dokumen guru berikut, berapa pun formatnya.
+- "question": teks pertanyaan saja, tanpa nomor soal di depannya.
+- "options": daftar pilihan jawaban sesuai urutan di file (bisa A–C, A–D, atau A–E), tanpa huruf "A." / "a)" di depannya.
+- "answer": indeks (mulai 0) dari jawaban benar HANYA jika file menuliskan kunci jawaban (mis. bagian "Kunci Jawaban: 1. B", tulisan "Jawaban: C", tanda ✓/*, atau pilihan yang dicetak tebal **...** / digarisbawahi __...__). Jika tidak ada kunci untuk soal itu, isi null. Jangan menebak.
+- Jangan mengubah isi soal; perbaiki hanya spasi yang berantakan.
+- Abaikan judul, identitas sekolah, petunjuk umum, dan bagian kunci jawaban itu sendiri (jangan jadikan soal).`;
+
+const ESAI_RULES = `Ekstrak SEMUA soal esai/uraian/isian dari dokumen guru berikut, berapa pun formatnya.
+- "question": teks pertanyaan saja, tanpa nomor soal di depannya.
+- "options": selalu array kosong [].
+- "answer": selalu null.
+- Jangan mengubah isi soal; perbaiki hanya spasi yang berantakan.
+- Abaikan judul, identitas sekolah, petunjuk umum, dan kunci/pembahasan jawaban.`;
+
+function errorMessage(status: number | undefined): string {
+  if (status === 402) return "Kuota AI habis. Tambahkan kredit di pengaturan workspace, lalu coba lagi.";
+  if (status === 403) return "Akses AI sedang dibatasi untuk workspace ini. Hubungi admin workspace.";
+  if (status === 429) return "AI sedang sibuk. Tunggu sebentar lalu coba unggah lagi.";
+  return "AI gagal membaca file. Coba lagi beberapa saat lagi.";
+}
+
+export async function runExtraction(text: string, kind: ImportKind): Promise<ImportResult> {
+  const apiKey = process.env["LOVABLE_API_KEY"];
+  if (!apiKey) return { questions: [], error: "Fitur AI belum dikonfigurasi." };
+
+  const request = getRequest();
+  const runIdFetch = createLovableAiGatewayRunIdFetch(getLovableAiGatewayRunId(request));
+  const provider = createOpenAI({
+    baseURL: GATEWAY_URL,
+    apiKey,
+    headers: { "Lovable-API-Key": apiKey, "X-Lovable-AIG-SDK": "vercel-ai-sdk" },
+    fetch: runIdFetch.fetch,
+  });
+
+  let streamError: unknown = null;
+  try {
+    const result = streamText({
+      model: provider.responses(MODEL),
+      instructions: kind === "pg" ? PG_RULES : ESAI_RULES,
+      messages: [{ role: "user", content: `ISI DOKUMEN:\n\n${text}` }],
+      output: Output.object({ schema }),
+      abortSignal: request.signal,
+      onError: ({ error }) => { streamError = error; },
+      providerOptions: {
+        openai: {
+          store: false,
+          forceReasoning: true,
+          reasoningEffort: "low",
+          reasoningSummary: "auto",
+          include: ["reasoning.encrypted_content"],
+        },
+      },
+    });
+    const output = await result.output;
+    const questions = normalizeQuestions(output.questions, kind);
+    if (questions.length === 0) {
+      return { questions: [], error: kind === "pg" ? "Tidak ditemukan soal pilihan ganda di file ini." : "Tidak ditemukan soal esai di file ini." };
+    }
+    return { questions, error: null };
+  } catch (error) {
+    const err = (streamError ?? error) as { statusCode?: number; responseBody?: string };
+    console.error("Word import AI error", err?.statusCode, err?.responseBody ?? error);
+    if (NoObjectGeneratedError.isInstance(error)) {
+      return { questions: [], error: "AI tidak bisa memahami isi file. Pastikan file berisi soal." };
+    }
+    return { questions: [], error: errorMessage(err?.statusCode) };
+  }
+}
