@@ -58,6 +58,7 @@ export function WordImport({ grade, subject, onSaved }: { grade: number; subject
   const saveAll = async () => {
     if (!drafts?.length) return;
     if (missing > 0) { setErr(`${missing} soal belum lengkap (kunci jawaban atau pilihan kosong). Lengkapi atau hapus dulu.`); return; }
+    if (!confirm(`Simpan ${drafts.length} soal ke Kelas ${grade} · ${subjectName}?\n\nJika kelas atau mapel salah, tekan Batal lalu ganti pilihan di atas.`)) return;
     setErr(null); setBusy("save");
     const rows = drafts.map((d) =>
       draftKind === "pg"

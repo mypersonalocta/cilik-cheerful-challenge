@@ -51,6 +51,8 @@ function GuruPage() {
     if (!q.trim()) return setErr("Isi pertanyaannya dulu.");
     if (opts.some((o) => !o.trim())) return setErr("Isi keempat pilihan jawaban.");
     if (kind === "mcma" && multi.length === 0) return setErr("Tandai minimal satu jawaban benar.");
+    const subjectName = SUBJECTS.find((s) => s.id === subject)?.name ?? subject;
+    if (!confirm(`Simpan soal ini ke Kelas ${grade} · ${subjectName}?\n\nJika kelas atau mapel salah, tekan Batal lalu ganti pilihan di atas.`)) return;
     const options = opts.map((o) => o.trim());
     const { error } = await supabase.from("questions").insert(
       kind === "pg"
