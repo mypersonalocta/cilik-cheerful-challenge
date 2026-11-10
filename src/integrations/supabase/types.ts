@@ -25,6 +25,7 @@ export type Database = {
           kind: string
           options: string[] | null
           question: string
+          room: string
           subject: string
         }
         Insert: {
@@ -37,6 +38,7 @@ export type Database = {
           kind?: string
           options?: string[] | null
           question: string
+          room?: string
           subject: string
         }
         Update: {
@@ -49,6 +51,7 @@ export type Database = {
           kind?: string
           options?: string[] | null
           question?: string
+          room?: string
           subject?: string
         }
         Relationships: []
@@ -63,6 +66,7 @@ export type Database = {
           id: string
           mc_correct: number
           mc_total: number
+          room: string | null
           student_name: string
           student_no: string
           subject: string
@@ -76,6 +80,7 @@ export type Database = {
           id?: string
           mc_correct?: number
           mc_total?: number
+          room?: string | null
           student_name: string
           student_no: string
           subject: string
@@ -89,6 +94,7 @@ export type Database = {
           id?: string
           mc_correct?: number
           mc_total?: number
+          room?: string | null
           student_name?: string
           student_no?: string
           subject?: string

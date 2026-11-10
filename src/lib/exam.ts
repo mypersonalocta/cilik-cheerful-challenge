@@ -13,6 +13,9 @@ export const SUBJECTS: { id: Subject; name: string; desc: string }[] = [
 ];
 
 export const EXAM_MINUTES = 20;
+export const GRADES = [1, 2, 3, 4, 5, 6] as const;
+export const ROOMS = ["A", "B", "C", "D"] as const;
+export type Room = (typeof ROOMS)[number];
 
 export type QuestionKind = "pg" | "mcma" | "esai";
 

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Check } from "lucide-react";
 import hero from "@/assets/exam-classroom.jpg";
 import logo from "@/assets/logo-sekolah.png";
-import { EXAM_MINUTES, QUESTIONS, SUBJECTS, score, type Answer, type Question, type QuestionKind, type Subject } from "@/lib/exam";
+import { EXAM_MINUTES, QUESTIONS, ROOMS, SUBJECTS, score, type Room, type Answer, type Question, type QuestionKind, type Subject } from "@/lib/exam";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -29,6 +29,7 @@ function Index() {
   const [name, setName] = useState("");
   const [no, setNo] = useState("");
   const [kelas, setKelas] = useState<number | null>(null);
+  const [room, setRoom] = useState<Room | null>(null);
   const [subject, setSubject] = useState<Subject | null>(null);
   const [answers, setAnswers] = useState<Answer[]>([]);
   const [essays, setEssays] = useState<string[]>([]);
@@ -45,9 +46,9 @@ function Index() {
   }, [step]);
 
   const start = async () => {
-    if (!subject || !kelas) return;
+    if (!subject || !kelas || !room) return;
     setLoading(true);
-    const { data } = await supabase.from("questions").select("id, kind, question, options, answer, answers").eq("grade", kelas).eq("subject", subject).neq("kind", "esai").order("created_at");
+    const { data } = await supabase.from("questions").select("id, kind, question, options, answer, answers").eq("grade", kelas).eq("room", room).eq("subject", subject).neq("kind", "esai").order("created_at");
     setLoading(false);
     const list: Question[] = data && data.length > 0 ? data.map((d) => ({ id: d.id, kind: d.kind as QuestionKind, q: d.question, options: d.options ?? [], answer: d.answer ?? -1, answers: d.answers ?? [] })) : QUESTIONS[subject];
     setQs(list);
@@ -63,12 +64,12 @@ function Index() {
     const es = qs.map((q, i) => ({ q, i })).filter((x) => x.q.kind === "esai")
       .map((x) => ({ question_id: x.q.id, question: x.q.q, answer: essays[x.i] ?? "", score: null }));
     supabase.from("submissions").insert({
-      grade: kelas!, subject: subject!, student_name: name.trim(), student_no: no.trim(),
+      grade: kelas!, room: room!, subject: subject!, student_name: name.trim(), student_no: no.trim(),
       mc_correct: r.correct, mc_total: r.total, essays: es,
       final_score: es.length ? null : r.value,
     }).then(({ error }) => { if (error) console.error("Gagal mengirim hasil", error); });
   };
-  const reset = () => { setStep(1); setSubject(null); setKelas(null); };
+  const reset = () => { setStep(1); setSubject(null); setKelas(null); setRoom(null); };
 
   useEffect(() => { if (step === 3 && left === 0) finish(); }, [left, step]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -129,6 +130,14 @@ function Index() {
                 </div>
               </div>
               <div>
+                <p className="mb-2 font-semibold">Pilih ruang</p>
+                <div className="grid grid-cols-4 gap-2">
+                  {ROOMS.map((r) => (
+                    <button key={r} onClick={() => setRoom(r)} className={chip(room === r)}>{kelas ?? ""}{r}</button>
+                  ))}
+                </div>
+              </div>
+              <div>
                 <p className="mb-2 font-semibold">Pilih mata pelajaran</p>
                 <div className="grid grid-cols-2 gap-2">
                   {SUBJECTS.map((s) => (
@@ -139,7 +148,7 @@ function Index() {
                 </div>
               </div>
               <p className="text-xs text-muted-foreground">Data hanya digunakan untuk simulasi ini.</p>
-              <button disabled={!name.trim() || !no.trim() || !kelas || !subject} onClick={() => setStep(2)} className={`${btn} w-full bg-primary text-primary-foreground`}>
+              <button disabled={!name.trim() || !no.trim() || !kelas || !room || !subject} onClick={() => setStep(2)} className={`${btn} w-full bg-primary text-primary-foreground`}>
                 Lanjut ke aturan
               </button>
             </div>
@@ -211,7 +220,7 @@ function Index() {
           {step === 4 && (
             <div className="space-y-5 text-center">
               <h2 className="text-2xl font-bold">Hebat, {name}! 🎉</h2>
-              <p className="text-muted-foreground">No. {no} · Kelas {kelas} · {SUBJECTS.find((s) => s.id === subject)?.name}</p>
+              <p className="text-muted-foreground">No. {no} · Kelas {kelas}{room} · {SUBJECTS.find((s) => s.id === subject)?.name}</p>
               <div className="mx-auto flex h-36 w-36 items-center justify-center rounded-full bg-secondary text-5xl font-bold text-secondary-foreground shadow-pop font-display">
                 {result.total ? result.value : "—"}
               </div>

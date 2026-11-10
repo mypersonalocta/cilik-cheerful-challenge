@@ -2,7 +2,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { SUBJECTS, type Subject } from "@/lib/exam";
+import { GRADES, ROOMS, SUBJECTS, type Room, type Subject } from "@/lib/exam";
 import { WordImport } from "@/components/WordImport";
 
 export const Route = createFileRoute("/_authenticated/guru")({
@@ -27,6 +27,7 @@ function GuruPage() {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [grade, setGrade] = useState(1);
+  const [room, setRoom] = useState<Room>("A");
   const [subject, setSubject] = useState<Subject>("bindo");
   const [q, setQ] = useState("");
   const [opts, setOpts] = useState(["", "", "", ""]);
@@ -35,11 +36,11 @@ function GuruPage() {
   const [kind, setKind] = useState<"pg" | "mcma">("pg");
   const [err, setErr] = useState<string | null>(null);
 
-  const key = ["questions", grade, subject];
+  const key = ["questions", grade, room, subject];
   const { data: list = [], isLoading } = useQuery({
     queryKey: key,
     queryFn: async () => {
-      const { data, error } = await supabase.from("questions").select("*").eq("grade", grade).eq("subject", subject).order("created_at");
+      const { data, error } = await supabase.from("questions").select("*").eq("grade", grade).eq("room", room).eq("subject", subject).order("created_at");
       if (error) throw error;
       return data;
     },
@@ -52,12 +53,12 @@ function GuruPage() {
     if (opts.some((o) => !o.trim())) return setErr("Isi keempat pilihan jawaban.");
     if (kind === "mcma" && multi.length === 0) return setErr("Tandai minimal satu jawaban benar.");
     const subjectName = SUBJECTS.find((s) => s.id === subject)?.name ?? subject;
-    if (!confirm(`Simpan soal ini ke Kelas ${grade} · ${subjectName}?\n\nJika kelas atau mapel salah, tekan Batal lalu ganti pilihan di atas.`)) return;
+    if (!confirm(`Simpan soal ini ke Kelas ${grade}${room} · ${subjectName}?\n\nJika kelas atau mapel salah, tekan Batal lalu ganti pilihan di atas.`)) return;
     const options = opts.map((o) => o.trim());
     const { error } = await supabase.from("questions").insert(
       kind === "pg"
-        ? { grade, subject, kind, question: q.trim(), options, answer }
-        : { grade, subject, kind, question: q.trim(), options, answer: null, answers: [...multi].sort((a, b) => a - b) },
+        ? { grade, room, subject, kind, question: q.trim(), options, answer }
+        : { grade, room, subject, kind, question: q.trim(), options, answer: null, answers: [...multi].sort((a, b) => a - b) },
     );
     if (error) return setErr("Gagal menyimpan soal.");
     setQ(""); setOpts(["", "", "", ""]); setAnswer(0); setMulti([]);
@@ -93,7 +94,11 @@ function GuruPage() {
       <section className="space-y-3 rounded-3xl border-2 border-border bg-card p-5 shadow-pop">
         <p className="font-semibold">Kelas</p>
         <div className="grid grid-cols-6 gap-2">
-          {[1, 2, 3, 4, 5, 6].map((k) => <button key={k} onClick={() => setGrade(k)} className={chip(grade === k)}>{k}</button>)}
+          {GRADES.map((k) => <button key={k} onClick={() => setGrade(k)} className={chip(grade === k)}>{k}</button>)}
+        </div>
+        <p className="font-semibold">Ruang</p>
+        <div className="grid grid-cols-4 gap-2">
+          {ROOMS.map((r) => <button key={r} onClick={() => setRoom(r)} className={chip(room === r)}>{grade}{r}</button>)}
         </div>
         <p className="font-semibold">Mata pelajaran</p>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -101,10 +106,10 @@ function GuruPage() {
         </div>
       </section>
 
-      <WordImport grade={grade} subject={subject} onSaved={() => qc.invalidateQueries({ queryKey: key })} />
+      <WordImport grade={grade} room={room} subject={subject} onSaved={() => qc.invalidateQueries({ queryKey: key })} />
 
       <form onSubmit={add} className="space-y-4 rounded-3xl border-2 border-border bg-card p-5 shadow-pop">
-        <h2 className="text-xl font-bold">Tambah soal · Kelas {grade}</h2>
+        <h2 className="text-xl font-bold">Tambah soal · Kelas {grade}{room}</h2>
         <div className="grid grid-cols-2 gap-2">
           <button type="button" onClick={() => setKind("pg")} className={chip(kind === "pg")}>Pilihan ganda</button>
           <button type="button" onClick={() => setKind("mcma")} className={chip(kind === "mcma")}>PG kompleks (MCMA)</button>
