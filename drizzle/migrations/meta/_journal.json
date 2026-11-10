@@ -43,6 +43,13 @@
       "when": 1794284873995,
       "tag": "0005_add_room_to_questions_and_submissions",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1794286237028,
+      "tag": "0006_teacher_role_and_private_answer_keys",
+      "breakpoints": true
     }
   ]
 }
