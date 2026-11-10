@@ -1,33 +1,30 @@
 // Client-safe helpers for turning AI-extracted questions from a Word file into
 // clean drafts the teacher reviews before saving.
 
-export type ImportKind = "pg" | "esai";
+export type ImportKind = "pg" | "mcma";
 
-export type RawQuestion = { question: string; options: string[]; answer: number | null };
+/** answers = indeks jawaban benar. PG biasa tepat satu, MCMA satu atau lebih. */
+export type RawQuestion = { question: string; options: string[]; answers: number[] };
 
-export type DraftQuestion = { question: string; options: string[]; answer: number | null };
+export type DraftQuestion = { question: string; options: string[]; answers: number[] };
 
 export type ImportResult = { questions: DraftQuestion[]; error: string | null };
 
 export const MAX_OPTIONS = 6;
 export const MAX_DOC_CHARS = 120_000;
 
-/** Clean AI output: trim text, drop empty items, keep 2–6 options for PG, and
- *  set the answer to null when the file had no valid answer key for it. */
+/** Clean AI output: trim text, drop empty items, keep 2–6 options, and leave the
+ *  answer key empty when the file had no valid key (PG needs exactly one). */
 export function normalizeQuestions(raw: RawQuestion[], kind: ImportKind): DraftQuestion[] {
   const out: DraftQuestion[] = [];
   for (const r of raw ?? []) {
     const question = (r?.question ?? "").trim();
     if (!question) continue;
-    if (kind === "esai") {
-      out.push({ question, options: [], answer: null });
-      continue;
-    }
     const options = (r.options ?? []).map((o) => (o ?? "").trim()).filter(Boolean).slice(0, MAX_OPTIONS);
     if (options.length < 2) continue;
-    const a = r.answer;
-    const answer = typeof a === "number" && Number.isInteger(a) && a >= 0 && a < options.length ? a : null;
-    out.push({ question, options, answer });
+    const valid = [...new Set((r.answers ?? []).filter((a) => Number.isInteger(a) && a >= 0 && a < options.length))].sort((a, b) => a - b);
+    const answers = kind === "pg" && valid.length !== 1 ? [] : valid;
+    out.push({ question, options, answers });
   }
   return out;
 }
@@ -35,8 +32,9 @@ export function normalizeQuestions(raw: RawQuestion[], kind: ImportKind): DraftQ
 /** A draft can be saved only when it is complete. */
 export function isDraftReady(d: DraftQuestion, kind: ImportKind): boolean {
   if (!d.question.trim()) return false;
-  if (kind === "esai") return true;
-  return d.options.length >= 2 && d.options.every((o) => o.trim()) && d.answer !== null && d.answer < d.options.length;
+  if (d.options.length < 2 || !d.options.every((o) => o.trim())) return false;
+  if (d.answers.some((a) => a < 0 || a >= d.options.length)) return false;
+  return kind === "pg" ? d.answers.length === 1 : d.answers.length >= 1;
 }
 
 /** Reduce Word HTML to compact text that keeps list numbering and bold/underline marks
