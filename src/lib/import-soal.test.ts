@@ -3,35 +3,44 @@ import { htmlToMarkedText, isDraftReady, normalizeQuestions } from "./import-soa
 
 describe("normalizeQuestions", () => {
   it("keeps the answer key found in the file", () => {
-    const out = normalizeQuestions([{ question: " 2+2? ", options: ["3", "4", "5"], answer: 1 }], "pg");
-    expect(out).toEqual([{ question: "2+2?", options: ["3", "4", "5"], answer: 1 }]);
+    const out = normalizeQuestions([{ question: " 2+2? ", options: ["3", "4", "5"], answers: [1] }], "pg");
+    expect(out).toEqual([{ question: "2+2?", options: ["3", "4", "5"], answers: [1] }]);
   });
 
   it("leaves the answer empty when the file has no valid key", () => {
-    const out = normalizeQuestions([{ question: "Q", options: ["a", "b", "c", "d"], answer: 7 }], "pg");
-    expect(out[0]!.answer).toBeNull();
+    const out = normalizeQuestions([{ question: "Q", options: ["a", "b", "c", "d"], answers: [7] }], "pg");
+    expect(out[0]!.answers).toEqual([]);
   });
 
   it("follows the file's number of options (A–E)", () => {
-    const out = normalizeQuestions([{ question: "Q", options: ["a", "b", "c", "d", "e"], answer: 4 }], "pg");
+    const out = normalizeQuestions([{ question: "Q", options: ["a", "b", "c", "d", "e"], answers: [4] }], "pg");
     expect(out[0]!.options).toHaveLength(5);
-    expect(out[0]!.answer).toBe(4);
+    expect(out[0]!.answers).toEqual([4]);
   });
 
-  it("drops multiple-choice items with fewer than 2 options", () => {
-    expect(normalizeQuestions([{ question: "Q", options: ["a"], answer: 0 }], "pg")).toHaveLength(0);
+  it("drops items with fewer than 2 options", () => {
+    expect(normalizeQuestions([{ question: "Q", options: ["a"], answers: [0] }], "pg")).toHaveLength(0);
   });
 
-  it("essay files never carry options or answers", () => {
-    const out = normalizeQuestions([{ question: "Jelaskan!", options: ["x"], answer: 0 }], "esai");
-    expect(out).toEqual([{ question: "Jelaskan!", options: [], answer: null }]);
+  it("MCMA keeps every correct answer from the file", () => {
+    const out = normalizeQuestions([{ question: "Q", options: ["a", "b", "c", "d"], answers: [2, 0, 2] }], "mcma");
+    expect(out[0]!.answers).toEqual([0, 2]);
+  });
+
+  it("plain multiple-choice with several keys is left for the teacher to fix", () => {
+    const out = normalizeQuestions([{ question: "Q", options: ["a", "b", "c"], answers: [0, 1] }], "pg");
+    expect(out[0]!.answers).toEqual([]);
   });
 });
 
 describe("isDraftReady", () => {
-  it("multiple-choice needs an answer key before saving", () => {
-    expect(isDraftReady({ question: "Q", options: ["a", "b"], answer: null }, "pg")).toBe(false);
-    expect(isDraftReady({ question: "Q", options: ["a", "b"], answer: 0 }, "pg")).toBe(true);
+  it("multiple-choice needs exactly one answer key before saving", () => {
+    expect(isDraftReady({ question: "Q", options: ["a", "b"], answers: [] }, "pg")).toBe(false);
+    expect(isDraftReady({ question: "Q", options: ["a", "b"], answers: [0] }, "pg")).toBe(true);
+  });
+  it("MCMA needs at least one answer key before saving", () => {
+    expect(isDraftReady({ question: "Q", options: ["a", "b", "c"], answers: [] }, "mcma")).toBe(false);
+    expect(isDraftReady({ question: "Q", options: ["a", "b", "c"], answers: [0, 2] }, "mcma")).toBe(true);
   });
 });
 
