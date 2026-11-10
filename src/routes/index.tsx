@@ -175,6 +175,7 @@ function Index() {
                   </li>
                 ))}
               </ul>
+              {err && <p className="text-sm font-semibold text-destructive">{err}</p>}
               <div className="flex gap-3">
                 <button onClick={() => setStep(1)} className={`${btn} border-2 border-border bg-card`}>Kembali</button>
                 <button disabled={loading} onClick={start} className={`${btn} flex-1 bg-accent text-accent-foreground`}>{loading ? "Menyiapkan soal…" : "Mulai ujian"}</button>
@@ -233,12 +234,14 @@ function Index() {
               <h2 className="text-2xl font-bold">Hebat, {name}! 🎉</h2>
               <p className="text-muted-foreground">No. {no} · Kelas {kelas}{room} · {SUBJECTS.find((s) => s.id === subject)?.name}</p>
               <div className="mx-auto flex h-36 w-36 items-center justify-center rounded-full bg-secondary text-5xl font-bold text-secondary-foreground shadow-pop font-display">
-                {result.total ? result.value : "—"}
+                {result ? (result.total ? result.value : "—") : err ? "!" : "…"}
               </div>
-              <p className="font-semibold">Benar penuh {result.correct} dari {result.total} soal</p>
+              {err && <p className="rounded-xl bg-muted p-3 text-sm font-semibold text-destructive">{err}</p>}
+              {!result && !err && <p className="text-muted-foreground">Menghitung nilai…</p>}
+              {result && <p className="font-semibold">Benar penuh {result.correct} dari {result.total} soal</p>}
               {qs.some((q) => q.kind === "mcma") && <p className="text-sm text-muted-foreground">Soal PG kompleks tetap mendapat nilai sebagian jika sebagian jawabannya benar.</p>}
               {essayCount > 0 && <p className="rounded-xl bg-muted p-3 text-sm">Ada {essayCount} soal esai yang akan dinilai oleh guru. Nilai akhir menyusul.</p>}
-              <p className="text-muted-foreground">{result.value >= 80 ? "Luar biasa! Pertahankan ya." : result.value >= 60 ? "Bagus! Terus berlatih." : "Jangan menyerah, ayo coba lagi!"}</p>
+              {result && <p className="text-muted-foreground">{result.value >= 80 ? "Luar biasa! Pertahankan ya." : result.value >= 60 ? "Bagus! Terus berlatih." : "Jangan menyerah, ayo coba lagi!"}</p>}
               <button onClick={reset} className={`${btn} w-full bg-primary text-primary-foreground`}>Ulangi simulasi</button>
             </div>
           )}
