@@ -61,7 +61,7 @@ export function WordImport({ grade, subject, onSaved }: { grade: number; subject
     setErr(null); setBusy("save");
     const rows = drafts.map((d) =>
       draftKind === "pg"
-        ? { grade, subject, kind: "pg", question: d.question.trim(), options: d.options.map((o) => o.trim()), answer: d.answers[0], answers: null }
+        ? { grade, subject, kind: "pg", question: d.question.trim(), options: d.options.map((o) => o.trim()), answer: d.answers[0] ?? null, answers: null }
         : { grade, subject, kind: "mcma", question: d.question.trim(), options: d.options.map((o) => o.trim()), answer: null, answers: d.answers },
     );
     const { error } = await supabase.from("questions").insert(rows);
