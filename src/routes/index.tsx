@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { supabase } from "@/integrations/supabase/client";
 import { useEffect, useState } from "react";
+import { Check } from "lucide-react";
 import hero from "@/assets/exam-classroom.jpg";
 import logo from "@/assets/logo-sekolah.png";
 import { EXAM_MINUTES, QUESTIONS, SUBJECTS, score, type Answer, type Question, type QuestionKind, type Subject } from "@/lib/exam";
@@ -183,8 +184,10 @@ function Index() {
                   const picked = Array.isArray(cur) ? cur : [];
                   const on = picked.includes(i);
                   return (
-                    <button key={o} role="checkbox" aria-checked={on} onClick={() => setAnswers((a) => a.map((v, j) => (j === idx ? (on ? picked.filter((x) => x !== i) : [...picked, i]) : v)))} className={`${chip(on)} flex items-center gap-3`}>
-                      <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-2 ${on ? "border-primary-foreground" : "border-border"}`}>{on ? "✓" : ""}</span>
+                    <button key={o} role="checkbox" aria-checked={on} onClick={() => setAnswers((a) => a.map((v, j) => (j === idx ? (on ? picked.filter((x) => x !== i) : [...picked, i]) : v)))} className={`flex items-center gap-3 rounded-2xl border-2 px-4 py-3 text-left font-semibold transition ${on ? "border-primary bg-secondary text-secondary-foreground" : "border-border bg-card hover:border-primary"}`}>
+                      <span aria-hidden className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-[5px] border-2 ${on ? "border-primary bg-primary text-primary-foreground" : "border-muted-foreground bg-background"}`}>
+                        {on && <Check className="h-5 w-5" strokeWidth={3.5} />}
+                      </span>
                       {String.fromCharCode(65 + i)}. {o}
                     </button>
                   );
