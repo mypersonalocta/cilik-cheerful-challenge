@@ -22,7 +22,9 @@ export type Database = {
           created_by: string
           grade: number
           id: string
+          image_url: string | null
           kind: string
+          option_images: string[] | null
           options: string[] | null
           question: string
           room: string
@@ -35,7 +37,9 @@ export type Database = {
           created_by?: string
           grade: number
           id?: string
+          image_url?: string | null
           kind?: string
+          option_images?: string[] | null
           options?: string[] | null
           question: string
           room?: string
@@ -48,7 +52,9 @@ export type Database = {
           created_by?: string
           grade?: number
           id?: string
+          image_url?: string | null
           kind?: string
+          option_images?: string[] | null
           options?: string[] | null
           question?: string
           room?: string
