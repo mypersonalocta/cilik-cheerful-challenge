@@ -94,7 +94,7 @@ export async function runExtraction(source: ImportSource, kind: ImportKind): Pro
     return { questions, error: null };
   } catch (error) {
     const err = (streamError ?? error) as { statusCode?: number; responseBody?: string };
-    console.error("Question import AI error", err?.statusCode, err?.responseBody ?? error);
+    console.error("Question import AI error", err?.statusCode, err?.responseBody ?? error, "stream:", streamError, "aborted:", request.signal.aborted);
     if (NoObjectGeneratedError.isInstance(error)) {
       return { questions: [], error: "AI tidak bisa memahami isi file. Pastikan file berisi soal." };
     }
