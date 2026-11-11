@@ -1,4 +1,4 @@
-export type Subject = "bindo" | "mtk" | "ppkn" | "pai" | "ipas" | "binggris" | "pjok" | "seni" | "bjawa";
+export type Subject = "bindo" | "mtk" | "ppkn" | "pai" | "ipas" | "binggris" | "pjok" | "seni" | "bjawa" | "barab";
 
 export const SUBJECTS: { id: Subject; name: string; desc: string }[] = [
   { id: "bindo", name: "Bahasa Indonesia", desc: "Membaca & memahami" },
@@ -10,6 +10,7 @@ export const SUBJECTS: { id: Subject; name: string; desc: string }[] = [
   { id: "pjok", name: "PJOK", desc: "Olahraga & kesehatan" },
   { id: "seni", name: "Seni Budaya", desc: "Rupa, musik & tari" },
   { id: "bjawa", name: "Bahasa Jawa", desc: "Basa & budaya Jawa" },
+  { id: "barab", name: "Bahasa Arab", desc: "Mufradat & percakapan" },
 ];
 
 export const EXAM_MINUTES = 20;
@@ -20,7 +21,8 @@ export type Room = (typeof ROOMS)[number];
 export type QuestionKind = "pg" | "mcma" | "esai";
 
 /** answer = kunci PG biasa; answers = semua kunci untuk PG kompleks (MCMA). */
-export type Question = { id?: string; kind?: QuestionKind; q: string; options: string[]; answer: number; answers?: number[] };
+/** image / optionImages = gambar soal dan gambar tiap pilihan ("" = tanpa gambar). */
+export type Question = { id?: string; kind?: QuestionKind; q: string; options: string[]; answer: number; answers?: number[]; image?: string | null; optionImages?: string[] | null };
 
 /** Jawaban murid: PG = satu indeks, MCMA = daftar indeks, null = kosong. */
 export type Answer = number | number[] | null;
@@ -97,6 +99,14 @@ export const QUESTIONS: Record<Subject, Question[]> = {
     { q: "Bahasa Jawa 'sikil' artinya…", options: ["Tangan", "Kaki", "Kepala", "Mata"], answer: 1 },
     { q: "Huruf Jawa disebut aksara…", options: ["Latin", "Arab", "Hanacaraka", "Pallawa"], answer: 2 },
     { kind: "mcma", q: "Manakah yang termasuk basa krama? (pilih semua yang benar)", options: ["Dhahar", "Mangan", "Sare", "Turu"], answer: -1, answers: [0, 2] },
+  ],
+  barab: [
+    { q: "Selamat pagi dalam bahasa Arab adalah…", options: ["صَبَاحُ الْخَيْرِ", "مَسَاءُ الْخَيْرِ", "شُكْرًا", "إِلَى اللِّقَاءِ"], answer: 0 },
+    { q: "شُكْرًا artinya…", options: ["Sama-sama", "Terima kasih", "Selamat datang", "Sampai jumpa"], answer: 1 },
+    { q: "كَيْفَ حَالُكَ artinya…", options: ["Siapa kamu?", "Dari mana kamu?", "Bagaimana kabarmu?", "Mau ke mana kamu?"], answer: 2 },
+    { q: "Selamat datang dalam bahasa Arab adalah…", options: ["مَعَ السَّلَامَةِ", "أَهْلًا وَسَهْلًا", "صَبَاحُ النُّوْرِ", "عَفْوًا"], answer: 1 },
+    { q: "يَوْمُ الْجُمُعَةِ artinya hari…", options: ["Senin", "Sabtu", "Minggu", "Jumat"], answer: 3 },
+    { kind: "mcma", q: "Manakah ucapan salam ketika berpisah? (pilih semua yang benar)", options: ["إِلَى اللِّقَاءِ", "صَبَاحُ الْخَيْرِ", "مَعَ السَّلَامَةِ", "أَهْلًا وَسَهْلًا"], answer: -1, answers: [0, 2] },
   ],
 };
 
