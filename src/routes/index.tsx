@@ -211,12 +211,12 @@ function Index() {
                       <span aria-hidden className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-[5px] border-2 ${on ? "border-primary bg-primary text-primary-foreground" : "border-muted-foreground bg-background"}`}>
                         {on && <Check className="h-5 w-5" strokeWidth={3.5} />}
                       </span>
-                      <OptionBody letter={String.fromCharCode(65 + i)} text={o} image={qs[idx].optionImages?.[i]} />
+                      <OptionBody letter={String.fromCharCode(65 + i)} text={o} image={qs[idx]!.optionImages?.[i] ?? null} />
                     </button>
                   );
                 }) : qs[idx].options.map((o, i) => (
                   <button key={i} onClick={() => setAnswers((a) => a.map((v, j) => (j === idx ? i : v)))} className={`${chip(answers[idx] === i)} flex items-center gap-3`}>
-                    <OptionBody letter={String.fromCharCode(65 + i)} text={o} image={qs[idx].optionImages?.[i]} />
+                    <OptionBody letter={String.fromCharCode(65 + i)} text={o} image={qs[idx]!.optionImages?.[i] ?? null} />
                   </button>
                 ))}
               </div>
