@@ -57,6 +57,13 @@
       "when": 1794364183820,
       "tag": "0007_arabic_subject_and_question_images",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1794364205802,
+      "tag": "0008_question_images_storage_policies",
+      "breakpoints": true
     }
   ]
 }
