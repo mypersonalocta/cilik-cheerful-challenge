@@ -44,6 +44,19 @@ describe("isDraftReady", () => {
   });
 });
 
+describe("isDraftReady with pictures", () => {
+  it("a choice may be only a picture", () => {
+    expect(isDraftReady({ question: "Mana gambar kucing?", options: ["", "b"], optionImages: ["u/1.jpg", ""], answers: [0] }, "pg")).toBe(true);
+  });
+  it("a choice with neither text nor picture is not ready", () => {
+    expect(isDraftReady({ question: "Q", options: ["", "b"], optionImages: ["", ""], answers: [0] }, "pg")).toBe(false);
+  });
+  it("a question may be only a picture", () => {
+    expect(isDraftReady({ question: "", image: "u/2.jpg", options: ["a", "b"], answers: [1] }, "pg")).toBe(true);
+    expect(isDraftReady({ question: "", options: ["a", "b"], answers: [1] }, "pg")).toBe(false);
+  });
+});
+
 describe("htmlToMarkedText", () => {
   it("keeps bold marks so a bolded correct answer can be detected", () => {
     expect(htmlToMarkedText("<p>B. <strong>Jakarta</strong></p><img src='x'>")).toBe("B. **Jakarta**");
