@@ -24,7 +24,8 @@ const PG_RULES = `Ekstrak SEMUA soal pilihan ganda dari dokumen guru berikut, be
 - "answers": array berisi SATU indeks (mulai 0) dari jawaban benar HANYA jika file menuliskan kunci jawaban (mis. bagian "Kunci Jawaban: 1. B", tulisan "Jawaban: C", tanda ✓/*, atau pilihan yang dicetak tebal **...** / digarisbawahi __...__). Jika tidak ada kunci untuk soal itu, isi []. Jangan menebak.
 - Jangan mengubah isi soal; perbaiki hanya spasi yang berantakan.
 - Abaikan judul, identitas sekolah, petunjuk umum, dan bagian kunci jawaban itu sendiri (jangan jadikan soal).
-- Teks Arab (termasuk harakat dan tanda baca Arab) disalin persis seperti di file; jangan diterjemahkan, ditransliterasi, atau diperbaiki ejaannya.
+- Teks Arab (termasuk harakat dan tanda baca Arab) disalin persis seperti yang TERLIHAT di halaman; jangan diterjemahkan, ditransliterasi, atau diperbaiki ejaannya.
+- Pada PDF, lapisan teks Arab sering rusak (harakat terlepas, huruf terbalik/terpotong, tanda arah teks). Jangan menyalin teks rusak itu: baca tampilan halaman dan tulis kata Arab utuh dengan urutan huruf dan harakat yang benar seperti terlihat.
 - Ambil hanya soal yang punya pilihan jawaban; abaikan bagian isian, terjemahan, dan esai.
 - Jika huruf pilihan di file salah urut atau dobel (mis. "c." dua kali), tetap ambil semua pilihan sesuai urutan tampilnya.`;
 
@@ -34,7 +35,8 @@ const MCMA_RULES = `Ekstrak SEMUA soal pilihan ganda kompleks (MCMA — jawaban 
 - "answers": SEMUA indeks (mulai 0) jawaban benar HANYA jika file menuliskan kuncinya (mis. "Kunci Jawaban: 1. A, C", "Jawaban: B dan D", tanda ✓/☑/*, atau pilihan yang dicetak tebal **...** / digarisbawahi __...__). Jika tidak ada kunci untuk soal itu, isi []. Jangan menebak.
 - Jangan mengubah isi soal; perbaiki hanya spasi yang berantakan.
 - Abaikan judul, identitas sekolah, petunjuk umum, dan bagian kunci jawaban itu sendiri (jangan jadikan soal).
-- Teks Arab (termasuk harakat dan tanda baca Arab) disalin persis seperti di file; jangan diterjemahkan, ditransliterasi, atau diperbaiki ejaannya.
+- Teks Arab (termasuk harakat dan tanda baca Arab) disalin persis seperti yang TERLIHAT di halaman; jangan diterjemahkan, ditransliterasi, atau diperbaiki ejaannya.
+- Pada PDF, lapisan teks Arab sering rusak (harakat terlepas, huruf terbalik/terpotong, tanda arah teks). Jangan menyalin teks rusak itu: baca tampilan halaman dan tulis kata Arab utuh dengan urutan huruf dan harakat yang benar seperti terlihat.
 - Ambil hanya soal yang punya pilihan jawaban; abaikan bagian isian, terjemahan, dan esai.
 - Jika huruf pilihan di file salah urut atau dobel (mis. "c." dua kali), tetap ambil semua pilihan sesuai urutan tampilnya.`;
 

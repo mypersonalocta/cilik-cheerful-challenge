@@ -27,6 +27,12 @@ describe("normalizeQuestions", () => {
     expect(out[0]!.answers).toEqual([0, 2]);
   });
 
+  it("removes hidden text-direction marks from Arabic copied out of a PDF", () => {
+    const out = normalizeQuestions([{ question: "\u202Bشُكْرًا\u202C", options: ["\u202Bعَفْوًا\u202C", "b"], answers: [0] }], "pg");
+    expect(out[0]!.question).toBe("شُكْرًا");
+    expect(out[0]!.options[0]).toBe("عَفْوًا");
+  });
+
   it("plain multiple-choice with several keys is left for the teacher to fix", () => {
     const out = normalizeQuestions([{ question: "Q", options: ["a", "b", "c"], answers: [0, 1] }], "pg");
     expect(out[0]!.answers).toEqual([]);
