@@ -27,6 +27,12 @@ describe("normalizeQuestions", () => {
     expect(out[0]!.answers).toEqual([0, 2]);
   });
 
+  it("removes hidden text-direction marks from Arabic copied out of a PDF", () => {
+    const out = normalizeQuestions([{ question: "\u202Bشُكْرًا\u202C", options: ["\u202Bعَفْوًا\u202C", "b"], answers: [0] }], "pg");
+    expect(out[0]!.question).toBe("شُكْرًا");
+    expect(out[0]!.options[0]).toBe("عَفْوًا");
+  });
+
   it("plain multiple-choice with several keys is left for the teacher to fix", () => {
     const out = normalizeQuestions([{ question: "Q", options: ["a", "b", "c"], answers: [0, 1] }], "pg");
     expect(out[0]!.answers).toEqual([]);
@@ -41,6 +47,19 @@ describe("isDraftReady", () => {
   it("MCMA needs at least one answer key before saving", () => {
     expect(isDraftReady({ question: "Q", options: ["a", "b", "c"], answers: [] }, "mcma")).toBe(false);
     expect(isDraftReady({ question: "Q", options: ["a", "b", "c"], answers: [0, 2] }, "mcma")).toBe(true);
+  });
+});
+
+describe("isDraftReady with pictures", () => {
+  it("a choice may be only a picture", () => {
+    expect(isDraftReady({ question: "Mana gambar kucing?", options: ["", "b"], optionImages: ["u/1.jpg", ""], answers: [0] }, "pg")).toBe(true);
+  });
+  it("a choice with neither text nor picture is not ready", () => {
+    expect(isDraftReady({ question: "Q", options: ["", "b"], optionImages: ["", ""], answers: [0] }, "pg")).toBe(false);
+  });
+  it("a question may be only a picture", () => {
+    expect(isDraftReady({ question: "", image: "u/2.jpg", options: ["a", "b"], answers: [1] }, "pg")).toBe(true);
+    expect(isDraftReady({ question: "", options: ["a", "b"], answers: [1] }, "pg")).toBe(false);
   });
 });
 

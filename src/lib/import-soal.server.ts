@@ -23,14 +23,22 @@ const PG_RULES = `Ekstrak SEMUA soal pilihan ganda dari dokumen guru berikut, be
 - "options": daftar pilihan jawaban sesuai urutan di file (bisa A–C, A–D, atau A–E), tanpa huruf "A." / "a)" di depannya.
 - "answers": array berisi SATU indeks (mulai 0) dari jawaban benar HANYA jika file menuliskan kunci jawaban (mis. bagian "Kunci Jawaban: 1. B", tulisan "Jawaban: C", tanda ✓/*, atau pilihan yang dicetak tebal **...** / digarisbawahi __...__). Jika tidak ada kunci untuk soal itu, isi []. Jangan menebak.
 - Jangan mengubah isi soal; perbaiki hanya spasi yang berantakan.
-- Abaikan judul, identitas sekolah, petunjuk umum, dan bagian kunci jawaban itu sendiri (jangan jadikan soal).`;
+- Abaikan judul, identitas sekolah, petunjuk umum, dan bagian kunci jawaban itu sendiri (jangan jadikan soal).
+- Teks Arab (termasuk harakat dan tanda baca Arab) disalin persis seperti yang TERLIHAT di halaman; jangan diterjemahkan, ditransliterasi, atau diperbaiki ejaannya.
+- Pada PDF, lapisan teks Arab sering rusak (harakat terlepas, huruf terbalik/terpotong, tanda arah teks). Jangan menyalin teks rusak itu: baca tampilan halaman dan tulis kata Arab utuh dengan urutan huruf dan harakat yang benar seperti terlihat.
+- Ambil hanya soal yang punya pilihan jawaban; abaikan bagian isian, terjemahan, dan esai.
+- Jika huruf pilihan di file salah urut atau dobel (mis. "c." dua kali), tetap ambil semua pilihan sesuai urutan tampilnya.`;
 
 const MCMA_RULES = `Ekstrak SEMUA soal pilihan ganda kompleks (MCMA — jawaban benar bisa lebih dari satu) dari dokumen guru berikut, berapa pun formatnya.
 - "question": teks pertanyaan saja, tanpa nomor soal di depannya.
 - "options": daftar pilihan jawaban sesuai urutan di file (bisa A–F atau berupa daftar pernyataan), tanpa huruf "A." / "a)" / kotak centang di depannya.
 - "answers": SEMUA indeks (mulai 0) jawaban benar HANYA jika file menuliskan kuncinya (mis. "Kunci Jawaban: 1. A, C", "Jawaban: B dan D", tanda ✓/☑/*, atau pilihan yang dicetak tebal **...** / digarisbawahi __...__). Jika tidak ada kunci untuk soal itu, isi []. Jangan menebak.
 - Jangan mengubah isi soal; perbaiki hanya spasi yang berantakan.
-- Abaikan judul, identitas sekolah, petunjuk umum, dan bagian kunci jawaban itu sendiri (jangan jadikan soal).`;
+- Abaikan judul, identitas sekolah, petunjuk umum, dan bagian kunci jawaban itu sendiri (jangan jadikan soal).
+- Teks Arab (termasuk harakat dan tanda baca Arab) disalin persis seperti yang TERLIHAT di halaman; jangan diterjemahkan, ditransliterasi, atau diperbaiki ejaannya.
+- Pada PDF, lapisan teks Arab sering rusak (harakat terlepas, huruf terbalik/terpotong, tanda arah teks). Jangan menyalin teks rusak itu: baca tampilan halaman dan tulis kata Arab utuh dengan urutan huruf dan harakat yang benar seperti terlihat.
+- Ambil hanya soal yang punya pilihan jawaban; abaikan bagian isian, terjemahan, dan esai.
+- Jika huruf pilihan di file salah urut atau dobel (mis. "c." dua kali), tetap ambil semua pilihan sesuai urutan tampilnya.`;
 
 function errorMessage(status: number | undefined): string {
   if (status === 402) return "Kuota AI habis. Tambahkan kredit di pengaturan workspace, lalu coba lagi.";
@@ -39,7 +47,9 @@ function errorMessage(status: number | undefined): string {
   return "AI gagal membaca file. Coba lagi beberapa saat lagi.";
 }
 
-export async function runExtraction(text: string, kind: ImportKind): Promise<ImportResult> {
+export type ImportSource = { text: string } | { pdf: { name: string; base64: string } };
+
+export async function runExtraction(source: ImportSource, kind: ImportKind): Promise<ImportResult> {
   const apiKey = process.env["LOVABLE_API_KEY"];
   if (!apiKey) return { questions: [], error: "Fitur AI belum dikonfigurasi." };
 
@@ -57,7 +67,14 @@ export async function runExtraction(text: string, kind: ImportKind): Promise<Imp
     const result = streamText({
       model: provider.responses(MODEL),
       instructions: kind === "pg" ? PG_RULES : MCMA_RULES,
-      messages: [{ role: "user", content: `ISI DOKUMEN:\n\n${text}` }],
+      messages: [
+        "text" in source
+          ? { role: "user", content: `ISI DOKUMEN:\n\n${source.text}` }
+          : { role: "user", content: [
+              { type: "text", text: "Dokumen guru terlampir sebagai PDF." },
+              { type: "file", filename: source.pdf.name, data: source.pdf.base64, mediaType: "application/pdf" },
+            ] },
+      ],
       output: Output.object({ schema }),
       abortSignal: request.signal,
       onError: ({ error }) => { streamError = error; },
@@ -79,7 +96,7 @@ export async function runExtraction(text: string, kind: ImportKind): Promise<Imp
     return { questions, error: null };
   } catch (error) {
     const err = (streamError ?? error) as { statusCode?: number; responseBody?: string };
-    console.error("Word import AI error", err?.statusCode, err?.responseBody ?? error);
+    console.error("Question import AI error", err?.statusCode, err?.responseBody ?? error, "stream:", streamError, "aborted:", request.signal.aborted);
     if (NoObjectGeneratedError.isInstance(error)) {
       return { questions: [], error: "AI tidak bisa memahami isi file. Pastikan file berisi soal." };
     }
