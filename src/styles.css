@@ -57,6 +57,7 @@
   --color-success: var(--success);
   --font-display: "Fredoka", sans-serif;
   --font-sans: "Nunito", sans-serif;
+  --font-arabic: "Noto Naskh Arabic", "Amiri", serif;
   --shadow-pop: var(--shadow-pop);
   --color-input: var(--input);
   --color-ring: var(--ring);
