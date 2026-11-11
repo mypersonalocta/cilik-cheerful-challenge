@@ -3,7 +3,10 @@ import { z } from "zod";
 import { QUESTIONS, ROOMS, SUBJECTS, score, type Question, type QuestionKind, type Subject } from "./exam";
 
 /** Soal yang dikirim ke murid — tanpa kunci jawaban. */
-export type ExamQuestion = { id: string | null; kind: QuestionKind; q: string; options: string[] };
+export type ExamQuestion = { id: string | null; kind: QuestionKind; q: string; options: string[]; image: string | null; optionImages: (string | null)[] | null };
+
+const IMAGE_BUCKET = "question-images";
+const IMAGE_LINK_SECONDS = 4 * 60 * 60; // longer than any exam
 
 const subjectIds = SUBJECTS.map((s) => s.id) as [Subject, ...Subject[]];
 const examSchema = z.object({
@@ -25,7 +28,7 @@ async function loadQuestions({ grade, room, subject }: ExamKey): Promise<Questio
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const { data, error } = await supabaseAdmin
     .from("questions")
-    .select("id, kind, question, options, answer, answers")
+    .select("id, kind, question, options, answer, answers, image_url, option_images")
     .eq("grade", grade).eq("room", room).eq("subject", subject)
     .in("kind", ["pg", "mcma"])
     .order("created_at");
@@ -33,7 +36,7 @@ async function loadQuestions({ grade, room, subject }: ExamKey): Promise<Questio
     console.error("loadQuestions failed", error);
     throw new Error("Soal tidak bisa dimuat. Coba lagi.");
   }
-  return data.map((d) => ({ id: d.id, kind: d.kind as QuestionKind, q: d.question, options: d.options ?? [], answer: d.answer ?? -1, answers: d.answers ?? [] }));
+  return data.map((d) => ({ id: d.id, kind: d.kind as QuestionKind, q: d.question, options: d.options ?? [], answer: d.answer ?? -1, answers: d.answers ?? [], image: d.image_url, optionImages: d.option_images }));
 }
 
 /** Murid mengambil soal tanpa kunci; kalau ruang belum punya soal, dipakai soal contoh. */
@@ -42,7 +45,21 @@ export const loadExam = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<ExamQuestion[]> => {
     const db = await loadQuestions(data);
     const list = db.length ? db : QUESTIONS[data.subject];
-    return list.map((q) => ({ id: q.id ?? null, kind: q.kind ?? "pg", q: q.q, options: q.options }));
+    // Pictures live in a private bucket: hand students short-lived links.
+    const paths = [...new Set(list.flatMap((q) => [q.image ?? "", ...(q.optionImages ?? [])]).filter(Boolean))];
+    const links = new Map<string, string>();
+    if (paths.length) {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const { data: signed, error } = await supabaseAdmin.storage.from(IMAGE_BUCKET).createSignedUrls(paths, IMAGE_LINK_SECONDS);
+      if (error) console.error("signing question images failed", error);
+      for (const s of signed ?? []) if (s.path && s.signedUrl) links.set(s.path, s.signedUrl);
+    }
+    const link = (p: string | null | undefined) => (p ? links.get(p) ?? null : null);
+    return list.map((q) => ({
+      id: q.id ?? null, kind: q.kind ?? "pg", q: q.q, options: q.options,
+      image: link(q.image),
+      optionImages: q.optionImages?.some(Boolean) ? q.options.map((_, i) => link(q.optionImages?.[i])) : null,
+    }));
   });
 
 /** Nilai dihitung di server dengan kunci dari database, lalu hasilnya disimpan. */
