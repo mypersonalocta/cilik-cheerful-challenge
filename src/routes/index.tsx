@@ -5,6 +5,7 @@ import hero from "@/assets/exam-classroom.jpg";
 import logo from "@/assets/logo-sekolah.png";
 import { EXAM_MINUTES, ROOMS, SUBJECTS, type Room, type Answer, type Subject } from "@/lib/exam";
 import { loadExam, submitExam, type ExamQuestion } from "@/lib/exam.functions";
+import { RichText } from "@/components/RichText";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -194,7 +195,8 @@ function Index() {
                   <button key={i} onClick={() => setIdx(i)} aria-label={`Soal ${i + 1}`} className={`h-2 flex-1 rounded-full ${i === idx ? "bg-accent" : (Array.isArray(answers[i]) ? (answers[i] as number[]).length > 0 : answers[i] !== null) || essays[i]?.trim() ? "bg-primary" : "bg-muted"}`} />
                 ))}
               </div>
-              <p className="text-lg font-semibold">{qs[idx].q}</p>
+              {qs[idx].image && <img src={qs[idx].image!} alt={`Gambar soal ${idx + 1}`} className="max-h-72 w-full rounded-2xl border-2 border-border bg-card object-contain" />}
+              {qs[idx].q && <p className="text-lg font-semibold"><RichText text={qs[idx].q} /></p>}
               {qs[idx].kind === "mcma" && <p className="rounded-xl bg-secondary px-3 py-2 text-sm font-semibold text-secondary-foreground">Pilih semua jawaban yang benar — bisa lebih dari satu.</p>}
               <div className="grid gap-2">
                 {qs[idx].kind === "esai" ? (
@@ -205,16 +207,16 @@ function Index() {
                   const picked = Array.isArray(cur) ? cur : [];
                   const on = picked.includes(i);
                   return (
-                    <button key={o} role="checkbox" aria-checked={on} onClick={() => setAnswers((a) => a.map((v, j) => (j === idx ? (on ? picked.filter((x) => x !== i) : [...picked, i]) : v)))} className={`flex items-center gap-3 rounded-2xl border-2 px-4 py-3 text-left font-semibold transition ${on ? "border-primary bg-secondary text-secondary-foreground" : "border-border bg-card hover:border-primary"}`}>
+                    <button key={i} role="checkbox" aria-checked={on} onClick={() => setAnswers((a) => a.map((v, j) => (j === idx ? (on ? picked.filter((x) => x !== i) : [...picked, i]) : v)))} className={`flex items-center gap-3 rounded-2xl border-2 px-4 py-3 text-left font-semibold transition ${on ? "border-primary bg-secondary text-secondary-foreground" : "border-border bg-card hover:border-primary"}`}>
                       <span aria-hidden className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-[5px] border-2 ${on ? "border-primary bg-primary text-primary-foreground" : "border-muted-foreground bg-background"}`}>
                         {on && <Check className="h-5 w-5" strokeWidth={3.5} />}
                       </span>
-                      {String.fromCharCode(65 + i)}. {o}
+                      <OptionBody letter={String.fromCharCode(65 + i)} text={o} image={qs[idx].optionImages?.[i]} />
                     </button>
                   );
                 }) : qs[idx].options.map((o, i) => (
-                  <button key={o} onClick={() => setAnswers((a) => a.map((v, j) => (j === idx ? i : v)))} className={chip(answers[idx] === i)}>
-                    {String.fromCharCode(65 + i)}. {o}
+                  <button key={i} onClick={() => setAnswers((a) => a.map((v, j) => (j === idx ? i : v)))} className={`${chip(answers[idx] === i)} flex items-center gap-3`}>
+                    <OptionBody letter={String.fromCharCode(65 + i)} text={o} image={qs[idx].optionImages?.[i]} />
                   </button>
                 ))}
               </div>
@@ -249,5 +251,15 @@ function Index() {
       </div>
       </div>
     </main>
+  );
+}
+
+function OptionBody({ letter, text, image }: { letter: string; text: string; image?: string | null }) {
+  return (
+    <span className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
+      <span>{letter}.</span>
+      {image && <img src={image} alt={`Gambar pilihan ${letter}`} className="h-24 w-24 rounded-xl border-2 border-border bg-card object-contain" />}
+      {text && <span className="min-w-0"><RichText text={text} /></span>}
+    </span>
   );
 }
