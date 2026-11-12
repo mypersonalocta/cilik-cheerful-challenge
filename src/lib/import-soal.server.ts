@@ -1,7 +1,12 @@
 import { createOpenAI } from "@ai-sdk/openai";
-import { generateObject, type LanguageModel } from "ai";
+import { generateText, Output, type LanguageModel } from "ai";
 import { z } from "zod";
 import { normalizeQuestions, type ImportKind, type ImportResult } from "./import-soal";
+
+// Matikan log warning deprecation AI SDK jika diperlukan
+if (typeof process !== "undefined" && process.env) {
+  process.env["AI_SDK_LOG_WARNINGS"] = "false";
+}
 
 const schema = z.object({
   questions: z.array(
@@ -13,7 +18,7 @@ const schema = z.object({
   ),
 });
 
-const PG_RULES = `Kamu adalah asisten pengajar yang mengekstrak soal ujian sekolah dari teks dokumen Word.
+const PG_RULES = `Kamu adalah asisten pengajar yang mengekstrak soal ujian sekolah dari teks dokumen Word atau PDF.
 Tugas: Ekstrak SEMUA soal pilihan ganda dari dokumen guru berikut, berapa pun formatnya.
 Aturan:
 - "question": teks pertanyaan saja, tanpa nomor soal di depannya.
@@ -22,7 +27,7 @@ Aturan:
 - Jangan mengubah redaksi pertanyaan atau substansi materi.
 - Abaikan judul lembar ujian, identitas sekolah, petunjuk umum pengerjaan, dan kop surat.`;
 
-const ESAI_RULES = `Kamu adalah asisten pengajar yang mengekstrak soal ujian sekolah dari teks dokumen Word.
+const ESAI_RULES = `Kamu adalah asisten pengajar yang mengekstrak soal ujian sekolah dari teks dokumen Word atau PDF.
 Tugas: Ekstrak SEMUA soal esai/uraian/isian dari dokumen guru berikut, berapa pun formatnya.
 Aturan:
 - "question": teks pertanyaan saja, tanpa nomor soal di depannya.
@@ -32,16 +37,20 @@ Aturan:
 - Abaikan judul lembar ujian, identitas sekolah, petunjuk umum, dan kop surat.`;
 
 function getAiModel(): { model: LanguageModel; error: string | null } {
-  // 1. Dukungan Google Gemini API (menggunakan OpenAI-compatible endpoint Google atau OpenRouter / direct)
+  // 1. Dukungan Google Gemini API (menggunakan OpenAI-compatible endpoint Google)
   const geminiKey = process.env["GEMINI_API_KEY"];
   if (geminiKey) {
     const gemini = createOpenAI({
       baseURL: "https://generativelanguage.googleapis.com/v1beta/openai/",
       apiKey: geminiKey,
     });
-    // Menggunakan model Gemini 2.5 Flash / 1.5 Flash yang cepat dan akurat
+    // gemini-1.5-flash tidak lagi tersedia / 404 pada endpoint v1beta; gunakan gemini-2.5-flash sebagai default stabil
+    let modelName = process.env["GEMINI_MODEL"] || "gemini-2.5-flash";
+    if (modelName === "gemini-1.5-flash") {
+      modelName = "gemini-2.5-flash";
+    }
     return {
-      model: gemini.chat(process.env["GEMINI_MODEL"] || "gemini-1.5-flash"),
+      model: gemini.chat(modelName),
       error: null,
     };
   }
@@ -72,14 +81,14 @@ export async function runExtraction(text: string, kind: ImportKind): Promise<Imp
   }
 
   try {
-    const result = await generateObject({
+    const result = await generateText({
       model,
       system: kind === "pg" ? PG_RULES : ESAI_RULES,
       prompt: `DOKUMEN SOAL UJIAN:\n\n${text}`,
-      schema,
+      output: Output.object({ schema }),
     });
 
-    const parsedQuestions = result.object.questions;
+    const parsedQuestions = result.output.questions;
     const questions = normalizeQuestions(parsedQuestions, kind);
 
     if (questions.length === 0) {
@@ -98,6 +107,9 @@ export async function runExtraction(text: string, kind: ImportKind): Promise<Imp
     }
     if (message.includes("API key") || message.includes("401") || message.includes("403")) {
       return { questions: [], error: "API Key AI tidak valid atau tidak memiliki izin akses." };
+    }
+    if (message.includes("404") || message.includes("not found")) {
+      return { questions: [], error: "Model AI tidak ditemukan (404). Sistem merekomendasikan model 'gemini-2.5-flash' pada GEMINI_MODEL." };
     }
     return { questions: [], error: `Gagal memproses dokumen dengan AI: ${message}` };
   }

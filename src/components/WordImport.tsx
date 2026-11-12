@@ -34,25 +34,43 @@ export function WordImport({
   const onFile = async (file: File | undefined) => {
     if (!file) return;
     setErr(null); setMsg(null); setDrafts(null);
-    if (!file.name.toLowerCase().endsWith(".docx")) {
-      setErr("Hanya file Word .docx yang bisa diunggah. Simpan ulang file .doc sebagai .docx.");
+    const lower = file.name.toLowerCase();
+    const isDocx = lower.endsWith(".docx");
+    const isPdf = lower.endsWith(".pdf");
+    if (!isDocx && !isPdf) {
+      setErr("Hanya file Word (.docx) atau PDF (.pdf) yang dapat diunggah.");
       return;
     }
     setFileName(file.name);
     setBusy("read");
     try {
-      const mammoth = await import("mammoth");
-      const { value: html } = await mammoth.convertToHtml({ arrayBuffer: await file.arrayBuffer() });
-      const text = htmlToMarkedText(html);
-      if (!text) { setErr("File Word ini kosong atau hanya berisi gambar."); return; }
-      if (text.length > MAX_DOC_CHARS) { setErr("File terlalu panjang. Bagi menjadi beberapa file yang lebih kecil."); return; }
+      let text = "";
+      if (isDocx) {
+        const mammoth = await import("mammoth");
+        const { value: html } = await mammoth.convertToHtml({ arrayBuffer: await file.arrayBuffer() });
+        text = htmlToMarkedText(html);
+      } else if (isPdf) {
+        const { extractText } = await import("unpdf");
+        const arrayBuffer = await file.arrayBuffer();
+        const pdfData = await extractText(new Uint8Array(arrayBuffer), { mergePages: true });
+        text = typeof pdfData.text === "string" ? pdfData.text : (Array.isArray(pdfData.text) ? pdfData.text.join("\n") : "");
+      }
+      text = text.trim();
+      if (!text) {
+        setErr("Dokumen ini kosong atau hanya berisi scan gambar. Pastikan dokumen memiliki teks yang dapat dibaca.");
+        return;
+      }
+      if (text.length > MAX_DOC_CHARS) {
+        setErr("Dokumen terlalu panjang. Bagi menjadi beberapa file yang lebih kecil.");
+        return;
+      }
       const res = await extract({ data: { text, kind } });
       if (res.error) { setErr(res.error); return; }
       setDraftKind(kind);
       setDrafts(res.questions);
-    } catch (e) {
+    } catch (e: any) {
       console.error(e);
-      setErr("Gagal membaca file. Pastikan file Word tidak rusak, lalu coba lagi.");
+      setErr(e?.message || "Gagal membaca dokumen. Pastikan file tidak rusak atau terproteksi password, lalu coba lagi.");
     } finally {
       setBusy(null);
       if (fileRef.current) fileRef.current.value = "";
@@ -85,19 +103,19 @@ export function WordImport({
   return (
     <section className="space-y-4 rounded-3xl border-2 border-border bg-card p-5 shadow-pop">
       <div>
-        <h2 className="text-xl font-bold">Unggah Soal dari File Word (.docx)</h2>
+        <h2 className="text-xl font-bold">Unggah Soal dari Dokumen (Word / PDF)</h2>
         <p className="text-sm text-muted-foreground">
-          Soal otomatis tersimpan ke <b>{className} · {subjectName}</b>. Format bebas — AI akan mengekstrak pertanyaan, pilihan, dan kunci jawaban.
+          Soal otomatis tersimpan ke <b>{className} · {subjectName}</b>. Format bebas — AI akan mengekstrak pertanyaan, pilihan, dan kunci jawaban dari file .docx atau .pdf.
         </p>
       </div>
       <div className="grid grid-cols-2 gap-2">
         <button type="button" disabled={!!busy} onClick={() => setKind("pg")} className={chip(kind === "pg")}>File Pilihan Ganda</button>
         <button type="button" disabled={!!busy} onClick={() => setKind("esai")} className={chip(kind === "esai")}>File Esai</button>
       </div>
-      <input ref={fileRef} type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" className="hidden" onChange={(e) => onFile(e.target.files?.[0])} />
+      <input ref={fileRef} type="file" accept=".docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" className="hidden" onChange={(e) => onFile(e.target.files?.[0])} />
       <button type="button" disabled={!!busy} onClick={() => fileRef.current?.click()}
         className="w-full rounded-2xl border-2 border-dashed border-primary bg-secondary px-6 py-5 font-bold text-secondary-foreground disabled:opacity-60">
-        {busy === "read" ? `Membaca ${fileName}…` : "Pilih File Word (.docx)"}
+        {busy === "read" ? `Membaca ${fileName}…` : "Pilih File Word (.docx) atau PDF (.pdf)"}
       </button>
       {err && <p className="text-sm font-semibold text-destructive">{err}</p>}
       {msg && <p className="rounded-xl bg-secondary p-3 text-sm font-semibold text-secondary-foreground">{msg}</p>}

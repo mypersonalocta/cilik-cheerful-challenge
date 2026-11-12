@@ -120,3 +120,4 @@ Buka browser di alamat yang muncul di terminal (biasanya `http://localhost:3000`
 - `npm run start` : Menjalankan build produksi (`node .output/server/index.mjs`).
 - `npm run typecheck` : Validasi type TypeScript.
 - `npm run lint` : Menjalankan linter ESLint.
+
