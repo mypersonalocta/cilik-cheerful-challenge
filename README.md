@@ -46,16 +46,18 @@ npm install
 3. Matikan konfirmasi email agar akun Guru/Pegawai yang dibuat Admin langsung aktif:
    - Buka menu **Authentication -> Providers -> Email**
    - Nonaktifkan opsi **"Confirm email"**, lalu klik **Save**.
-4. Eksekusi Skrip Database:
-   - Buka menu **SQL Editor** di Supabase Dashboard.
-   - Buka file `supabase/SETUP_DATABASE_LENGKAP.sql` pada proyek ini, salin seluruh isinya, tempel ke SQL Editor Supabase, lalu klik **Run**.
-   - *Skrip ini otomatis menyiapkan*:
-     - Seluruh tabel database & constraint.
-     - Aturan keamanan & RLS (Row Level Security).
-     - Trigger pencegah bentrok ruangan dan jadwal ujian pada jam yang sama.
-     - Master data 12 kelas (Kelas IV A-D, V A-D, VI A-D) dan 9 mata pelajaran.
-     - Akun default Administrator (`admin@sekolah.id` / `admin123456`).
-     - Data dummy siswa (NIS: `1001`, `1002`, dst.) dan jadwal ujian aktif dengan token `CERIA1`.
+4. Eksekusi Migrasi Database (Otomatis tanpa copas):
+   - Cukup masukkan `DATABASE_URL` ke file `.env`, lalu jalankan:
+     ```bash
+     npm run db:migrate
+     ```
+     *(Skrip otomatis menjalankan semua file di `supabase/migrations/` secara berurutan dan melacak statusnya)*.
+   - **Atau via Supabase CLI**:
+     ```bash
+     npx supabase db push
+     ```
+   - **Atau manual sekali saja**:
+     Salin isi `supabase/SETUP_DATABASE_LENGKAP.sql` ke SQL Editor Supabase lalu klik **Run**.
 5. Aktifkan Supabase Realtime (Wajib untuk fitur Auto-Unlock & Sync Token):
    - Buka menu **Database -> Replication**.
    - Pada tabel `exam_sessions` dan `exam_schedules`, pastikan toggle **Source** diaktifkan (Realtime ON).
