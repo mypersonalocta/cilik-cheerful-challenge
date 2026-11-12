@@ -482,6 +482,50 @@ export function AdminDashboardPage() {
       showWarning("Data Belum Lengkap", "Harap isi kelas, mata pelajaran, dan jadwal waktu ujian.");
       return;
     }
+
+    const startMs = new Date(schedStartsAt).getTime();
+    const endMs = new Date(schedEndsAt).getTime();
+
+    if (endMs <= startMs) {
+      showWarning("Waktu Tidak Valid", "Waktu berakhir ujian harus lebih besar dari waktu mulai.");
+      return;
+    }
+
+    const trimmedRoom = schedRoom.trim().toLowerCase();
+
+    // 1. Validasi Bentrok Ruangan dan Jam (2 mapel tidak boleh di jam & ruang sama)
+    const roomConflict = schedules.find((s: any) => {
+      if (!s.room || !trimmedRoom) return false;
+      if (s.room.trim().toLowerCase() !== trimmedRoom) return false;
+      const sStart = new Date(s.starts_at).getTime();
+      const sEnd = new Date(s.ends_at).getTime();
+      return startMs < sEnd && endMs > sStart;
+    });
+
+    if (roomConflict) {
+      showError(
+        "Bentrok Ruangan Ujian!",
+        `Ruangan "${schedRoom.trim()}" sudah digunakan untuk ujian ${roomConflict.subjects?.name || "mapel lain"} (Kelas ${roomConflict.classes?.name || ""}) pada ${new Date(roomConflict.starts_at).toLocaleString("id-ID")} s/d ${new Date(roomConflict.ends_at).toLocaleString("id-ID")}. Sistem menolak karena 2 mapel tidak boleh dijadwalkan di ruangan dan jam yang sama.`
+      );
+      return;
+    }
+
+    // 2. Validasi Bentrok Kelas dan Jam (1 kelas tidak boleh ada 2 ujian bersamaan)
+    const classConflict = schedules.find((s: any) => {
+      if (s.class_id !== schedClassId) return false;
+      const sStart = new Date(s.starts_at).getTime();
+      const sEnd = new Date(s.ends_at).getTime();
+      return startMs < sEnd && endMs > sStart;
+    });
+
+    if (classConflict) {
+      showError(
+        "Bentrok Jadwal Kelas!",
+        `Kelas ini sudah memiliki jadwal ujian ${classConflict.subjects?.name || "mapel lain"} pada jam tersebut. Satu kelas tidak dapat mengikuti 2 mata pelajaran pada jam yang sama.`
+      );
+      return;
+    }
+
     setSavingSched(true);
 
     const generatedToken = Math.random().toString(36).substring(2, 8).toUpperCase();
@@ -523,6 +567,52 @@ export function AdminDashboardPage() {
   const handleUpdateSchedule = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingSchedule) return;
+
+    const startMs = new Date(editSchedStartsAt).getTime();
+    const endMs = new Date(editSchedEndsAt).getTime();
+
+    if (endMs <= startMs) {
+      showWarning("Waktu Tidak Valid", "Waktu berakhir ujian harus lebih besar dari waktu mulai.");
+      return;
+    }
+
+    const trimmedRoom = editSchedRoom.trim().toLowerCase();
+
+    // 1. Validasi Bentrok Ruangan dan Jam
+    const roomConflict = schedules.find((s: any) => {
+      if (s.id === editingSchedule.id) return false;
+      if (!s.room || !trimmedRoom) return false;
+      if (s.room.trim().toLowerCase() !== trimmedRoom) return false;
+      const sStart = new Date(s.starts_at).getTime();
+      const sEnd = new Date(s.ends_at).getTime();
+      return startMs < sEnd && endMs > sStart;
+    });
+
+    if (roomConflict) {
+      showError(
+        "Bentrok Ruangan Ujian!",
+        `Ruangan "${editSchedRoom.trim()}" sudah digunakan untuk ujian ${roomConflict.subjects?.name || "mapel lain"} (Kelas ${roomConflict.classes?.name || ""}) pada ${new Date(roomConflict.starts_at).toLocaleString("id-ID")} s/d ${new Date(roomConflict.ends_at).toLocaleString("id-ID")}.`
+      );
+      return;
+    }
+
+    // 2. Validasi Bentrok Kelas dan Jam
+    const classConflict = schedules.find((s: any) => {
+      if (s.id === editingSchedule.id) return false;
+      if (s.class_id !== editSchedClassId) return false;
+      const sStart = new Date(s.starts_at).getTime();
+      const sEnd = new Date(s.ends_at).getTime();
+      return startMs < sEnd && endMs > sStart;
+    });
+
+    if (classConflict) {
+      showError(
+        "Bentrok Jadwal Kelas!",
+        `Kelas ini sudah memiliki jadwal ujian ${classConflict.subjects?.name || "mapel lain"} pada jam tersebut.`
+      );
+      return;
+    }
+
     setUpdatingSched(true);
 
     const { error } = await supabase

@@ -77,6 +77,7 @@ function IndexExamPage() {
         setSession(res.sessionInfo);
         setAnswers(res.sessionInfo.answers || {});
         setViolationCount(res.sessionInfo.violationCount || 0);
+        setCurrentIdx(0);
         if (res.sessionInfo.status === "finished") {
           setStep("finished");
         } else if (res.sessionInfo.status === "locked") {
@@ -242,6 +243,7 @@ function IndexExamPage() {
       if (sessRes.sessionInfo) {
         setSession(sessRes.sessionInfo);
         setAnswers(sessRes.sessionInfo.answers || {});
+        setCurrentIdx(0);
         setStep("rules");
       } else {
         setLoginError(sessRes.error || "Sesi berhasil dibuat tapi gagal dimuat.");
@@ -257,6 +259,7 @@ function IndexExamPage() {
   // Mulai Ujian dari Tata Tertib
   const handleStartExam = async () => {
     await requestFullscreen();
+    setCurrentIdx(0);
     setStep("exam");
   };
 
@@ -315,7 +318,22 @@ function IndexExamPage() {
     setStep("login");
     setNis("");
     setTokenInput("");
+    setCurrentIdx(0);
+    setAnswers({});
   };
+
+  // Selalu pastikan pengerjaan soal dimulai dari nomor 1 (index 0) saat sesi baru aktif
+  useEffect(() => {
+    setCurrentIdx(0);
+  }, [session?.sessionId]);
+
+  // Jika currentIdx berada di luar rentang soal yang valid, kembalikan ke 0
+  const questions = session?.questions || [];
+  useEffect(() => {
+    if (questions.length > 0 && currentIdx >= questions.length) {
+      setCurrentIdx(0);
+    }
+  }, [questions.length, currentIdx]);
 
   if (initialLoading) {
     return (
@@ -325,7 +343,6 @@ function IndexExamPage() {
     );
   }
 
-  const questions = session?.questions || [];
   const currentQuestion = questions[currentIdx];
   const mm = timeLeftSeconds != null ? String(Math.floor(timeLeftSeconds / 60)).padStart(2, "0") : "00";
   const ss = timeLeftSeconds != null ? String(timeLeftSeconds % 60).padStart(2, "0") : "00";
