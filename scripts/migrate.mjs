@@ -1,7 +1,13 @@
 import fs from "fs";
 import path from "path";
+import dns from "dns";
 import { fileURLToPath } from "url";
 import postgres from "postgres";
+
+// Utamakan IPv4 dalam resolusi DNS Node.js untuk menghindari ENETUNREACH pada koneksi database
+if (dns.setDefaultResultOrder) {
+  dns.setDefaultResultOrder("ipv4first");
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -69,10 +75,6 @@ const sql = postgres(dbUrl, {
   max: 1,
   idle_timeout: 5,
   connect_timeout: 10,
-  // Paksa family IPv4 jika didukung
-  socket: {
-    family: 4,
-  },
 });
 
 async function runMigrations() {
