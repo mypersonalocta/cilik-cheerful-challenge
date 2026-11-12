@@ -1222,8 +1222,8 @@ function AdminDashboardPage() {
             key={tab.id}
             onClick={() => setActiveTab(tab.id as any)}
             className={`rounded-2xl border-2 px-4 py-2.5 text-left transition ${activeTab === tab.id
-                ? "border-primary bg-primary text-primary-foreground shadow-sm"
-                : "border-border bg-card hover:border-primary"
+              ? "border-primary bg-primary text-primary-foreground shadow-sm"
+              : "border-border bg-card hover:border-primary"
               }`}
           >
             <div className="font-bold text-sm">{tab.label}</div>
@@ -1655,7 +1655,7 @@ function AdminDashboardPage() {
                 onClick={() => setShowBulkStudentModal(true)}
                 className="w-full flex items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-primary/50 bg-primary/5 hover:bg-primary/10 px-4 py-2.5 text-xs font-bold text-primary transition active:scale-[0.98]"
               >
-                <span>📄 Import Banyak Siswa (.txt)</span>
+                <span>Import Banyak Siswa (.txt)</span>
               </button>
               <p className="text-[11px] text-muted-foreground text-center mt-1.5">
                 Format: <code>nis,nama,kelas</code>
@@ -1820,10 +1820,10 @@ function AdminDashboardPage() {
             <div className="flex items-center justify-between border-b pb-3">
               <div>
                 <h2 className="text-lg font-bold flex items-center gap-2">
-                  <span>📄 Import Siswa Sekaligus dari File .txt</span>
+                  <span>Import Siswa Sekaligus dari File .txt</span>
                 </h2>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  Format per baris: <code>nis,nama,kelas</code> (contoh: <code>1001,Budi Santoso,1A</code>)
+                  Format per baris: <code>nis,nama,kelas</code> (contoh: <code>1001,Budi Santoso,VI A</code>)
                 </p>
               </div>
               <button
@@ -1868,7 +1868,7 @@ function AdminDashboardPage() {
                   rows={4}
                   value={bulkTxtContent}
                   onChange={(e) => handleBulkTextChange(e.target.value)}
-                  placeholder={`1001,Budi Santoso,1A\n1002,Siti Aminah,1B\n1003,Ahmad Dahlan,2A`}
+                  placeholder={`1001,Budi Santoso,IV C\n1002,Siti Aminah,Vi B\n1003,Ahmad Dahlan,V A`}
                   className="w-full rounded-xl border-2 border-input bg-background p-3 text-xs font-mono outline-none focus:border-ring"
                 />
               </div>
@@ -1896,9 +1896,8 @@ function AdminDashboardPage() {
                     {bulkPreview.map((item, idx) => (
                       <div
                         key={idx}
-                        className={`flex items-center justify-between p-2.5 ${
-                          item.status === "valid" ? "bg-card" : "bg-destructive/10"
-                        }`}
+                        className={`flex items-center justify-between p-2.5 ${item.status === "valid" ? "bg-card" : "bg-destructive/10"
+                          }`}
                       >
                         <div className="space-y-0.5">
                           <div className="flex items-center gap-2">
@@ -2266,8 +2265,8 @@ function AdminDashboardPage() {
                     type="button"
                     onClick={() => setFilterUserRole(r.id as any)}
                     className={`rounded-xl px-2.5 py-1 font-semibold transition ${filterUserRole === r.id
-                        ? "bg-primary text-primary-foreground"
-                        : "bg-muted text-muted-foreground hover:text-foreground"
+                      ? "bg-primary text-primary-foreground"
+                      : "bg-muted text-muted-foreground hover:text-foreground"
                       }`}
                   >
                     {r.label}
@@ -2532,8 +2531,8 @@ function AdminDashboardPage() {
                           <div
                             key={optIdx}
                             className={`p-2 rounded-xl border flex items-center gap-2 ${isAnswer
-                                ? "border-emerald-500 bg-emerald-500/10 font-bold text-emerald-700 dark:text-emerald-300"
-                                : "border-border"
+                              ? "border-emerald-500 bg-emerald-500/10 font-bold text-emerald-700 dark:text-emerald-300"
+                              : "border-border"
                               }`}
                           >
                             <span className="shrink-0">{String.fromCharCode(65 + optIdx)}.</span>
