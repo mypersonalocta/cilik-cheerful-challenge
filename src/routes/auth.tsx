@@ -44,7 +44,7 @@ function AuthPage() {
       if (error) setMsg("Email atau kata sandi salah.");
     } else {
       const { error } = await supabase.auth.signUp({ email, password, options: { emailRedirectTo: window.location.origin + "/guru" } });
-      setMsg(error ? error.message : "Cek email Anda untuk konfirmasi akun, lalu masuk.");
+      setMsg(error ? error.message : "Cek email Anda untuk konfirmasi akun, lalu masuk. Admin sekolah perlu menyetujui akun Anda sebelum bisa mengelola soal.");
     }
     setBusy(false);
   };

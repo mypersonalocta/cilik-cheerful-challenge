@@ -8,6 +8,8 @@ import { ImagePicker } from "@/components/ImagePicker";
 import { RichText } from "@/components/RichText";
 import { hasArabic } from "@/lib/arabic";
 import { optionImagesColumn, useImageUrl } from "@/lib/question-images";
+import { TeacherGate } from "@/components/TeacherGate";
+import { useMyAccess, usePendingCount } from "@/lib/roles";
 
 export const Route = createFileRoute("/_authenticated/guru")({
   head: () => ({
@@ -20,8 +22,12 @@ export const Route = createFileRoute("/_authenticated/guru")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  component: GuruPage,
+  component: GuruRoute,
 });
+
+function GuruRoute() {
+  return <TeacherGate><GuruPage /></TeacherGate>;
+}
 
 const input = "mt-1 w-full rounded-xl border-2 border-input bg-background px-4 py-3 outline-none focus:border-ring";
 const chip = (on: boolean) => `rounded-xl border-2 px-3 py-2 text-sm font-semibold ${on ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card"}`;
@@ -41,6 +47,8 @@ function GuruPage() {
   const [image, setImage] = useState<string | null>(null);
   const [optImgs, setOptImgs] = useState(["", "", "", ""]);
   const [err, setErr] = useState<string | null>(null);
+  const { data: access } = useMyAccess(user.id);
+  const { data: pending = 0 } = usePendingCount(!!access?.isAdmin);
 
   const key = ["questions", grade, room, subject];
   const { data: list = [], isLoading } = useQuery({
@@ -100,6 +108,11 @@ function GuruPage() {
         </div>
         <div className="flex flex-col gap-2">
         <Link to="/guru/nilai" className="rounded-xl bg-primary px-3 py-2 text-center text-sm font-semibold text-primary-foreground">Hasil ujian</Link>
+        {access?.isAdmin && (
+          <Link to="/guru/akun" className="rounded-xl bg-secondary px-3 py-2 text-center text-sm font-semibold text-secondary-foreground">
+            Akun guru{pending > 0 && <span className="ml-1 rounded-full bg-accent px-2 py-0.5 text-xs text-accent-foreground">{pending}</span>}
+          </Link>
+        )}
         <button onClick={signOut} className="rounded-xl border-2 border-border bg-card px-3 py-2 text-sm font-semibold">Keluar</button>
         </div>
       </header>

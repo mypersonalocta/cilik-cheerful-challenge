@@ -107,6 +107,36 @@ export type Database = {
         }
         Relationships: []
       }
+      teacher_requests: {
+        Row: {
+          created_at: string
+          email: string | null
+          name: string | null
+          reviewed_at: string | null
+          reviewed_by: string | null
+          status: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          email?: string | null
+          name?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          status?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          email?: string | null
+          name?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          status?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       user_roles: {
         Row: {
           created_at: string
@@ -139,6 +169,10 @@ export type Database = {
           _user_id: string
         }
         Returns: boolean
+      }
+      review_teacher_request: {
+        Args: { _approve: boolean; _user_id: string }
+        Returns: undefined
       }
     }
     Enums: {

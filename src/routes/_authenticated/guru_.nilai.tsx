@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { GRADES, ROOMS, SUBJECTS, finalScore } from "@/lib/exam";
+import { TeacherGate } from "@/components/TeacherGate";
 import { groupForExport, subjectName, type ExportRow } from "@/lib/export-nilai";
 
 function downloadBlob(blob: Blob, filename: string) {
@@ -27,8 +28,12 @@ export const Route = createFileRoute("/_authenticated/guru_/nilai")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  component: NilaiPage,
+  component: NilaiRoute,
 });
+
+function NilaiRoute() {
+  return <TeacherGate><NilaiPage /></TeacherGate>;
+}
 
 const chip = (on: boolean) => `rounded-xl border-2 px-2 py-2 text-sm font-semibold ${on ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card"}`;
 
