@@ -661,7 +661,7 @@ function AdminDashboardPage() {
         .from("exam_proctors")
         .select(`
           schedule_id, proctor_id,
-          exam_schedules (id, room, class_id, classes(id, name), subjects(name)),
+          exam_schedules (id, room, class_id, starts_at, ends_at, classes(id, name), subjects(name)),
           profiles (id, full_name, email)
         `);
       if (error) throw error;
@@ -690,6 +690,23 @@ function AdminDashboardPage() {
   const [assignScheduleId, setAssignScheduleId] = useState("");
   const [assignProctorId, setAssignProctorId] = useState("");
   const [assigning, setAssigning] = useState(false);
+
+  const formatScheduleLabel = (s: any) => {
+    const className = s.classes?.name ? `Kelas ${s.classes.name}` : "-";
+    const subjectName = s.subjects?.name || "-";
+    const room = s.room || "-";
+    let timeInfo = "";
+    if (s.starts_at) {
+      const d = new Date(s.starts_at);
+      const dateStr = d.toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" });
+      const startTime = d.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
+      const endTime = s.ends_at
+        ? new Date(s.ends_at).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })
+        : "";
+      timeInfo = ` — ${dateStr}, ${startTime}${endTime ? ` - ${endTime}` : ""}`;
+    }
+    return `${className} · ${subjectName} (${room})${timeInfo}`;
+  };
 
   // Edit Proctor Modal State
   const [editingProctor, setEditingProctor] = useState<any | null>(null);
@@ -1577,7 +1594,7 @@ function AdminDashboardPage() {
                   <option value="">-- Pilih Jadwal --</option>
                   {schedules.map((s: any) => (
                     <option key={s.id} value={s.id}>
-                      Kelas {s.classes?.name} · {s.subjects?.name} ({s.room})
+                      {formatScheduleLabel(s)}
                     </option>
                   ))}
                 </select>
@@ -1653,6 +1670,9 @@ function AdminDashboardPage() {
                         <span className="font-bold text-sm block">{pr.profiles?.full_name}</span>
                         <span className="text-xs text-muted-foreground">
                           Menjaga: <b>Kelas {pr.exam_schedules?.classes?.name}</b> · {pr.exam_schedules?.subjects?.name} (Ruang: {pr.exam_schedules?.room})
+                          {pr.exam_schedules?.starts_at && (
+                            <> — {new Date(pr.exam_schedules.starts_at).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" })}, {new Date(pr.exam_schedules.starts_at).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })}{pr.exam_schedules?.ends_at ? ` - ${new Date(pr.exam_schedules.ends_at).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })}` : ""}</>
+                          )}
                         </span>
                       </div>
                       <div className="flex items-center gap-2">
@@ -1699,7 +1719,7 @@ function AdminDashboardPage() {
                 >
                   {schedules.map((s: any) => (
                     <option key={s.id} value={s.id}>
-                      Kelas {s.classes?.name} · {s.subjects?.name} ({s.room})
+                      {formatScheduleLabel(s)}
                     </option>
                   ))}
                 </select>
