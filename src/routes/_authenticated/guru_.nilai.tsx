@@ -479,6 +479,21 @@ function FullHistoryViewer({
       } else {
         totalSalah++;
       }
+    } else if (q.kind === "mc") {
+      const studentAns = answers[q.id];
+      if (!Array.isArray(studentAns) || studentAns.length === 0) {
+        totalKosong++;
+      } else if (Array.isArray(q.answers)) {
+        const studentSet = new Set(studentAns.map((n: any) => Number(n)));
+        const keySet = new Set(q.answers.map((n: any) => Number(n)));
+        if (studentSet.size === keySet.size && [...studentSet].every((val) => keySet.has(val))) {
+          totalBenar++;
+        } else {
+          totalSalah++;
+        }
+      } else {
+        totalSalah++;
+      }
     }
   });
 
@@ -507,16 +522,37 @@ function FullHistoryViewer({
         {questions.map((q: any, idx: number) => {
           const studentAns = answers[q.id];
           const isPG = q.kind === "pg";
-          const isAnswered = studentAns !== undefined && studentAns !== null && studentAns !== "";
-          const isCorrect = isPG && isAnswered && Number(studentAns) === Number(q.answer);
-          const isWrong = isPG && isAnswered && Number(studentAns) !== Number(q.answer);
-          const isBlank = isPG && !isAnswered;
+          const isMC = q.kind === "mc";
+          const isEsai = q.kind === "esai";
+
+          let isAnswered = false;
+          let isCorrect = false;
+          let isWrong = false;
+          let isBlank = false;
+
+          if (isPG) {
+            isAnswered = studentAns !== undefined && studentAns !== null && studentAns !== "";
+            isCorrect = isAnswered && Number(studentAns) === Number(q.answer);
+            isWrong = isAnswered && Number(studentAns) !== Number(q.answer);
+            isBlank = !isAnswered;
+          } else if (isMC) {
+            isAnswered = Array.isArray(studentAns) && studentAns.length > 0;
+            if (isAnswered && Array.isArray(q.answers)) {
+              const studentSet = new Set(studentAns.map((n: any) => Number(n)));
+              const keySet = new Set(q.answers.map((n: any) => Number(n)));
+              isCorrect = studentSet.size === keySet.size && [...studentSet].every((val) => keySet.has(val));
+              isWrong = !isCorrect;
+            } else {
+              isWrong = isAnswered;
+              isBlank = !isAnswered;
+            }
+          }
 
           return (
             <div
               key={q.id}
               className={`rounded-2xl border p-3.5 text-xs transition ${
-                isPG
+                isPG || isMC
                   ? isCorrect
                     ? "border-emerald-500/50 bg-emerald-50/40 dark:bg-emerald-950/20"
                     : isWrong
@@ -530,11 +566,11 @@ function FullHistoryViewer({
                 <span className="font-bold text-foreground">
                   Nomor {idx + 1}{" "}
                   <span className="text-[10px] font-semibold uppercase text-muted-foreground">
-                    ({isPG ? "Pilihan Ganda" : "Esai"})
+                    ({isPG ? "Pilihan Ganda" : isMC ? "Multiple Choice" : "Esai"})
                   </span>
                 </span>
                 <div>
-                  {isPG && (
+                  {(isPG || isMC) && (
                     <>
                       {isCorrect && (
                         <span className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2 py-0.5 font-bold text-white text-[11px]">
@@ -553,7 +589,7 @@ function FullHistoryViewer({
                       )}
                     </>
                   )}
-                  {!isPG && (
+                  {isEsai && (
                     <span className="inline-flex items-center gap-1 rounded-md bg-secondary text-secondary-foreground px-2 py-0.5 font-bold text-[11px]">
                       Nilai Esai: {essayScores[q.id] != null ? `${essayScores[q.id]} / 100` : "Belum Dinilai"}
                     </span>
@@ -577,13 +613,17 @@ function FullHistoryViewer({
                 </div>
               )}
 
-              {/* Opsi Jawaban PG */}
-              {isPG && Array.isArray(q.options) && (
+              {/* Opsi Jawaban PG & MC */}
+              {(isPG || isMC) && Array.isArray(q.options) && (
                 <div className="mt-2 space-y-1.5 pt-1">
                   {q.options.map((optText: string, optIdx: number) => {
                     const optLetter = String.fromCharCode(65 + optIdx);
-                    const isSelectedByStudent = isAnswered && Number(studentAns) === optIdx;
-                    const isTheKey = Number(q.answer) === optIdx;
+                    const isSelectedByStudent = isPG
+                      ? isAnswered && Number(studentAns) === optIdx
+                      : isAnswered && Array.isArray(studentAns) && studentAns.map(Number).includes(optIdx);
+                    const isTheKey = isPG
+                      ? Number(q.answer) === optIdx
+                      : Array.isArray(q.answers) && q.answers.map(Number).includes(optIdx);
 
                     let optStyle = "border-border bg-background/60 text-muted-foreground";
                     if (isTheKey) {
@@ -618,7 +658,7 @@ function FullHistoryViewer({
               )}
 
               {/* Jawaban Esai */}
-              {!isPG && (
+              {isEsai && (
                 <div className="mt-2 rounded-xl border border-border bg-background p-3">
                   <span className="text-[11px] font-bold text-muted-foreground block mb-1">
                     Jawaban Siswa:

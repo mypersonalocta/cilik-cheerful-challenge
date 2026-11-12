@@ -98,6 +98,17 @@ export function WordImport({
               question: d.question.trim(),
               options: d.options.map((o) => o.trim()),
               answer: d.answer,
+              answers: null,
+            }
+          : draftKind === "mc"
+          ? {
+              class_id: classId,
+              subject_id: subjectId,
+              kind: "mc" as const,
+              question: d.question.trim(),
+              options: d.options.map((o) => o.trim()),
+              answer: null,
+              answers: d.answers || [],
             }
           : {
               class_id: classId,
@@ -106,9 +117,10 @@ export function WordImport({
               question: d.question.trim(),
               options: null,
               answer: null,
+              answers: null,
             };
       if (d.image_url) row.image_url = d.image_url;
-      if (draftKind === "pg" && d.option_images?.some(Boolean)) {
+      if ((draftKind === "pg" || draftKind === "mc") && d.option_images?.some(Boolean)) {
         row.option_images = d.option_images;
       }
       return row;
@@ -137,8 +149,9 @@ export function WordImport({
           Soal otomatis tersimpan ke <b>{className} · {subjectName}</b>. Format bebas — AI akan mengekstrak pertanyaan, pilihan, dan kunci jawaban dari file .docx atau .pdf.
         </p>
       </div>
-      <div className="grid grid-cols-2 gap-2">
-        <button type="button" disabled={!!busy} onClick={() => setKind("pg")} className={chip(kind === "pg")}>File Pilihan Ganda</button>
+      <div className="grid grid-cols-3 gap-2">
+        <button type="button" disabled={!!busy} onClick={() => setKind("pg")} className={chip(kind === "pg")}>Pilihan Ganda (Tunggal)</button>
+        <button type="button" disabled={!!busy} onClick={() => setKind("mc")} className={chip(kind === "mc")}>Multiple Choice (Banyak)</button>
         <button type="button" disabled={!!busy} onClick={() => setKind("esai")} className={chip(kind === "esai")}>File Esai</button>
       </div>
       <input ref={fileRef} type="file" accept=".docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" className="hidden" onChange={(e) => onFile(e.target.files?.[0])} />
@@ -153,14 +166,28 @@ export function WordImport({
         <div className="space-y-3">
           <div className="rounded-xl bg-muted p-3 text-sm">
             <p className="font-semibold">Ditemukan {drafts.length} soal dari {fileName}.</p>
-            <p className="text-muted-foreground">Periksa dan perbaiki bila perlu, lalu simpan.{missing > 0 && draftKind === "pg" && <span className="font-semibold text-destructive"> {missing} soal belum punya kunci jawaban — klik huruf yang benar.</span>}</p>
+            <p className="text-muted-foreground">
+              Periksa dan perbaiki bila perlu, lalu simpan.
+              {missing > 0 && (
+                <span className="font-semibold text-destructive">
+                  {" "}
+                  {missing} soal belum lengkap (kunci jawaban belum dipilih).
+                </span>
+              )}
+            </p>
           </div>
           {drafts.map((d, i) => {
             const ok = isDraftReady(d, draftKind);
+            const currentAnswers = d.answers || [];
             return (
               <div key={i} className={`space-y-2 rounded-2xl border-2 p-3 ${ok ? "border-border" : "border-destructive"}`}>
                 <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
-                  <p className="font-bold">Soal {i + 1}</p>
+                  <p className="font-bold">
+                    Soal {i + 1}{" "}
+                    <span className="text-xs uppercase text-muted-foreground">
+                      ({draftKind === "pg" ? "Pilihan Ganda" : draftKind === "mc" ? "Multiple Choice" : "Esai"})
+                    </span>
+                  </p>
                   <button type="button" onClick={() => setDrafts(drafts.filter((_, j) => j !== i))} className="text-sm font-semibold text-destructive">Hapus</button>
                 </div>
                 <textarea rows={2} value={d.question} onChange={(e) => update(i, { question: e.target.value })} className={input} aria-label={`Pertanyaan soal ${i + 1}`} />
@@ -169,12 +196,35 @@ export function WordImport({
                   onChange={(url) => update(i, { image_url: url })}
                   label="Gambar Soal (Opsional)"
                 />
-                {draftKind === "pg" && d.options.map((o, k) => {
+                {(draftKind === "pg" || draftKind === "mc") && d.options.map((o, k) => {
                   const optImages = d.option_images || [];
+                  const isChecked = draftKind === "pg" ? d.answer === k : currentAnswers.includes(k);
+
+                  const toggleAnswer = () => {
+                    if (draftKind === "pg") {
+                      update(i, { answer: k });
+                    } else {
+                      const next = currentAnswers.includes(k)
+                        ? currentAnswers.filter((idx) => idx !== k)
+                        : [...currentAnswers, k].sort((a, b) => a - b);
+                      update(i, { answers: next });
+                    }
+                  };
+
                   return (
                     <div key={k} className="flex items-center gap-2">
-                      <button type="button" onClick={() => update(i, { answer: k })} aria-label={`Soal ${i + 1}: jawaban benar ${letter(k)}`}
-                        className={`h-10 w-10 shrink-0 rounded-full border-2 font-bold ${d.answer === k ? "border-success bg-success text-primary-foreground" : "border-border"}`}>
+                      <button
+                        type="button"
+                        onClick={toggleAnswer}
+                        aria-label={`Soal ${i + 1}: jawaban benar ${letter(k)}`}
+                        className={`h-10 w-10 shrink-0 font-bold transition ${
+                          draftKind === "mc" ? "rounded-xl border-2" : "rounded-full border-2"
+                        } ${
+                          isChecked
+                            ? "border-success bg-success text-primary-foreground"
+                            : "border-border hover:border-primary"
+                        }`}
+                      >
                         {letter(k)}
                       </button>
                       <input value={o} onChange={(e) => update(i, { options: d.options.map((v, j) => (j === k ? e.target.value : v)) })} className={input} aria-label={`Soal ${i + 1} pilihan ${letter(k)}`} />

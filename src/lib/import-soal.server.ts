@@ -13,17 +13,27 @@ const schema = z.object({
     z.object({
       question: z.string(),
       options: z.array(z.string()),
-      answer: z.number().nullable(),
+      answer: z.number().nullable().optional(),
+      answers: z.array(z.number()).nullable().optional(),
     }),
   ),
 });
 
 const PG_RULES = `Kamu adalah asisten pengajar yang mengekstrak soal ujian sekolah dari teks dokumen Word atau PDF.
-Tugas: Ekstrak SEMUA soal pilihan ganda dari dokumen guru berikut, berapa pun formatnya.
+Tugas: Ekstrak SEMUA soal pilihan ganda (jawaban tunggal) dari dokumen guru berikut, berapa pun formatnya.
 Aturan:
 - "question": teks pertanyaan saja, tanpa nomor soal di depannya.
 - "options": daftar pilihan jawaban sesuai urutan di file (bisa A-C, A-D, atau A-E), tanpa huruf opsi "A." / "a)" di depannya.
 - "answer": indeks (angka mulai 0, di mana A=0, B=1, C=2, dst) dari jawaban benar HANYA jika file secara eksplisit menuliskan kunci jawaban (mis. "Kunci Jawaban: 1. B", "Jawaban: C", tanda checklist/bintang, atau teks tebal/garis bawah). Jika tidak ada kunci untuk soal itu, isi null. Jangan menebak jawaban!
+- Jangan mengubah redaksi pertanyaan atau substansi materi.
+- Abaikan judul lembar ujian, identitas sekolah, petunjuk umum pengerjaan, dan kop surat.`;
+
+const MC_RULES = `Kamu adalah asisten pengajar yang mengekstrak soal ujian sekolah dari teks dokumen Word atau PDF.
+Tugas: Ekstrak SEMUA soal Multiple Choice / Pilihan Ganda Kompleks (di mana jawaban benar bisa LEBIH DARI SATU) dari dokumen guru.
+Aturan:
+- "question": teks pertanyaan saja, tanpa nomor soal di depannya.
+- "options": daftar pilihan jawaban sesuai urutan di file (A, B, C, D, dst), tanpa huruf opsi di depannya.
+- "answers": array indeks angka (mulai 0, di mana A=0, B=1, C=2, dst) dari SEMUA jawaban benar yang tertera di dokumen (misal kunci jawaban: "A dan C" -> [0, 2], atau beberapa opsi bertanda centang/tebal). Jika kunci tidak tertera, isi array kosong [].
 - Jangan mengubah redaksi pertanyaan atau substansi materi.
 - Abaikan judul lembar ujian, identitas sekolah, petunjuk umum pengerjaan, dan kop surat.`;
 
@@ -81,9 +91,13 @@ export async function runExtraction(text: string, kind: ImportKind): Promise<Imp
   }
 
   try {
+    let systemPrompt = PG_RULES;
+    if (kind === "esai") systemPrompt = ESAI_RULES;
+    else if (kind === "mc") systemPrompt = MC_RULES;
+
     const result = await generateText({
       model,
-      system: kind === "pg" ? PG_RULES : ESAI_RULES,
+      system: systemPrompt,
       prompt: `DOKUMEN SOAL UJIAN:\n\n${text}`,
       output: Output.object({ schema }),
     });
@@ -94,7 +108,12 @@ export async function runExtraction(text: string, kind: ImportKind): Promise<Imp
     if (questions.length === 0) {
       return {
         questions: [],
-        error: kind === "pg" ? "Tidak ditemukan soal pilihan ganda di file ini." : "Tidak ditemukan soal esai di file ini.",
+        error:
+          kind === "pg"
+            ? "Tidak ditemukan soal pilihan ganda di file ini."
+            : kind === "mc"
+            ? "Tidak ditemukan soal multiple choice (PG kompleks) di file ini."
+            : "Tidak ditemukan soal esai di file ini.",
       };
     }
 

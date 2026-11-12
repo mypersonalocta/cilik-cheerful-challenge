@@ -322,7 +322,7 @@ function IndexExamPage() {
   };
 
   // Simpan Jawaban Soal
-  const handleSelectAnswer = async (questionId: string, value: number | string) => {
+  const handleSelectAnswer = async (questionId: string, value: number | string | number[]) => {
     const updated = { ...answers, [questionId]: value };
     setAnswers(updated);
     setSavingAnswer(true);
@@ -624,7 +624,11 @@ function IndexExamPage() {
                   {/* Navigasi Nomor Soal */}
                   <div className="flex flex-wrap gap-1.5">
                     {questions.map((q: any, i: number) => {
-                      const answered = answers[q.id] !== undefined && String(answers[q.id]).trim() !== "";
+                      const ans = answers[q.id];
+                      const answered =
+                        ans !== undefined &&
+                        ans !== null &&
+                        (Array.isArray(ans) ? ans.length > 0 : String(ans).trim() !== "");
                       return (
                         <button
                           key={q.id}
@@ -667,6 +671,54 @@ function IndexExamPage() {
                           placeholder="Tuliskan jawaban esai Anda di sini…"
                           className="w-full rounded-2xl border-2 border-input bg-background p-4 outline-none focus:border-ring text-base"
                         />
+                      ) : currentQuestion.kind === "mc" ? (
+                        <div className="space-y-3">
+                          <p className="text-xs font-semibold text-muted-foreground bg-muted/40 p-2.5 rounded-xl border border-border">
+                            ℹ️ <b>Multiple Choice:</b> Anda dapat memilih lebih dari satu jawaban yang benar.
+                          </p>
+                          <div className="grid gap-2">
+                            {(currentQuestion.options || []).map((opt: string, optIdx: number) => {
+                              const selectedList = (answers[currentQuestion.id] as number[]) || [];
+                              const isChecked = selectedList.includes(optIdx);
+                              const optImg = (currentQuestion as any).option_images?.[optIdx];
+
+                              const toggleMulti = () => {
+                                const next = isChecked
+                                  ? selectedList.filter((idx) => idx !== optIdx)
+                                  : [...selectedList, optIdx].sort((a, b) => a - b);
+                                handleSelectAnswer(currentQuestion.id, next);
+                              };
+
+                              return (
+                                <button
+                                  key={optIdx}
+                                  type="button"
+                                  onClick={toggleMulti}
+                                  className={`${chip(isChecked)} flex flex-wrap items-center gap-3 text-left`}
+                                >
+                                  <div
+                                    className={`h-6 w-6 rounded-md border-2 flex items-center justify-center font-bold text-xs ${
+                                      isChecked
+                                        ? "border-primary bg-primary text-primary-foreground"
+                                        : "border-muted-foreground/40 bg-card"
+                                    }`}
+                                  >
+                                    {isChecked ? "✓" : ""}
+                                  </div>
+                                  <span className="font-bold">{String.fromCharCode(65 + optIdx)}.</span>
+                                  {optImg && (
+                                    <img
+                                      src={optImg}
+                                      alt={`Pilihan ${String.fromCharCode(65 + optIdx)}`}
+                                      className="h-16 w-16 sm:h-20 sm:w-20 object-contain rounded-xl border border-border bg-card p-1 shrink-0"
+                                    />
+                                  )}
+                                  <span className="flex-1">{opt}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
                       ) : (
                         <div className="grid gap-2">
                           {(currentQuestion.options || []).map((opt: string, optIdx: number) => {
@@ -676,7 +728,7 @@ function IndexExamPage() {
                               <button
                                 key={optIdx}
                                 onClick={() => handleSelectAnswer(currentQuestion.id, optIdx)}
-                                className={`${chip(isSelected)} flex flex-wrap items-center gap-3`}
+                                className={`${chip(isSelected)} flex flex-wrap items-center gap-3 text-left`}
                               >
                                 <span className="font-bold">{String.fromCharCode(65 + optIdx)}.</span>
                                 {optImg && (

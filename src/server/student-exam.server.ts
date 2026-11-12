@@ -15,14 +15,14 @@ export interface StudentExamSessionInfo {
   durationMinutes: number;
   deadlineAt: string;
   status: "active" | "locked" | "finished";
-  answers: Record<string, number | string>;
+  answers: Record<string, any>;
   violationCount: number;
   mcCorrect?: number | null;
   mcTotal?: number | null;
   finalScore?: number | null;
   questions: {
     id: string;
-    kind: "pg" | "esai";
+    kind: "pg" | "esai" | "mc";
     question: string;
     options: string[] | null;
   }[];
@@ -202,7 +202,7 @@ export async function getStudentExamData(
   const questionIds = sess.question_ids || [];
   let questions: {
     id: string;
-    kind: "pg" | "esai";
+    kind: "pg" | "esai" | "mc";
     question: string;
     options: string[] | null;
     image_url?: string | null;
@@ -222,7 +222,7 @@ export async function getStudentExamData(
         .map((qid) => map.get(qid))
         .filter(Boolean) as {
         id: string;
-        kind: "pg" | "esai";
+        kind: "pg" | "esai" | "mc";
         question: string;
         options: string[] | null;
         image_url?: string | null;
@@ -265,7 +265,7 @@ export async function getStudentExamData(
 export async function saveStudentAnswer(
   sessionToken: string,
   questionId: string,
-  answer: number | string
+  answer: number | string | number[]
 ): Promise<{ success: boolean; error?: string }> {
   const admin = getSupabaseAdmin();
   const secretHash = crypto.createHash("sha256").update(sessionToken).digest("hex");
@@ -298,10 +298,15 @@ export async function saveStudentAnswer(
     return { success: false, error: "Soal tidak terdaftar pada sesi ujian ini." };
   }
 
-  // Sanitasi jawaban: jika teks esai, batasi maksimal 5000 karakter
-  const sanitizedAnswer = typeof answer === "string" ? answer.slice(0, 5000) : answer;
+  // Sanitasi jawaban: jika teks esai, batasi maksimal 5000 karakter. Jika array angka (MC), sanitasi angka valid
+  let sanitizedAnswer: any = answer;
+  if (typeof answer === "string") {
+    sanitizedAnswer = answer.slice(0, 5000);
+  } else if (Array.isArray(answer)) {
+    sanitizedAnswer = answer.map((n) => Number(n)).filter((n) => Number.isInteger(n) && n >= 0);
+  }
 
-  const currentAnswers = (sess.answers as Record<string, number | string>) || {};
+  const currentAnswers = (sess.answers as Record<string, any>) || {};
   currentAnswers[questionId] = sanitizedAnswer;
 
   const { error } = await admin
@@ -476,21 +481,32 @@ export async function finishStudentExamSession(
   const qIds = sess.question_ids || [];
   const { data: questions } = await admin
     .from("questions")
-    .select("id, kind, answer")
+    .select("id, kind, answer, answers")
     .in("id", qIds);
 
-  const studentAnswers = (sess.answers as Record<string, number | string>) || {};
+  const studentAnswers = (sess.answers as Record<string, any>) || {};
   let mcCorrect = 0;
   let mcTotal = 0;
   const initialEssayScores: Record<string, number | null> = {};
   let hasEssay = false;
 
-  (questions ?? []).forEach((q) => {
+  (questions ?? []).forEach((q: any) => {
     if (q.kind === "pg") {
       mcTotal += 1;
       const ans = studentAnswers[q.id];
       if (ans !== undefined && Number(ans) === q.answer) {
         mcCorrect += 1;
+      }
+    } else if (q.kind === "mc") {
+      mcTotal += 1;
+      const ans = studentAnswers[q.id];
+      // Bandingkan array jawaban siswa dengan array kunci jawaban q.answers
+      if (Array.isArray(ans) && Array.isArray(q.answers)) {
+        const studentSet = new Set(ans.map((n: any) => Number(n)));
+        const keySet = new Set(q.answers.map((n: any) => Number(n)));
+        if (studentSet.size === keySet.size && [...studentSet].every((val) => keySet.has(val))) {
+          mcCorrect += 1;
+        }
       }
     } else if (q.kind === "esai") {
       hasEssay = true;

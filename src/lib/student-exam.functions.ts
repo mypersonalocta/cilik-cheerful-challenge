@@ -41,7 +41,7 @@ export const studentAnswerFn = createServerFn({ method: "POST" })
     z
       .object({
         questionId: z.string(),
-        answer: z.union([z.number(), z.string()]),
+        answer: z.union([z.number(), z.string(), z.array(z.number())]),
       })
       .parse(data)
   )

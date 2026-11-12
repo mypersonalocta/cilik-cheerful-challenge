@@ -973,7 +973,7 @@ function AdminDashboardPage() {
       let q = supabase
         .from("questions")
         .select(`
-          id, class_id, subject_id, kind, question, options, answer, created_at,
+          id, class_id, subject_id, kind, question, options, answer, answers, created_at,
           classes (id, name),
           subjects (id, name)
         `)
@@ -1001,10 +1001,11 @@ function AdminDashboardPage() {
   const [isAddingQuestion, setIsAddingQuestion] = useState(false);
   const [newQClassId, setNewQClassId] = useState("");
   const [newQSubjectId, setNewQSubjectId] = useState("");
-  const [newQKind, setNewQKind] = useState<"pg" | "esai">("pg");
+  const [newQKind, setNewQKind] = useState<"pg" | "esai" | "mc">("pg");
   const [newQText, setNewQText] = useState("");
   const [newQOpts, setNewQOpts] = useState<string[]>(["", "", "", ""]);
   const [newQAnswer, setNewQAnswer] = useState(0);
+  const [newQAnswers, setNewQAnswers] = useState<number[]>([0]);
   const [newQImageUrl, setNewQImageUrl] = useState<string | null>(null);
   const [newQOptionImages, setNewQOptionImages] = useState<(string | null)[]>([null, null, null, null]);
   const [savingQuestion, setSavingQuestion] = useState(false);
@@ -1015,8 +1016,12 @@ function AdminDashboardPage() {
       showWarning("Data Belum Lengkap", "Pilih kelas, mata pelajaran, dan ketik pertanyaan.");
       return;
     }
-    if (newQKind === "pg" && newQOpts.some((o) => !o.trim())) {
-      showWarning("Opsi Belum Lengkap", "Harap isi semua 4 pilihan jawaban untuk soal PG.");
+    if ((newQKind === "pg" || newQKind === "mc") && newQOpts.some((o) => !o.trim())) {
+      showWarning("Opsi Belum Lengkap", "Harap isi semua 4 pilihan jawaban.");
+      return;
+    }
+    if (newQKind === "mc" && newQAnswers.length === 0) {
+      showWarning("Kunci Jawaban Kosong", "Pilih minimal satu kunci jawaban yang benar untuk Multiple Choice.");
       return;
     }
 
@@ -1030,6 +1035,18 @@ function AdminDashboardPage() {
           question: newQText.trim(),
           options: newQOpts.map((o) => o.trim()),
           answer: newQAnswer,
+          answers: null,
+          created_by: user?.id,
+        }
+        : newQKind === "mc"
+        ? {
+          class_id: newQClassId,
+          subject_id: newQSubjectId,
+          kind: "mc" as const,
+          question: newQText.trim(),
+          options: newQOpts.map((o) => o.trim()),
+          answer: null,
+          answers: [...newQAnswers].sort((a, b) => a - b),
           created_by: user?.id,
         }
         : {
@@ -1039,13 +1056,14 @@ function AdminDashboardPage() {
           question: newQText.trim(),
           options: null,
           answer: null,
+          answers: null,
           created_by: user?.id,
         };
 
     if (newQImageUrl) {
       insertPayload.image_url = newQImageUrl;
     }
-    if (newQKind === "pg" && newQOptionImages.some(Boolean)) {
+    if ((newQKind === "pg" || newQKind === "mc") && newQOptionImages.some(Boolean)) {
       insertPayload.option_images = newQOptionImages;
     }
 
@@ -1069,6 +1087,7 @@ function AdminDashboardPage() {
       setNewQText("");
       setNewQOpts(["", "", "", ""]);
       setNewQAnswer(0);
+      setNewQAnswers([0]);
       setNewQImageUrl(null);
       setNewQOptionImages([null, null, null, null]);
       setIsAddingQuestion(false);
@@ -1080,10 +1099,11 @@ function AdminDashboardPage() {
   const [editingQuestion, setEditingQuestion] = useState<any | null>(null);
   const [editQClassId, setEditQClassId] = useState("");
   const [editQSubjectId, setEditQSubjectId] = useState("");
-  const [editQKind, setEditQKind] = useState<"pg" | "esai">("pg");
+  const [editQKind, setEditQKind] = useState<"pg" | "esai" | "mc">("pg");
   const [editQText, setEditQText] = useState("");
   const [editQOpts, setEditQOpts] = useState<string[]>(["", "", "", ""]);
   const [editQAnswer, setEditQAnswer] = useState(0);
+  const [editQAnswers, setEditQAnswers] = useState<number[]>([0]);
   const [editQImageUrl, setEditQImageUrl] = useState<string | null>(null);
   const [editQOptionImages, setEditQOptionImages] = useState<(string | null)[]>([null, null, null, null]);
   const [updatingQuestion, setUpdatingQuestion] = useState(false);
@@ -1096,6 +1116,7 @@ function AdminDashboardPage() {
     setEditQText(q.question);
     setEditQOpts(Array.isArray(q.options) && q.options.length >= 4 ? q.options : ["", "", "", ""]);
     setEditQAnswer(typeof q.answer === "number" ? q.answer : 0);
+    setEditQAnswers(Array.isArray(q.answers) && q.answers.length > 0 ? q.answers : [0]);
     setEditQImageUrl(q.image_url || null);
     setEditQOptionImages(
       Array.isArray(q.option_images) && q.option_images.length >= 4
@@ -1111,8 +1132,12 @@ function AdminDashboardPage() {
       showWarning("Data Belum Lengkap", "Pilih kelas, mata pelajaran, dan ketik pertanyaan.");
       return;
     }
-    if (editQKind === "pg" && editQOpts.some((o) => !o.trim())) {
-      showWarning("Opsi Belum Lengkap", "Harap isi semua 4 pilihan jawaban untuk soal PG.");
+    if ((editQKind === "pg" || editQKind === "mc") && editQOpts.some((o) => !o.trim())) {
+      showWarning("Opsi Belum Lengkap", "Harap isi semua 4 pilihan jawaban.");
+      return;
+    }
+    if (editQKind === "mc" && editQAnswers.length === 0) {
+      showWarning("Kunci Jawaban Kosong", "Pilih minimal satu kunci jawaban yang benar untuk Multiple Choice.");
       return;
     }
 
@@ -1126,6 +1151,17 @@ function AdminDashboardPage() {
           question: editQText.trim(),
           options: editQOpts.map((o) => o.trim()),
           answer: editQAnswer,
+          answers: null,
+        }
+        : editQKind === "mc"
+        ? {
+          class_id: editQClassId,
+          subject_id: editQSubjectId,
+          kind: "mc" as const,
+          question: editQText.trim(),
+          options: editQOpts.map((o) => o.trim()),
+          answer: null,
+          answers: [...editQAnswers].sort((a, b) => a - b),
         }
         : {
           class_id: editQClassId,
@@ -1134,6 +1170,7 @@ function AdminDashboardPage() {
           question: editQText.trim(),
           options: null,
           answer: null,
+          answers: null,
         };
 
     if (editQImageUrl !== undefined) {
@@ -1144,12 +1181,14 @@ function AdminDashboardPage() {
       }
     }
 
-    if (editQKind === "pg") {
+    if (editQKind === "pg" || editQKind === "mc") {
       if (editQOptionImages.some(Boolean)) {
         updatePayload.option_images = editQOptionImages;
       } else if (editingQuestion.option_images) {
         updatePayload.option_images = null;
       }
+    } else {
+      updatePayload.option_images = null;
     }
 
     const { error } = await supabase.from("questions").update(updatePayload).eq("id", editingQuestion.id);
@@ -2454,8 +2493,9 @@ function AdminDashboardPage() {
                 onChange={(e) => setFilterQuestionKind(e.target.value as any)}
                 className="rounded-xl border border-input bg-background px-3 py-1.5 text-xs outline-none"
               >
-                <option value="all">Semua Jenis (PG & Esai)</option>
+                <option value="all">Semua Jenis Soal</option>
                 <option value="pg">Pilihan Ganda Saja</option>
+                <option value="mc">Multiple Choice Saja</option>
                 <option value="esai">Esai Saja</option>
               </select>
 
@@ -2495,8 +2535,14 @@ function AdminDashboardPage() {
                         <span className="rounded-full bg-secondary text-secondary-foreground px-2.5 py-0.5 text-[11px] font-bold">
                           {q.subjects?.name}
                         </span>
-                        <span className={`text-[10px] px-2 py-0.5 rounded font-bold uppercase ${q.kind === "pg" ? "bg-blue-500/10 text-blue-600" : "bg-purple-500/10 text-purple-600"}`}>
-                          {q.kind === "pg" ? "Pilihan Ganda" : "Esai"}
+                        <span className={`text-[10px] px-2 py-0.5 rounded font-bold uppercase ${
+                          q.kind === "pg"
+                            ? "bg-blue-500/10 text-blue-600"
+                            : q.kind === "mc"
+                            ? "bg-emerald-500/10 text-emerald-600"
+                            : "bg-purple-500/10 text-purple-600"
+                        }`}>
+                          {q.kind === "pg" ? "Pilihan Ganda" : q.kind === "mc" ? "Multiple Choice" : "Esai"}
                         </span>
                       </div>
                       <p className="font-semibold text-sm">{idx + 1}. {q.question}</p>
@@ -2522,10 +2568,13 @@ function AdminDashboardPage() {
                     </div>
                   </div>
 
-                  {q.kind === "pg" && Array.isArray(q.options) && (
+                  {(q.kind === "pg" || q.kind === "mc") && Array.isArray(q.options) && (
                     <div className="grid grid-cols-2 gap-2 text-xs pt-2">
                       {q.options.map((opt: string, optIdx: number) => {
-                        const isAnswer = optIdx === q.answer;
+                        const isAnswer =
+                          q.kind === "pg"
+                            ? optIdx === q.answer
+                            : Array.isArray(q.answers) && q.answers.includes(optIdx);
                         const optImg = q.option_images?.[optIdx];
                         return (
                           <div
@@ -2608,7 +2657,15 @@ function AdminDashboardPage() {
                     className={`flex-1 rounded-xl py-2 text-xs font-bold border-2 transition ${newQKind === "pg" ? "border-primary bg-primary text-primary-foreground" : "border-border"
                       }`}
                   >
-                    Pilihan Ganda (PG)
+                    Pilihan Ganda (Tunggal)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNewQKind("mc")}
+                    className={`flex-1 rounded-xl py-2 text-xs font-bold border-2 transition ${newQKind === "mc" ? "border-primary bg-primary text-primary-foreground" : "border-border"
+                      }`}
+                  >
+                    Multiple Choice (Banyak)
                   </button>
                   <button
                     type="button"
@@ -2639,46 +2696,63 @@ function AdminDashboardPage() {
                 label="Gambar Lampiran Soal"
               />
 
-              {newQKind === "pg" && (
+              {(newQKind === "pg" || newQKind === "mc") && (
                 <div className="space-y-2 pt-1 border-t">
-                  <span className="text-xs font-bold block">Pilihan Jawaban, Kunci & Gambar Opsi:</span>
-                  {["A", "B", "C", "D"].map((label, idx) => (
-                    <div key={label} className="flex items-center gap-2">
-                      <input
-                        type="radio"
-                        name="newCorrectAnswer"
-                        checked={newQAnswer === idx}
-                        onChange={() => setNewQAnswer(idx)}
-                        className="w-4 h-4 text-primary"
-                        title={`Pilih sebagai kunci jawaban benar (${label})`}
-                      />
-                      <span className="font-bold text-xs w-4">{label}.</span>
-                      <input
-                        type="text"
-                        required
-                        value={newQOpts[idx]}
-                        onChange={(e) => {
-                          const updated = [...newQOpts];
-                          updated[idx] = e.target.value;
-                          setNewQOpts(updated);
-                        }}
-                        placeholder={`Jawaban opsi ${label}`}
-                        className={input}
-                      />
-                      <ImageUploader
-                        compact
-                        value={newQOptionImages[idx]}
-                        onChange={(url) => {
-                          const updated = [...newQOptionImages];
-                          updated[idx] = url;
-                          setNewQOptionImages(updated);
-                        }}
-                        label={`Gambar Opsi ${label}`}
-                      />
-                    </div>
-                  ))}
+                  <span className="text-xs font-bold block">
+                    {newQKind === "mc"
+                      ? "Pilih satu atau lebih kotak centang (checkbox) untuk kunci jawaban benar:"
+                      : "Pilihan Jawaban, Kunci & Gambar Opsi:"}
+                  </span>
+                  {["A", "B", "C", "D"].map((label, idx) => {
+                    const isChecked = newQKind === "pg" ? newQAnswer === idx : newQAnswers.includes(idx);
+                    const toggleAnswer = () => {
+                      if (newQKind === "pg") {
+                        setNewQAnswer(idx);
+                      } else {
+                        setNewQAnswers((prev) =>
+                          prev.includes(idx) ? prev.filter((i) => i !== idx) : [...prev, idx].sort((a, b) => a - b)
+                        );
+                      }
+                    };
+
+                    return (
+                      <div key={label} className="flex items-center gap-2">
+                        <input
+                          type={newQKind === "mc" ? "checkbox" : "radio"}
+                          name="newCorrectAnswer"
+                          checked={isChecked}
+                          onChange={toggleAnswer}
+                          className="w-4 h-4 text-primary rounded cursor-pointer"
+                          title={`Pilih sebagai kunci jawaban benar (${label})`}
+                        />
+                        <span className="font-bold text-xs w-4">{label}.</span>
+                        <input
+                          type="text"
+                          required
+                          value={newQOpts[idx]}
+                          onChange={(e) => {
+                            const updated = [...newQOpts];
+                            updated[idx] = e.target.value;
+                            setNewQOpts(updated);
+                          }}
+                          placeholder={`Jawaban opsi ${label}`}
+                          className={input}
+                        />
+                        <ImageUploader
+                          compact
+                          value={newQOptionImages[idx]}
+                          onChange={(url) => {
+                            const updated = [...newQOptionImages];
+                            updated[idx] = url;
+                            setNewQOptionImages(updated);
+                          }}
+                          label={`Gambar Opsi ${label}`}
+                        />
+                      </div>
+                    );
+                  })}
                   <p className="text-[11px] text-muted-foreground">
-                    * Klik radio button di sebelah kiri opsi yang merupakan kunci jawaban benar. Klik ikon gambar di sebelah kanan jika opsi membutuhkan gambar.
+                    * {newQKind === "mc" ? "Centang kotak di kiri semua pilihan yang benar." : "Klik radio button di sebelah kiri opsi kunci jawaban benar."}
                   </p>
                 </div>
               )}
@@ -2754,7 +2828,15 @@ function AdminDashboardPage() {
                     className={`flex-1 rounded-xl py-2 text-xs font-bold border-2 transition ${editQKind === "pg" ? "border-primary bg-primary text-primary-foreground" : "border-border"
                       }`}
                   >
-                    Pilihan Ganda (PG)
+                    Pilihan Ganda (Tunggal)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditQKind("mc")}
+                    className={`flex-1 rounded-xl py-2 text-xs font-bold border-2 transition ${editQKind === "mc" ? "border-primary bg-primary text-primary-foreground" : "border-border"
+                      }`}
+                  >
+                    Multiple Choice (Banyak)
                   </button>
                   <button
                     type="button"
@@ -2784,45 +2866,62 @@ function AdminDashboardPage() {
                 label="Gambar Lampiran Soal"
               />
 
-              {editQKind === "pg" && (
+              {(editQKind === "pg" || editQKind === "mc") && (
                 <div className="space-y-2 pt-1 border-t">
-                  <span className="text-xs font-bold block">Pilihan Jawaban, Kunci & Gambar Opsi:</span>
-                  {["A", "B", "C", "D"].map((label, idx) => (
-                    <div key={label} className="flex items-center gap-2">
-                      <input
-                        type="radio"
-                        name="editCorrectAnswer"
-                        checked={editQAnswer === idx}
-                        onChange={() => setEditQAnswer(idx)}
-                        className="w-4 h-4 text-primary"
-                        title={`Pilih sebagai kunci jawaban benar (${label})`}
-                      />
-                      <span className="font-bold text-xs w-4">{label}.</span>
-                      <input
-                        type="text"
-                        required
-                        value={editQOpts[idx] || ""}
-                        onChange={(e) => {
-                          const updated = [...editQOpts];
-                          updated[idx] = e.target.value;
-                          setEditQOpts(updated);
-                        }}
-                        className={input}
-                      />
-                      <ImageUploader
-                        compact
-                        value={editQOptionImages[idx]}
-                        onChange={(url) => {
-                          const updated = [...editQOptionImages];
-                          updated[idx] = url;
-                          setEditQOptionImages(updated);
-                        }}
-                        label={`Gambar Opsi ${label}`}
-                      />
-                    </div>
-                  ))}
+                  <span className="text-xs font-bold block">
+                    {editQKind === "mc"
+                      ? "Pilih satu atau lebih kotak centang (checkbox) untuk kunci jawaban benar:"
+                      : "Pilihan Jawaban, Kunci & Gambar Opsi:"}
+                  </span>
+                  {["A", "B", "C", "D"].map((label, idx) => {
+                    const isChecked = editQKind === "pg" ? editQAnswer === idx : editQAnswers.includes(idx);
+                    const toggleAnswer = () => {
+                      if (editQKind === "pg") {
+                        setEditQAnswer(idx);
+                      } else {
+                        setEditQAnswers((prev) =>
+                          prev.includes(idx) ? prev.filter((i) => i !== idx) : [...prev, idx].sort((a, b) => a - b)
+                        );
+                      }
+                    };
+
+                    return (
+                      <div key={label} className="flex items-center gap-2">
+                        <input
+                          type={editQKind === "mc" ? "checkbox" : "radio"}
+                          name="editCorrectAnswer"
+                          checked={isChecked}
+                          onChange={toggleAnswer}
+                          className="w-4 h-4 text-primary rounded cursor-pointer"
+                          title={`Pilih sebagai kunci jawaban benar (${label})`}
+                        />
+                        <span className="font-bold text-xs w-4">{label}.</span>
+                        <input
+                          type="text"
+                          required
+                          value={editQOpts[idx] || ""}
+                          onChange={(e) => {
+                            const updated = [...editQOpts];
+                            updated[idx] = e.target.value;
+                            setEditQOpts(updated);
+                          }}
+                          className={input}
+                        />
+                        <ImageUploader
+                          compact
+                          value={editQOptionImages[idx]}
+                          onChange={(url) => {
+                            const updated = [...editQOptionImages];
+                            updated[idx] = url;
+                            setEditQOptionImages(updated);
+                          }}
+                          label={`Gambar Opsi ${label}`}
+                        />
+                      </div>
+                    );
+                  })}
                   <p className="text-[11px] text-muted-foreground">
-                    * Klik radio button di sebelah kiri opsi yang merupakan kunci jawaban benar. Klik ikon gambar di sebelah kanan jika opsi membutuhkan gambar.
+                    * {editQKind === "mc" ? "Centang kotak di kiri semua pilihan yang benar." : "Klik radio button di sebelah kiri opsi kunci jawaban benar."}
                   </p>
                 </div>
               )}

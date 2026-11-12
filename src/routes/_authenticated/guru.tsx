@@ -67,24 +67,26 @@ function GuruPage() {
   const activeSubject = subjects.find((s) => s.id === selectedSubjectId) || subjects[0] || null;
 
   // Form State Tambah Manual
-  const [kind, setKind] = useState<"pg" | "esai">("pg");
+  const [kind, setKind] = useState<"pg" | "esai" | "mc">("pg");
   const [qText, setQText] = useState("");
   const [opts, setOpts] = useState(["", "", "", ""]);
   const [answer, setAnswer] = useState(0);
+  const [answers, setAnswers] = useState<number[]>([0]);
   const [qImageUrl, setQImageUrl] = useState<string | null>(null);
   const [qOptionImages, setQOptionImages] = useState<(string | null)[]>([null, null, null, null]);
   const [saving, setSaving] = useState(false);
 
   // Filter & Search Soal
-  const [filterKind, setFilterKind] = useState<"all" | "pg" | "esai">("all");
+  const [filterKind, setFilterKind] = useState<"all" | "pg" | "esai" | "mc">("all");
   const [searchQuestion, setSearchQuestion] = useState("");
 
   // Edit Soal State
   const [editingQuestion, setEditingQuestion] = useState<any | null>(null);
-  const [editQKind, setEditQKind] = useState<"pg" | "esai">("pg");
+  const [editQKind, setEditQKind] = useState<"pg" | "esai" | "mc">("pg");
   const [editQText, setEditQText] = useState("");
   const [editQOpts, setEditQOpts] = useState<string[]>(["", "", "", ""]);
   const [editQAnswer, setEditQAnswer] = useState(0);
+  const [editQAnswers, setEditQAnswers] = useState<number[]>([0]);
   const [editQImageUrl, setEditQImageUrl] = useState<string | null>(null);
   const [editQOptionImages, setEditQOptionImages] = useState<(string | null)[]>([null, null, null, null]);
   const [updatingQuestion, setUpdatingQuestion] = useState(false);
@@ -124,8 +126,12 @@ function GuruPage() {
       showWarning("Pertanyaan Kosong", "Tuliskan pertanyaan soal.");
       return;
     }
-    if (kind === "pg" && opts.some((o) => !o.trim())) {
+    if ((kind === "pg" || kind === "mc") && opts.some((o) => !o.trim())) {
       showWarning("Opsi Belum Lengkap", "Lengkapi semua 4 opsi pilihan jawaban.");
+      return;
+    }
+    if (kind === "mc" && answers.length === 0) {
+      showWarning("Kunci Jawaban Kosong", "Pilih minimal satu kunci jawaban yang benar untuk Multiple Choice.");
       return;
     }
 
@@ -139,6 +145,18 @@ function GuruPage() {
             question: qText.trim(),
             options: opts.map((o) => o.trim()),
             answer,
+            answers: null,
+            created_by: user?.id,
+          }
+        : kind === "mc"
+        ? {
+            class_id: activeClass.id,
+            subject_id: activeSubject.id,
+            kind: "mc" as const,
+            question: qText.trim(),
+            options: opts.map((o) => o.trim()),
+            answer: null,
+            answers: [...answers].sort((a, b) => a - b),
             created_by: user?.id,
           }
         : {
@@ -148,13 +166,14 @@ function GuruPage() {
             question: qText.trim(),
             options: null,
             answer: null,
+            answers: null,
             created_by: user?.id,
           };
 
     if (qImageUrl) {
       insertPayload.image_url = qImageUrl;
     }
-    if (kind === "pg" && qOptionImages.some(Boolean)) {
+    if ((kind === "pg" || kind === "mc") && qOptionImages.some(Boolean)) {
       insertPayload.option_images = qOptionImages;
     }
 
@@ -184,6 +203,7 @@ function GuruPage() {
     setQText("");
     setOpts(["", "", "", ""]);
     setAnswer(0);
+    setAnswers([0]);
     setQImageUrl(null);
     setQOptionImages([null, null, null, null]);
     qc.invalidateQueries({ queryKey });
@@ -196,6 +216,7 @@ function GuruPage() {
     setEditQText(q.question);
     setEditQOpts(Array.isArray(q.options) && q.options.length >= 4 ? q.options : ["", "", "", ""]);
     setEditQAnswer(typeof q.answer === "number" ? q.answer : 0);
+    setEditQAnswers(Array.isArray(q.answers) && q.answers.length > 0 ? q.answers : [0]);
     setEditQImageUrl(q.image_url || null);
     setEditQOptionImages(
       Array.isArray(q.option_images) && q.option_images.length >= 4
@@ -213,8 +234,12 @@ function GuruPage() {
       showWarning("Pertanyaan Kosong", "Tuliskan pertanyaan soal.");
       return;
     }
-    if (editQKind === "pg" && editQOpts.some((o) => !o.trim())) {
+    if ((editQKind === "pg" || editQKind === "mc") && editQOpts.some((o) => !o.trim())) {
       showWarning("Opsi Belum Lengkap", "Lengkapi semua 4 opsi pilihan jawaban.");
+      return;
+    }
+    if (editQKind === "mc" && editQAnswers.length === 0) {
+      showWarning("Kunci Jawaban Kosong", "Pilih minimal satu kunci jawaban yang benar untuk Multiple Choice.");
       return;
     }
 
@@ -226,12 +251,22 @@ function GuruPage() {
             question: editQText.trim(),
             options: editQOpts.map((o) => o.trim()),
             answer: editQAnswer,
+            answers: null,
+          }
+        : editQKind === "mc"
+        ? {
+            kind: "mc" as const,
+            question: editQText.trim(),
+            options: editQOpts.map((o) => o.trim()),
+            answer: null,
+            answers: [...editQAnswers].sort((a, b) => a - b),
           }
         : {
             kind: "esai" as const,
             question: editQText.trim(),
             options: null,
             answer: null,
+            answers: null,
           };
 
     if (editQImageUrl !== undefined) {
@@ -242,12 +277,14 @@ function GuruPage() {
       }
     }
 
-    if (editQKind === "pg") {
+    if (editQKind === "pg" || editQKind === "mc") {
       if (editQOptionImages.some(Boolean)) {
         updatePayload.option_images = editQOptionImages;
       } else if (editingQuestion.option_images) {
         updatePayload.option_images = null;
       }
+    } else {
+      updatePayload.option_images = null;
     }
 
     const { error } = await supabase.from("questions").update(updatePayload).eq("id", editingQuestion.id);
@@ -371,9 +408,12 @@ function GuruPage() {
             Tambah Soal Manual · Kelas {activeClass.name} ({activeSubject.name})
           </h2>
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-3 gap-2">
             <button type="button" onClick={() => setKind("pg")} className={chip(kind === "pg")}>
-              Pilihan Ganda (PG)
+              Pilihan Ganda (Tunggal)
+            </button>
+            <button type="button" onClick={() => setKind("mc")} className={chip(kind === "mc")}>
+              Multiple Choice (Banyak)
             </button>
             <button type="button" onClick={() => setKind("esai")} className={chip(kind === "esai")}>
               Esai / Uraian
@@ -405,35 +445,54 @@ function GuruPage() {
           ) : (
             <div className="space-y-2">
               <p className="text-sm text-muted-foreground">
-                Klik tombol huruf lingkaran untuk menentukan kunci jawaban yang benar, atau klik ikon gambar jika opsi memerlukan gambar:
+                {kind === "mc"
+                  ? "Pilih satu atau lebih kotak huruf (kotak hijau) sebagai kunci jawaban Multiple Choice:"
+                  : "Klik tombol lingkaran huruf untuk menentukan kunci jawaban yang benar:"}
               </p>
-              {opts.map((opt, i) => (
-                <div key={i} className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setAnswer(i)}
-                    title={`Pilih ${String.fromCharCode(65 + i)} sebagai kunci jawaban benar`}
-                    className={`h-11 w-11 shrink-0 rounded-full border-2 font-bold transition ${
-                      answer === i ? "border-emerald-600 bg-emerald-600 text-white shadow-sm" : "border-border bg-card"
-                    }`}
-                  >
-                    {String.fromCharCode(65 + i)}
-                  </button>
-                  <input
-                    value={opt}
-                    required
-                    onChange={(e) => setOpts(opts.map((v, j) => (j === i ? e.target.value : v)))}
-                    placeholder={`Pilihan ${String.fromCharCode(65 + i)}`}
-                    className={`${input} mt-0`}
-                  />
-                  <ImageUploader
-                    compact
-                    value={qOptionImages[i]}
-                    onChange={(url) => setQOptionImages(qOptionImages.map((img, j) => (j === i ? url : img)))}
-                    label={`Gambar Opsi ${String.fromCharCode(65 + i)}`}
-                  />
-                </div>
-              ))}
+              {opts.map((opt, i) => {
+                const isSelected = kind === "pg" ? answer === i : answers.includes(i);
+                const toggleAnswer = () => {
+                  if (kind === "pg") {
+                    setAnswer(i);
+                  } else {
+                    setAnswers((prev) =>
+                      prev.includes(i) ? prev.filter((idx) => idx !== i) : [...prev, i].sort((a, b) => a - b)
+                    );
+                  }
+                };
+
+                return (
+                  <div key={i} className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={toggleAnswer}
+                      title={`Pilih ${String.fromCharCode(65 + i)} sebagai kunci jawaban benar`}
+                      className={`h-11 w-11 shrink-0 font-bold transition ${
+                        kind === "mc" ? "rounded-xl border-2" : "rounded-full border-2"
+                      } ${
+                        isSelected
+                          ? "border-emerald-600 bg-emerald-600 text-white shadow-sm"
+                          : "border-border bg-card hover:border-primary"
+                      }`}
+                    >
+                      {String.fromCharCode(65 + i)}
+                    </button>
+                    <input
+                      value={opt}
+                      required
+                      onChange={(e) => setOpts(opts.map((v, j) => (j === i ? e.target.value : v)))}
+                      placeholder={`Pilihan ${String.fromCharCode(65 + i)}`}
+                      className={`${input} mt-0`}
+                    />
+                    <ImageUploader
+                      compact
+                      value={qOptionImages[i]}
+                      onChange={(url) => setQOptionImages(qOptionImages.map((img, j) => (j === i ? url : img)))}
+                      label={`Gambar Opsi ${String.fromCharCode(65 + i)}`}
+                    />
+                  </div>
+                );
+              })}
             </div>
           )}
 
@@ -463,8 +522,9 @@ function GuruPage() {
             onChange={(e) => setFilterKind(e.target.value as any)}
             className="rounded-xl border border-input bg-background px-3 py-1.5 text-xs outline-none"
           >
-            <option value="all">Semua Jenis (PG & Esai)</option>
-            <option value="pg">Pilihan Ganda Saja</option>
+            <option value="all">Semua Jenis Soal</option>
+            <option value="pg">Pilihan Ganda (Tunggal)</option>
+            <option value="mc">Multiple Choice (Banyak)</option>
             <option value="esai">Esai Saja</option>
           </select>
 
@@ -492,9 +552,13 @@ function GuruPage() {
                 <div>
                   <div className="flex items-center gap-2 mb-1">
                     <span className={`text-[10px] px-2 py-0.5 rounded font-bold uppercase ${
-                      it.kind === "pg" ? "bg-blue-500/10 text-blue-600" : "bg-purple-500/10 text-purple-600"
+                      it.kind === "pg"
+                        ? "bg-blue-500/10 text-blue-600"
+                        : it.kind === "mc"
+                        ? "bg-emerald-500/10 text-emerald-600"
+                        : "bg-purple-500/10 text-purple-600"
                     }`}>
-                      {it.kind === "pg" ? "Pilihan Ganda" : "Esai"}
+                      {it.kind === "pg" ? "Pilihan Ganda" : it.kind === "mc" ? "Multiple Choice" : "Esai"}
                     </span>
                   </div>
                   <p className="font-semibold text-base">
@@ -524,10 +588,13 @@ function GuruPage() {
                 </div>
               </div>
 
-              {it.kind === "pg" && it.options && (
+              {(it.kind === "pg" || it.kind === "mc") && it.options && (
                 <ul className="grid gap-1.5 text-sm sm:grid-cols-2 pt-1">
                   {it.options.map((o: string, i: number) => {
-                    const isCorrect = i === it.answer;
+                    const isCorrect =
+                      it.kind === "pg"
+                        ? i === it.answer
+                        : Array.isArray(it.answers) && it.answers.includes(i);
                     const optImg = it.option_images?.[i];
                     return (
                       <li
@@ -573,13 +640,20 @@ function GuruPage() {
             </div>
 
             <form onSubmit={handleUpdateQuestion} className="space-y-4">
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-3 gap-2">
                 <button
                   type="button"
                   onClick={() => setEditQKind("pg")}
                   className={chip(editQKind === "pg")}
                 >
-                  Pilihan Ganda (PG)
+                  Pilihan Ganda (Tunggal)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditQKind("mc")}
+                  className={chip(editQKind === "mc")}
+                >
+                  Multiple Choice (Banyak)
                 </button>
                 <button
                   type="button"
@@ -607,48 +681,71 @@ function GuruPage() {
                 label="Gambar Lampiran Soal"
               />
 
-              {editQKind === "pg" && (
+              {(editQKind === "pg" || editQKind === "mc") && (
                 <div className="space-y-2 pt-1 border-t">
                   <span className="text-xs font-bold block">
-                    Klik huruf lingkaran untuk mengganti kunci jawaban yang benar, atau klik gambar untuk melampirkan gambar opsi:
+                    {editQKind === "mc"
+                      ? "Pilih satu atau lebih kotak huruf sebagai kunci jawaban Multiple Choice:"
+                      : "Klik huruf lingkaran untuk mengganti kunci jawaban yang benar:"}
                   </span>
-                  {["A", "B", "C", "D"].map((label, idx) => (
-                    <div key={label} className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setEditQAnswer(idx)}
-                        title={`Pilih ${label} sebagai kunci jawaban benar`}
-                        className={`h-9 w-9 shrink-0 rounded-full border-2 font-bold text-xs transition ${
-                          editQAnswer === idx
-                            ? "border-emerald-600 bg-emerald-600 text-white shadow-sm"
-                            : "border-border bg-card"
-                        }`}
-                      >
-                        {label}
-                      </button>
-                      <input
-                        type="text"
-                        required
-                        value={editQOpts[idx] || ""}
-                        onChange={(e) => {
-                          const updated = [...editQOpts];
-                          updated[idx] = e.target.value;
-                          setEditQOpts(updated);
-                        }}
-                        className={`${input} mt-0 py-2 text-xs`}
-                      />
-                      <ImageUploader
-                        compact
-                        value={editQOptionImages[idx]}
-                        onChange={(url) => {
-                          const updated = [...editQOptionImages];
-                          updated[idx] = url;
-                          setEditQOptionImages(updated);
-                        }}
-                        label={`Gambar Opsi ${label}`}
-                      />
-                    </div>
-                  ))}
+                  {["A", "B", "C", "D"].map((label, idx) => {
+                    const isSelected =
+                      editQKind === "pg"
+                        ? editQAnswer === idx
+                        : editQAnswers.includes(idx);
+
+                    const toggleAnswer = () => {
+                      if (editQKind === "pg") {
+                        setEditQAnswer(idx);
+                      } else {
+                        setEditQAnswers((prev) =>
+                          prev.includes(idx)
+                            ? prev.filter((i) => i !== idx)
+                            : [...prev, idx].sort((a, b) => a - b)
+                        );
+                      }
+                    };
+
+                    return (
+                      <div key={label} className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={toggleAnswer}
+                          title={`Pilih ${label} sebagai kunci jawaban benar`}
+                          className={`h-9 w-9 shrink-0 font-bold text-xs transition ${
+                            editQKind === "mc" ? "rounded-xl border-2" : "rounded-full border-2"
+                          } ${
+                            isSelected
+                              ? "border-emerald-600 bg-emerald-600 text-white shadow-sm"
+                              : "border-border bg-card"
+                          }`}
+                        >
+                          {label}
+                        </button>
+                        <input
+                          type="text"
+                          required
+                          value={editQOpts[idx] || ""}
+                          onChange={(e) => {
+                            const updated = [...editQOpts];
+                            updated[idx] = e.target.value;
+                            setEditQOpts(updated);
+                          }}
+                          className={`${input} mt-0 py-2 text-xs`}
+                        />
+                        <ImageUploader
+                          compact
+                          value={editQOptionImages[idx]}
+                          onChange={(url) => {
+                            const updated = [...editQOptionImages];
+                            updated[idx] = url;
+                            setEditQOptionImages(updated);
+                          }}
+                          label={`Gambar Opsi ${label}`}
+                        />
+                      </div>
+                    );
+                  })}
                 </div>
               )}
 
