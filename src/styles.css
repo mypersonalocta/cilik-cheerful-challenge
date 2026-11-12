@@ -78,7 +78,7 @@
 }
 
 :root {
-  --radius: 1rem;
+  --radius: 0rem;
   --background: oklch(0.985 0.012 150);
   --foreground: oklch(0.25 0.04 160);
   --card: oklch(1 0 0);
@@ -127,6 +127,13 @@
 }
 
 @layer base {
-  body { font-family: var(--font-sans); }
-  h1, h2, h3 { font-family: var(--font-display); }
+  body {
+    font-family: var(--font-sans);
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+  }
 }

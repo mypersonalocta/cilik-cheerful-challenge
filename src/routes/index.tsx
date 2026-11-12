@@ -20,7 +20,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { showConfirm } from "@/lib/swal";
+import { showConfirm, showSuccess } from "@/lib/swal";
+import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -224,6 +225,63 @@ function IndexExamPage() {
       document.removeEventListener("keydown", handleKeyDown);
     };
   }, [step, isLocked]);
+
+  // 4. Deteksi Realtime Buka Kunci Langsung dari Pengawas Ruangan
+  useEffect(() => {
+    if (!session?.sessionId || step !== "exam") return;
+
+    const channel = supabase
+      .channel(`student-session-status-${session.sessionId}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "exam_sessions",
+          filter: `id=eq.${session.sessionId}`,
+        },
+        (payload: any) => {
+          if (payload.new && payload.new.status === "active") {
+            setIsLocked(false);
+            setWarningOpen(false);
+            setUnlockTokenInput("");
+            setUnlockError(null);
+            requestFullscreen();
+            showSuccess("Ujian Dibuka Kembali", "Pengawas telah membuka kunci ujian Anda secara langsung. Selamat mengerjakan kembali!");
+          } else if (payload.new && payload.new.status === "locked") {
+            setIsLocked(true);
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [session?.sessionId, step, requestFullscreen]);
+
+  // 5. Polling Cepat Saat Terkunci (Fallback instan jika WebSocket reconnecting)
+  useEffect(() => {
+    if (!isLocked || step !== "exam") return;
+
+    const interval = setInterval(async () => {
+      try {
+        const res = await getStudentSessionFn();
+        if (res.sessionInfo && res.sessionInfo.status === "active") {
+          setIsLocked(false);
+          setWarningOpen(false);
+          setUnlockTokenInput("");
+          setUnlockError(null);
+          requestFullscreen();
+          showSuccess("Ujian Dibuka Kembali", "Pengawas telah membuka kunci ujian Anda secara langsung. Selamat melanjutkan!");
+        }
+      } catch (err) {
+        console.error("Gagal polling status unlock:", err);
+      }
+    }, 1500);
+
+    return () => clearInterval(interval);
+  }, [isLocked, step, requestFullscreen]);
 
   // Submit Login Siswa
   const handleLogin = async (e: React.FormEvent) => {
@@ -517,9 +575,14 @@ function IndexExamPage() {
                   </div>
                   <h2 className="text-2xl font-bold text-destructive">Layar Ujian Terkunci!</h2>
                   <p className="text-muted-foreground max-w-lg mx-auto">
-                    Anda terdeteksi melakukan pelanggaran tata tertib (berpindah tab / keluar layar penuh).
-                    Silakan lapor kepada <b>Pengawas Ruangan</b> untuk mendapatkan <b>Token Pembuka Kunci</b>.
+                    Anda terdeteksi melakukan pelanggaran tata tertib ujian (berpindah tab / keluar layar penuh).
+                    Silakan lapor kepada <b>Pengawas Ruangan</b> untuk membuka kunci secara langsung (layar akan terbuka otomatis) atau masukkan <b>Token Pembuka Kunci</b> di bawah:
                   </p>
+
+                  <div className="flex items-center justify-center gap-2 rounded-xl bg-muted/60 py-2 px-4 max-w-md mx-auto text-xs text-muted-foreground font-medium">
+                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
+                    Menunggu pengawas membuka kunci... (otomatis terbuka tanpa refresh)
+                  </div>
 
                   <form onSubmit={handleUnlockSession} className="max-w-md mx-auto space-y-3 pt-2">
                     <input
