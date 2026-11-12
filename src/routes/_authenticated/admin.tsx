@@ -238,6 +238,22 @@ function AdminDashboardPage() {
   const [editStudentActive, setEditStudentActive] = useState(true);
   const [updatingStudent, setUpdatingStudent] = useState(false);
 
+  // Bulk Import Siswa (.txt) Modal State
+  const [showBulkStudentModal, setShowBulkStudentModal] = useState(false);
+  const [bulkTxtContent, setBulkTxtContent] = useState("");
+  const [bulkImporting, setBulkImporting] = useState(false);
+  const [bulkPreview, setBulkPreview] = useState<
+    Array<{
+      nis: string;
+      name: string;
+      rawClass: string;
+      classId: string | null;
+      className: string | null;
+      status: "valid" | "invalid_nis" | "invalid_name" | "class_not_found";
+      message?: string;
+    }>
+  >([]);
+
   useEffect(() => {
     const trimmedNis = studentNis.trim();
     if (!trimmedNis || trimmedNis.length < 3) {
@@ -380,6 +396,162 @@ function AdminDashboardPage() {
     } else {
       showSuccess("Siswa Dihapus", `Data siswa ${name} berhasil dihapus.`);
       qc.invalidateQueries({ queryKey: ["admin-students"] });
+    }
+  };
+
+  // Helper Pencocokan Nama Kelas untuk Bulk Import
+  const findClassMatch = (classQuery: string) => {
+    const qNorm = classQuery.trim().toLowerCase().replace(/^kelas\s+/, "");
+    // Cari exact match atau kemiripan nama
+    const found = classes.find((c: any) => {
+      const cNorm = c.name.toLowerCase().trim().replace(/^kelas\s+/, "");
+      return cNorm === qNorm || c.name.toLowerCase() === classQuery.trim().toLowerCase();
+    });
+    return found || null;
+  };
+
+  // Parsing konten file txt ke daftar calon siswa
+  const parseBulkTxt = (text: string) => {
+    const lines = text.split("\n");
+    const result: Array<{
+      nis: string;
+      name: string;
+      rawClass: string;
+      classId: string | null;
+      className: string | null;
+      status: "valid" | "invalid_nis" | "invalid_name" | "class_not_found";
+      message?: string;
+    }> = [];
+
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith("#")) continue;
+
+      // Pisahkan dengan tanda koma, titik koma, atau tab (fleksibel)
+      let parts: string[] = [];
+      if (line.includes(",")) {
+        parts = line.split(",").map((p) => p.trim());
+      } else if (line.includes(";")) {
+        parts = line.split(";").map((p) => p.trim());
+      } else if (line.includes("\t")) {
+        parts = line.split("\t").map((p) => p.trim());
+      } else {
+        parts = [line];
+      }
+
+      const nis = parts[0] || "";
+      const name = parts[1] || "";
+      const rawClass = parts[2] || "";
+
+      if (!nis) {
+        result.push({
+          nis,
+          name,
+          rawClass,
+          classId: null,
+          className: null,
+          status: "invalid_nis",
+          message: "NIS kosong",
+        });
+        continue;
+      }
+
+      if (!name) {
+        result.push({
+          nis,
+          name,
+          rawClass,
+          classId: null,
+          className: null,
+          status: "invalid_name",
+          message: "Nama siswa kosong",
+        });
+        continue;
+      }
+
+      const matchedClass = findClassMatch(rawClass);
+      if (!matchedClass) {
+        result.push({
+          nis,
+          name,
+          rawClass,
+          classId: null,
+          className: null,
+          status: "class_not_found",
+          message: `Kelas "${rawClass}" tidak ditemukan`,
+        });
+      } else {
+        result.push({
+          nis,
+          name,
+          rawClass,
+          classId: matchedClass.id,
+          className: matchedClass.name,
+          status: "valid",
+        });
+      }
+    }
+
+    return result;
+  };
+
+  // Handler upload file .txt
+  const handleBulkFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = (evt) => {
+      const content = String(evt.target?.result || "");
+      setBulkTxtContent(content);
+      const parsed = parseBulkTxt(content);
+      setBulkPreview(parsed);
+    };
+    reader.readAsText(file);
+    e.target.value = "";
+  };
+
+  // Handler teks area diubah manual
+  const handleBulkTextChange = (text: string) => {
+    setBulkTxtContent(text);
+    const parsed = parseBulkTxt(text);
+    setBulkPreview(parsed);
+  };
+
+  // Simpan data hasil import banyak ke Supabase
+  const handleExecuteBulkImport = async () => {
+    const validRows = bulkPreview.filter((item) => item.status === "valid" && item.classId);
+
+    if (validRows.length === 0) {
+      showWarning("Tidak Ada Data Valid", "Tidak ada baris data murid yang valid untuk diimport.");
+      return;
+    }
+
+    setBulkImporting(true);
+
+    const payload = validRows.map((r) => ({
+      nis: r.nis,
+      name: r.name,
+      class_id: r.classId!,
+      is_active: true,
+    }));
+
+    try {
+      const { error } = await supabase.from("students").upsert(payload, { onConflict: "nis" });
+      if (error) throw error;
+
+      showSuccess(
+        "Import Berhasil!",
+        `Sebanyak ${validRows.length} data siswa berhasil diimport dan dipetakan ke kelas masing-masing.`
+      );
+      setShowBulkStudentModal(false);
+      setBulkTxtContent("");
+      setBulkPreview([]);
+      qc.invalidateQueries({ queryKey: ["admin-students"] });
+    } catch (err: any) {
+      showError("Gagal Mengimpor Siswa", err.message);
+    } finally {
+      setBulkImporting(false);
     }
   };
 
@@ -1475,6 +1647,20 @@ function AdminDashboardPage() {
                     : "Daftarkan Siswa Baru"}
               </button>
             </form>
+
+            {/* Tombol Import Banyak Siswa dari TXT */}
+            <div className="pt-2 border-t border-border">
+              <button
+                type="button"
+                onClick={() => setShowBulkStudentModal(true)}
+                className="w-full flex items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-primary/50 bg-primary/5 hover:bg-primary/10 px-4 py-2.5 text-xs font-bold text-primary transition active:scale-[0.98]"
+              >
+                <span>📄 Import Banyak Siswa (.txt)</span>
+              </button>
+              <p className="text-[11px] text-muted-foreground text-center mt-1.5">
+                Format: <code>nis,nama,kelas</code>
+              </p>
+            </div>
           </div>
 
           {/* List Siswa dengan Search & Filter */}
@@ -1623,6 +1809,157 @@ function AdminDashboardPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL IMPORT BANYAK SISWA DARI FILE TXT */}
+      {showBulkStudentModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="w-full max-w-2xl rounded-3xl border-2 border-border bg-card p-6 shadow-pop space-y-4 max-h-[90vh] flex flex-col">
+            <div className="flex items-center justify-between border-b pb-3">
+              <div>
+                <h2 className="text-lg font-bold flex items-center gap-2">
+                  <span>📄 Import Siswa Sekaligus dari File .txt</span>
+                </h2>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Format per baris: <code>nis,nama,kelas</code> (contoh: <code>1001,Budi Santoso,1A</code>)
+                </p>
+              </div>
+              <button
+                onClick={() => {
+                  setShowBulkStudentModal(false);
+                  setBulkTxtContent("");
+                  setBulkPreview([]);
+                }}
+                className="rounded-lg p-1 text-muted-foreground hover:bg-muted hover:text-foreground text-sm font-bold"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="space-y-3 overflow-y-auto pr-1 flex-1">
+              {/* Opsi Upload File .txt */}
+              <div className="rounded-2xl border-2 border-dashed border-border bg-muted/30 p-4 text-center">
+                <input
+                  type="file"
+                  accept=".txt,.csv"
+                  id="bulk-student-file-input"
+                  className="hidden"
+                  onChange={handleBulkFileChange}
+                />
+                <label
+                  htmlFor="bulk-student-file-input"
+                  className="cursor-pointer inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground shadow-sm hover:bg-primary/90 transition"
+                >
+                  <span>📁 Pilih File .txt / .csv</span>
+                </label>
+                <span className="block text-[11px] text-muted-foreground mt-1.5">
+                  atau paste teks langsung pada kotak di bawah
+                </span>
+              </div>
+
+              {/* Textarea Input Teks */}
+              <div>
+                <label className="block text-xs font-semibold mb-1">
+                  Konten Data Siswa (per baris):
+                </label>
+                <textarea
+                  rows={4}
+                  value={bulkTxtContent}
+                  onChange={(e) => handleBulkTextChange(e.target.value)}
+                  placeholder={`1001,Budi Santoso,1A\n1002,Siti Aminah,1B\n1003,Ahmad Dahlan,2A`}
+                  className="w-full rounded-xl border-2 border-input bg-background p-3 text-xs font-mono outline-none focus:border-ring"
+                />
+              </div>
+
+              {/* Preview Hasil Parsing Data */}
+              {bulkPreview.length > 0 && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold">
+                      Pratinjau Data ({bulkPreview.length} Baris):
+                    </span>
+                    <div className="flex gap-2 text-[11px]">
+                      <span className="text-emerald-600 font-bold">
+                        ✓ Siap Import: {bulkPreview.filter((p) => p.status === "valid").length}
+                      </span>
+                      {bulkPreview.filter((p) => p.status !== "valid").length > 0 && (
+                        <span className="text-destructive font-bold">
+                          ✕ Bermasalah: {bulkPreview.filter((p) => p.status !== "valid").length}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="max-h-48 overflow-y-auto rounded-xl border border-border divide-y divide-border text-xs">
+                    {bulkPreview.map((item, idx) => (
+                      <div
+                        key={idx}
+                        className={`flex items-center justify-between p-2.5 ${
+                          item.status === "valid" ? "bg-card" : "bg-destructive/10"
+                        }`}
+                      >
+                        <div className="space-y-0.5">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono font-bold">{item.nis || "(Tanpa NIS)"}</span>
+                            <span className="font-semibold text-foreground">{item.name || "(Tanpa Nama)"}</span>
+                          </div>
+                          <p className="text-[11px] text-muted-foreground">
+                            Target:{" "}
+                            {item.status === "valid" ? (
+                              <b className="text-emerald-600">Kelas {item.className}</b>
+                            ) : (
+                              <span className="text-destructive">{item.message}</span>
+                            )}
+                          </p>
+                        </div>
+
+                        <div>
+                          {item.status === "valid" ? (
+                            <span className="rounded bg-emerald-500/10 text-emerald-600 px-2 py-0.5 text-[10px] font-bold">
+                              Valid
+                            </span>
+                          ) : (
+                            <span className="rounded bg-destructive/20 text-destructive px-2 py-0.5 text-[10px] font-bold">
+                              Error
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Footer Modal */}
+            <div className="flex items-center justify-end gap-2 border-t pt-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowBulkStudentModal(false);
+                  setBulkTxtContent("");
+                  setBulkPreview([]);
+                }}
+                className="rounded-xl border border-input px-4 py-2 text-xs font-bold hover:bg-muted"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={handleExecuteBulkImport}
+                disabled={
+                  bulkImporting ||
+                  bulkPreview.filter((p) => p.status === "valid").length === 0
+                }
+                className="rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground shadow-sm hover:bg-primary/90 disabled:opacity-50 transition"
+              >
+                {bulkImporting
+                  ? "Mengimpor Siswa…"
+                  : `Import ${bulkPreview.filter((p) => p.status === "valid").length} Siswa`}
+              </button>
+            </div>
           </div>
         </div>
       )}
