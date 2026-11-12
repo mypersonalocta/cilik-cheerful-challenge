@@ -83,61 +83,66 @@ function NilaiPage() {
     },
   });
 
-  // 3. Export Data ke Format Excel (.xls / CSV)
-  const handleExportExcel = () => {
+  // 3. Export Data ke Format Asli Excel (.xlsx)
+  const handleExportExcel = async () => {
     if (sessions.length === 0) {
       showWarning("Data Kosong", "Tidak ada data riwayat ujian untuk diekspor.");
       return;
     }
 
-    const headers = [
-      "No",
-      "NIS",
-      "Nama Siswa",
-      "Kelas",
-      "Mata Pelajaran",
-      "Benar PG",
-      "Total PG",
-      "Skor PG (%)",
-      "Nilai Akhir",
-      "Status Penilaian",
-      "Waktu Selesai",
-    ];
+    try {
+      const XLSX = await import("xlsx");
 
-    const rows = sessions.map((s: any, idx: number) => {
-      const student = s.students;
-      const sched = s.exam_schedules;
-      const mcPercent = s.mc_total ? Math.round((s.mc_correct / s.mc_total) * 100) : 0;
-      const statusPenilaian = s.final_score != null ? "Selesai Dinilai" : "Menunggu Penilaian Esai";
-      const waktu = s.finished_at ? new Date(s.finished_at).toLocaleString("id-ID") : "-";
+      const exportData = sessions.map((s: any, idx: number) => {
+        const student = s.students;
+        const sched = s.exam_schedules;
+        const mcPercent = s.mc_total ? Math.round((s.mc_correct / s.mc_total) * 100) : 0;
+        const statusPenilaian = s.final_score != null ? "Selesai Dinilai" : "Menunggu Penilaian Esai";
+        const waktu = s.finished_at ? new Date(s.finished_at).toLocaleString("id-ID") : "-";
 
-      return [
-        idx + 1,
-        `"${student?.nis || ""}"`,
-        `"${student?.name || ""}"`,
-        `"${student?.classes?.name || ""}"`,
-        `"${sched?.subjects?.name || sched?.subject_id || ""}"`,
-        s.mc_correct ?? 0,
-        s.mc_total ?? 0,
-        mcPercent,
-        s.final_score ?? "Belum ada",
-        `"${statusPenilaian}"`,
-        `"${waktu}"`,
-      ].join(",");
-    });
+        return {
+          "No": idx + 1,
+          "NIS": student?.nis || "",
+          "Nama Siswa": student?.name || "",
+          "Kelas": student?.classes?.name || "",
+          "Mata Pelajaran": sched?.subjects?.name || sched?.subject_id || "",
+          "Benar PG": s.mc_correct ?? 0,
+          "Total PG": s.mc_total ?? 0,
+          "Skor PG (%)": mcPercent,
+          "Nilai Akhir": s.final_score ?? "Belum ada",
+          "Status Penilaian": statusPenilaian,
+          "Waktu Selesai": waktu,
+        };
+      });
 
-    // Tambahkan UTF-8 BOM agar Excel membaca karakter khusus dengan benar
-    const csvContent = "\uFEFF" + [headers.join(","), ...rows].join("\r\n");
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
+      const worksheet = XLSX.utils.json_to_sheet(exportData);
 
-    const classNameText = classes.find((c) => c.id === selectedClassId)?.name || "Semua_Kelas";
-    link.setAttribute("href", url);
-    link.setAttribute("download", `Rekap_Nilai_Ujian_${classNameText}_${new Date().toISOString().slice(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+      // Atur lebar kolom agar rapi saat dibuka di Excel
+      worksheet["!cols"] = [
+        { wch: 5 },  // No
+        { wch: 15 }, // NIS
+        { wch: 28 }, // Nama Siswa
+        { wch: 12 }, // Kelas
+        { wch: 22 }, // Mata Pelajaran
+        { wch: 10 }, // Benar PG
+        { wch: 10 }, // Total PG
+        { wch: 12 }, // Skor PG (%)
+        { wch: 12 }, // Nilai Akhir
+        { wch: 24 }, // Status Penilaian
+        { wch: 22 }, // Waktu Selesai
+      ];
+
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, worksheet, "Rekap Nilai");
+
+      const classNameText = classes.find((c) => c.id === selectedClassId)?.name || "Semua_Kelas";
+      const fileName = `Rekap_Nilai_Ujian_${classNameText}_${new Date().toISOString().slice(0, 10)}.xlsx`;
+
+      XLSX.writeFile(workbook, fileName);
+      showSuccess("Export Berhasil", `File ${fileName} berhasil diunduh dalam format Excel (.xlsx)!`);
+    } catch (e: any) {
+      showError("Gagal Export Excel", e.message || "Terjadi kesalahan saat memproses file Excel.");
+    }
   };
 
   return (
@@ -157,7 +162,7 @@ function NilaiPage() {
           onClick={handleExportExcel}
           className="rounded-xl bg-emerald-600 px-4 py-2.5 font-bold text-white shadow-sm hover:bg-emerald-700 transition"
         >
-          Export Excel (.csv)
+          Export Excel (.xlsx)
         </button>
       </div>
 
