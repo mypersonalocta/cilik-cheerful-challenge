@@ -399,7 +399,44 @@ export function AdminDashboardPage() {
       if (error) throw error;
       return data || [];
     },
+    refetchInterval: 3000, // Sinkronisasi otomatis setiap 3 detik
   });
+
+  // Sinkronisasi realtime instan antara Admin dan Pengawas
+  useEffect(() => {
+    const channel = supabase
+      .channel("admin-schedules-sync")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "exam_schedules" },
+        () => {
+          qc.invalidateQueries({ queryKey: ["admin-schedules"] });
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [qc]);
+
+  // Rotasi token langsung dari sisi Admin
+  const [rotatingTokenId, setRotatingTokenId] = useState<string | null>(null);
+  const handleAdminRotateToken = async (scheduleId: string, label: string) => {
+    setRotatingTokenId(scheduleId);
+    try {
+      const { data, error } = await supabase.rpc("rotate_access_token", {
+        p_schedule: scheduleId,
+      });
+      if (error) throw error;
+      showSuccess("Token Diperbarui", `Token sesi untuk ${label} berhasil diperbarui: ${data}`);
+      qc.invalidateQueries({ queryKey: ["admin-schedules"] });
+    } catch (err: any) {
+      showError("Gagal Merotasi Token", err.message);
+    } finally {
+      setRotatingTokenId(null);
+    }
+  };
 
   const [filterSchedClassId, setFilterSchedClassId] = useState("all");
   const [filterSchedSubjectId, setFilterSchedSubjectId] = useState("all");
@@ -705,23 +742,23 @@ export function AdminDashboardPage() {
     const insertPayload =
       newQKind === "pg"
         ? {
-            class_id: newQClassId,
-            subject_id: newQSubjectId,
-            kind: "pg" as const,
-            question: newQText.trim(),
-            options: newQOpts.map((o) => o.trim()),
-            answer: newQAnswer,
-            created_by: user?.id,
-          }
+          class_id: newQClassId,
+          subject_id: newQSubjectId,
+          kind: "pg" as const,
+          question: newQText.trim(),
+          options: newQOpts.map((o) => o.trim()),
+          answer: newQAnswer,
+          created_by: user?.id,
+        }
         : {
-            class_id: newQClassId,
-            subject_id: newQSubjectId,
-            kind: "esai" as const,
-            question: newQText.trim(),
-            options: null,
-            answer: null,
-            created_by: user?.id,
-          };
+          class_id: newQClassId,
+          subject_id: newQSubjectId,
+          kind: "esai" as const,
+          question: newQText.trim(),
+          options: null,
+          answer: null,
+          created_by: user?.id,
+        };
 
     const { error } = await supabase.from("questions").insert(insertPayload);
     setSavingQuestion(false);
@@ -774,21 +811,21 @@ export function AdminDashboardPage() {
     const updatePayload =
       editQKind === "pg"
         ? {
-            class_id: editQClassId,
-            subject_id: editQSubjectId,
-            kind: "pg" as const,
-            question: editQText.trim(),
-            options: editQOpts.map((o) => o.trim()),
-            answer: editQAnswer,
-          }
+          class_id: editQClassId,
+          subject_id: editQSubjectId,
+          kind: "pg" as const,
+          question: editQText.trim(),
+          options: editQOpts.map((o) => o.trim()),
+          answer: editQAnswer,
+        }
         : {
-            class_id: editQClassId,
-            subject_id: editQSubjectId,
-            kind: "esai" as const,
-            question: editQText.trim(),
-            options: null,
-            answer: null,
-          };
+          class_id: editQClassId,
+          subject_id: editQSubjectId,
+          kind: "esai" as const,
+          question: editQText.trim(),
+          options: null,
+          answer: null,
+        };
 
     const { error } = await supabase.from("questions").update(updatePayload).eq("id", editingQuestion.id);
     setUpdatingQuestion(false);
@@ -849,11 +886,10 @@ export function AdminDashboardPage() {
           <button
             key={tab.id}
             onClick={() => setActiveTab(tab.id as any)}
-            className={`rounded-2xl border-2 px-4 py-2.5 text-left transition ${
-              activeTab === tab.id
+            className={`rounded-2xl border-2 px-4 py-2.5 text-left transition ${activeTab === tab.id
                 ? "border-primary bg-primary text-primary-foreground shadow-sm"
                 : "border-border bg-card hover:border-primary"
-            }`}
+              }`}
           >
             <div className="font-bold text-sm">{tab.label}</div>
             <div className="text-[11px] opacity-80">{tab.desc}</div>
@@ -1029,8 +1065,29 @@ export function AdminDashboardPage() {
 
                     <div className="flex items-center gap-3">
                       <div className="text-right">
-                        <span className="text-[10px] text-muted-foreground block font-bold">Token Sesi</span>
-                        <span className="font-mono font-black text-base tracking-widest text-primary">{s.access_token}</span>
+                        <div className="flex items-center justify-end gap-1.5">
+                          <span className="text-[10px] text-muted-foreground font-bold">Token Sesi</span>
+                          <span className="inline-block w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" title="Sinkron Realtime dengan Pengawas" />
+                        </div>
+                        <div className="flex items-center gap-1.5 justify-end">
+                          <span className="font-mono font-black text-base tracking-widest text-primary bg-primary/10 px-2 py-0.5 rounded-lg border border-primary/20">
+                            {s.access_token}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={rotatingTokenId === s.id}
+                            onClick={() => handleAdminRotateToken(s.id, `Kelas ${s.classes?.name} - ${s.subjects?.name}`)}
+                            title="Rotasi / Sinkronkan Token Baru Sekarang"
+                            className="rounded-lg border border-input p-1 hover:bg-muted text-muted-foreground hover:text-foreground transition disabled:opacity-50"
+                          >
+                            <svg className={`w-3.5 h-3.5 ${rotatingTokenId === s.id ? "animate-spin text-primary" : ""}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                              <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                              <path d="M3 3v5h5" />
+                              <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+                              <path d="M16 16h5v5" />
+                            </svg>
+                          </button>
+                        </div>
                       </div>
                       <div className="flex items-center gap-2">
                         <button
@@ -1251,8 +1308,8 @@ export function AdminDashboardPage() {
                 {savingStudent
                   ? "Menyimpan…"
                   : isExistingStudent
-                  ? "Simpan & Petakan Kelas"
-                  : "Daftarkan Siswa Baru"}
+                    ? "Simpan & Petakan Kelas"
+                    : "Daftarkan Siswa Baru"}
               </button>
             </form>
           </div>
@@ -1705,11 +1762,10 @@ export function AdminDashboardPage() {
                     key={r.id}
                     type="button"
                     onClick={() => setFilterUserRole(r.id as any)}
-                    className={`rounded-xl px-2.5 py-1 font-semibold transition ${
-                      filterUserRole === r.id
+                    className={`rounded-xl px-2.5 py-1 font-semibold transition ${filterUserRole === r.id
                         ? "bg-primary text-primary-foreground"
                         : "bg-muted text-muted-foreground hover:text-foreground"
-                    }`}
+                      }`}
                   >
                     {r.label}
                   </button>
@@ -1756,7 +1812,7 @@ export function AdminDashboardPage() {
                           onClick={() => openEditUserModal(p)}
                           className="text-xs font-semibold text-primary hover:underline"
                         >
-                          Edit / Petakan
+                          Edit
                         </button>
                         <button
                           onClick={() => handleDeleteUser(p.id, p.full_name)}
@@ -1966,11 +2022,10 @@ export function AdminDashboardPage() {
                         return (
                           <div
                             key={optIdx}
-                            className={`p-2 rounded-xl border ${
-                              isAnswer
+                            className={`p-2 rounded-xl border ${isAnswer
                                 ? "border-emerald-500 bg-emerald-500/10 font-bold text-emerald-700 dark:text-emerald-300"
                                 : "border-border"
-                            }`}
+                              }`}
                           >
                             {String.fromCharCode(65 + optIdx)}. {opt} {isAnswer && "✓"}
                           </div>
@@ -2034,18 +2089,16 @@ export function AdminDashboardPage() {
                   <button
                     type="button"
                     onClick={() => setNewQKind("pg")}
-                    className={`flex-1 rounded-xl py-2 text-xs font-bold border-2 transition ${
-                      newQKind === "pg" ? "border-primary bg-primary text-primary-foreground" : "border-border"
-                    }`}
+                    className={`flex-1 rounded-xl py-2 text-xs font-bold border-2 transition ${newQKind === "pg" ? "border-primary bg-primary text-primary-foreground" : "border-border"
+                      }`}
                   >
                     Pilihan Ganda (PG)
                   </button>
                   <button
                     type="button"
                     onClick={() => setNewQKind("esai")}
-                    className={`flex-1 rounded-xl py-2 text-xs font-bold border-2 transition ${
-                      newQKind === "esai" ? "border-primary bg-primary text-primary-foreground" : "border-border"
-                    }`}
+                    className={`flex-1 rounded-xl py-2 text-xs font-bold border-2 transition ${newQKind === "esai" ? "border-primary bg-primary text-primary-foreground" : "border-border"
+                      }`}
                   >
                     Esai
                   </button>
@@ -2166,18 +2219,16 @@ export function AdminDashboardPage() {
                   <button
                     type="button"
                     onClick={() => setEditQKind("pg")}
-                    className={`flex-1 rounded-xl py-2 text-xs font-bold border-2 transition ${
-                      editQKind === "pg" ? "border-primary bg-primary text-primary-foreground" : "border-border"
-                    }`}
+                    className={`flex-1 rounded-xl py-2 text-xs font-bold border-2 transition ${editQKind === "pg" ? "border-primary bg-primary text-primary-foreground" : "border-border"
+                      }`}
                   >
                     Pilihan Ganda (PG)
                   </button>
                   <button
                     type="button"
                     onClick={() => setEditQKind("esai")}
-                    className={`flex-1 rounded-xl py-2 text-xs font-bold border-2 transition ${
-                      editQKind === "esai" ? "border-primary bg-primary text-primary-foreground" : "border-border"
-                    }`}
+                    className={`flex-1 rounded-xl py-2 text-xs font-bold border-2 transition ${editQKind === "esai" ? "border-primary bg-primary text-primary-foreground" : "border-border"
+                      }`}
                   >
                     Esai
                   </button>

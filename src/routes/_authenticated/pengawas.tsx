@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate, redirect } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { showSuccess, showError, showConfirm } from "@/lib/swal";
 
@@ -50,8 +50,26 @@ export function PengawasPage() {
       }
       return data || [];
     },
-    refetchInterval: 15000,
+    refetchInterval: 3000, // Sinkronisasi otomatis setiap 3 detik
   });
+
+  // Sinkronisasi realtime instan antara Pengawas dan Admin
+  useEffect(() => {
+    const channel = supabase
+      .channel("pengawas-schedules-sync")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "exam_schedules" },
+        () => {
+          qc.invalidateQueries({ queryKey: ["pengawas-schedules"] });
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [qc]);
 
   // Pilih jadwal pertama jika belum ada yang dipilih
   const currentSchedule = schedules.find((s: any) => s.id === selectedScheduleId) || schedules[0] || null;
@@ -179,8 +197,14 @@ export function PengawasPage() {
         {/* Panel Token Akses Ruangan */}
         <div className="rounded-3xl border-2 border-border bg-card p-5 shadow-pop flex flex-col justify-between">
           <div>
-            <h2 className="text-lg font-bold">Token Akses Ruangan</h2>
-            <p className="text-xs text-muted-foreground">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-bold">Token Akses Ruangan</h2>
+              <span className="flex items-center gap-1.5 text-[10px] text-emerald-600 bg-emerald-500/10 px-2 py-0.5 rounded-full font-bold">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                Live Sync Admin
+              </span>
+            </div>
+            <p className="text-xs text-muted-foreground mt-1">
               Bagikan token ini ke siswa di ruangan untuk mulai ujian.
             </p>
             <div className="my-4 rounded-2xl bg-secondary p-4 text-center">

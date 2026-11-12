@@ -105,3 +105,4 @@ export const showDeleteConfirm = async (
 };
 
 export default Swal;
+
