@@ -1,214 +1,676 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { supabase } from "@/integrations/supabase/client";
-import { useEffect, useState } from "react";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useEffect, useState, useCallback, useRef } from "react";
 import hero from "@/assets/exam-classroom.jpg";
 import logo from "@/assets/logo-sekolah.png";
-import { EXAM_MINUTES, QUESTIONS, SUBJECTS, score, type Question, type Subject } from "@/lib/exam";
+import {
+  studentLoginFn,
+  getStudentSessionFn,
+  studentAnswerFn,
+  studentViolationFn,
+  studentUnlockFn,
+  studentFinishFn,
+  studentLogoutFn,
+} from "@/lib/student-exam.functions";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "Ujian Ceria Cilik — Simulasi UAS SD" },
-      { name: "description", content: "Simulasi ujian akhir semester untuk siswa SD kelas 1–6." },
-      { property: "og:title", content: "Ujian Ceria Cilik — Simulasi UAS SD" },
-      { property: "og:description", content: "Latihan ujian akhir semester yang tenang dan menyenangkan." },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
+      { title: "Ujian Ceria Cilik — Ujian Siswa" },
+      { name: "description", content: "Platform Ujian Terstandar Siswa SD" },
     ],
   }),
-  component: Index,
+  component: IndexExamPage,
 });
 
 const btn = "rounded-2xl px-6 py-3 font-bold shadow-pop transition active:translate-y-1 active:shadow-none disabled:opacity-50";
 const chip = (on: boolean) =>
   `rounded-2xl border-2 px-4 py-3 text-left font-semibold transition ${on ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card hover:border-primary"}`;
 
-function Index() {
-  const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
-  const [name, setName] = useState("");
-  const [no, setNo] = useState("");
-  const [kelas, setKelas] = useState<number | null>(null);
-  const [subject, setSubject] = useState<Subject | null>(null);
-  const [answers, setAnswers] = useState<(number | null)[]>([]);
-  const [essays, setEssays] = useState<string[]>([]);
-  const [idx, setIdx] = useState(0);
-  const [left, setLeft] = useState(EXAM_MINUTES * 60);
+function IndexExamPage() {
+  const navigate = useNavigate();
 
-  const [qs, setQs] = useState<Question[]>([]);
-  const [loading, setLoading] = useState(false);
+  // State Login Siswa
+  const [nis, setNis] = useState("");
+  const [tokenInput, setTokenInput] = useState("");
+  const [loginError, setLoginError] = useState<string | null>(null);
+  const [loginLoading, setLoginLoading] = useState(false);
+
+  // State Sesi Ujian Siswa
+  const [session, setSession] = useState<any>(null);
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [step, setStep] = useState<"login" | "rules" | "exam" | "finished">("login");
+
+  // State Soal & Pengerjaan
+  const [currentIdx, setCurrentIdx] = useState(0);
+  const [answers, setAnswers] = useState<Record<string, number | string>>({});
+  const [savingAnswer, setSavingAnswer] = useState(false);
+  const [timeLeftSeconds, setTimeLeftSeconds] = useState<number | null>(null);
+
+  // State Keamanan & Penalti Kunci
+  const [isLocked, setIsLocked] = useState(false);
+  const [violationCount, setViolationCount] = useState(0);
+  const [unlockTokenInput, setUnlockTokenInput] = useState("");
+  const [unlockError, setUnlockError] = useState<string | null>(null);
+  const [unlockLoading, setUnlockLoading] = useState(false);
+
+  // Warning Dialog
+  const [warningOpen, setWarningOpen] = useState(false);
+  const [warningMessage, setWarningMessage] = useState("");
+
+  const autoFinishTriggered = useRef(false);
+
+  // 1. Cek sesi saat pertama kali dimuat
+  const checkActiveSession = useCallback(async () => {
+    try {
+      const res = await getStudentSessionFn();
+      if (res.sessionInfo) {
+        setSession(res.sessionInfo);
+        setAnswers(res.sessionInfo.answers || {});
+        setViolationCount(res.sessionInfo.violationCount || 0);
+        if (res.sessionInfo.status === "finished") {
+          setStep("finished");
+        } else if (res.sessionInfo.status === "locked") {
+          setIsLocked(true);
+          setStep("exam");
+        } else {
+          setStep("exam");
+        }
+      } else {
+        setStep("login");
+      }
+    } catch {
+      setStep("login");
+    } finally {
+      setInitialLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    if (step !== 3) return;
-    const t = setInterval(() => setLeft((s) => (s <= 1 ? 0 : s - 1)), 1000);
-    return () => clearInterval(t);
-  }, [step]);
+    checkActiveSession();
+  }, [checkActiveSession]);
 
-  const start = async () => {
-    if (!subject || !kelas) return;
-    setLoading(true);
-    const { data } = await supabase.from("questions").select("id, kind, question, options, answer").eq("grade", kelas).eq("subject", subject).order("created_at");
-    setLoading(false);
-    const list: Question[] = data && data.length > 0 ? data.map((d) => ({ id: d.id, kind: d.kind as "pg" | "esai", q: d.question, options: d.options ?? [], answer: d.answer ?? -1 })) : QUESTIONS[subject];
-    setQs(list);
-    setAnswers(list.map(() => null));
-    setEssays(list.map(() => ""));
-    setIdx(0);
-    setLeft(EXAM_MINUTES * 60);
-    setStep(3);
+  // 2. Timer hitung mundur
+  useEffect(() => {
+    if (step !== "exam" || !session?.deadlineAt || isLocked) return;
+
+    const interval = setInterval(() => {
+      const remaining = Math.max(0, Math.floor((new Date(session.deadlineAt).getTime() - Date.now()) / 1000));
+      setTimeLeftSeconds(remaining);
+
+      if (remaining <= 0 && !autoFinishTriggered.current) {
+        autoFinishTriggered.current = true;
+        clearInterval(interval);
+        handleFinishExam();
+      }
+    }, 1000);
+
+    return () => clearInterval(interval);
+  }, [step, session, isLocked]);
+
+  // Request Layar Penuh
+  const requestFullscreen = useCallback(async () => {
+    try {
+      if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+        await document.documentElement.requestFullscreen();
+      }
+    } catch {}
+  }, []);
+
+  // 3. Keamanan Anti-Cheat saat Ujian Berlangsung:
+  // Pelanggaran ke-1 = Warning (kuning di pengawas), Pelanggaran ke-2 dst = Lock (merah di pengawas & butuh token)
+  const isReportingRef = useRef(false);
+
+  useEffect(() => {
+    if (step !== "exam") return;
+
+    const reportViolation = async (violation: string) => {
+      // Debounce cegah spam trigger dalam milidetik yang sama
+      if (isReportingRef.current || isLocked) return;
+      isReportingRef.current = true;
+
+      try {
+        const res = await studentViolationFn({ data: { violationType: violation } });
+        const count = res.violationCount || violationCount + 1;
+        setViolationCount(count);
+
+        if (res.locked) {
+          // Terkunci pada pelanggaran ke-2 dst
+          setIsLocked(true);
+          setWarningMessage(
+            `Pelanggaran Terdeteksi (${count}x): ${violation}. Ujian Anda telah TERKUNCI! Silakan minta Token Pembuka Kunci ke Pengawas Ruangan.`
+          );
+          setWarningOpen(true);
+        } else {
+          // Warning pertama
+          setWarningMessage(
+            `Peringatan Pelanggaran (${count}/2): ${violation}. Tetap fokus pada layar ujian! Jika melanggar sekali lagi, layar ujian akan langsung TERKUNCI!`
+          );
+          setWarningOpen(true);
+        }
+      } catch (e) {
+        console.error("Gagal mencatat pelanggaran:", e);
+      } finally {
+        setTimeout(() => {
+          isReportingRef.current = false;
+        }, 800);
+      }
+    };
+
+    const handleFullscreenChange = () => {
+      if (!document.fullscreenElement && !isLocked) {
+        reportViolation("Mencoba keluar dari mode Layar Penuh (Full Screen)");
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.hidden && !isLocked) {
+        reportViolation("Membuka tab baru atau meminimalkan browser");
+      }
+    };
+
+    const handleWindowBlur = () => {
+      if (!isLocked) {
+        reportViolation("Kehilangan fokus layar ujian (berpindah aplikasi)");
+      }
+    };
+
+    const handleContextMenu = (e: MouseEvent) => {
+      e.preventDefault();
+    };
+
+    const handleCopyPaste = (e: ClipboardEvent) => {
+      e.preventDefault();
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "F12" || (e.ctrlKey && e.shiftKey && ["I", "J", "C"].includes(e.key.toUpperCase()))) {
+        e.preventDefault();
+        reportViolation("Membuka Developer Tools / Inspect Element");
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && ["c", "v", "x", "u"].includes(e.key.toLowerCase())) {
+        e.preventDefault();
+      }
+    };
+
+    document.addEventListener("fullscreenchange", handleFullscreenChange);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("blur", handleWindowBlur);
+    document.addEventListener("contextmenu", handleContextMenu);
+    document.addEventListener("copy", handleCopyPaste);
+    document.addEventListener("cut", handleCopyPaste);
+    document.addEventListener("paste", handleCopyPaste);
+    document.addEventListener("keydown", handleKeyDown);
+
+    return () => {
+      document.removeEventListener("fullscreenchange", handleFullscreenChange);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("blur", handleWindowBlur);
+      document.removeEventListener("contextmenu", handleContextMenu);
+      document.removeEventListener("copy", handleCopyPaste);
+      document.removeEventListener("cut", handleCopyPaste);
+      document.removeEventListener("paste", handleCopyPaste);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [step, isLocked]);
+
+  // Submit Login Siswa
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginError(null);
+    setLoginLoading(true);
+
+    try {
+      const res = await studentLoginFn({ data: { nis, token: tokenInput } });
+      if (!res.success) {
+        setLoginError(res.error || "Gagal masuk.");
+        setLoginLoading(false);
+        return;
+      }
+
+      const sessRes = await getStudentSessionFn();
+      if (sessRes.sessionInfo) {
+        setSession(sessRes.sessionInfo);
+        setAnswers(sessRes.sessionInfo.answers || {});
+        setStep("rules");
+      } else {
+        setLoginError(sessRes.error || "Sesi berhasil dibuat tapi gagal dimuat.");
+      }
+    } catch (err: any) {
+      console.error("Login exception:", err);
+      setLoginError(err?.message || "Terjadi kesalahan pada server saat verifikasi.");
+    } finally {
+      setLoginLoading(false);
+    }
   };
-  const finish = () => {
-    setStep(4);
-    const r = score(qs, answers);
-    const es = qs.map((q, i) => ({ q, i })).filter((x) => x.q.kind === "esai")
-      .map((x) => ({ question_id: x.q.id, question: x.q.q, answer: essays[x.i] ?? "", score: null }));
-    supabase.from("submissions").insert({
-      grade: kelas!, subject: subject!, student_name: name.trim(), student_no: no.trim(),
-      mc_correct: r.correct, mc_total: r.total, essays: es,
-      final_score: es.length ? null : r.value,
-    }).then(({ error }) => { if (error) console.error("Gagal mengirim hasil", error); });
+
+  // Mulai Ujian dari Tata Tertib
+  const handleStartExam = async () => {
+    await requestFullscreen();
+    setStep("exam");
   };
-  const reset = () => { setStep(1); setSubject(null); setKelas(null); };
 
-  useEffect(() => { if (step === 3 && left === 0) finish(); }, [left, step]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Simpan Jawaban Soal
+  const handleSelectAnswer = async (questionId: string, value: number | string) => {
+    const updated = { ...answers, [questionId]: value };
+    setAnswers(updated);
+    setSavingAnswer(true);
+    await studentAnswerFn({ data: { questionId, answer: value } });
+    setSavingAnswer(false);
+  };
 
-  const result = score(qs, answers);
-  const essayCount = qs.filter((q) => q.kind === "esai").length;
-  const mm = String(Math.floor(left / 60)).padStart(2, "0");
-  const ss = String(left % 60).padStart(2, "0");
+  // Submit Buka Kunci Penalti
+  const handleUnlockSession = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setUnlockError(null);
+    setUnlockLoading(true);
+
+    const res = await studentUnlockFn({ data: { token: unlockTokenInput } });
+    setUnlockLoading(false);
+
+    if (!res.success) {
+      setUnlockError(res.error || "Token pembuka salah.");
+      return;
+    }
+
+    setIsLocked(false);
+    setUnlockTokenInput("");
+    await requestFullscreen();
+  };
+
+  // Selesai Ujian
+  const handleFinishExam = async () => {
+    if (document.fullscreenElement && document.exitFullscreen) {
+      document.exitFullscreen().catch(() => {});
+    }
+    const res = await studentFinishFn();
+    if (res.success) {
+      // Perbarui sesi lokal dengan hasil pengerjaan terbaru
+      setSession((prev: any) => ({
+        ...prev,
+        status: "finished",
+        mc_correct: res.mcCorrect,
+        mc_total: res.mcTotal,
+        final_score: res.score,
+        finalScore: res.score,
+      }));
+      setStep("finished");
+    }
+  };
+
+  // Keluar / Selesai Sesi
+  const handleLogout = async () => {
+    await studentLogoutFn();
+    setSession(null);
+    setStep("login");
+    setNis("");
+    setTokenInput("");
+  };
+
+  if (initialLoading) {
+    return (
+      <main className="flex min-h-screen items-center justify-center">
+        <p className="text-lg font-bold text-muted-foreground animate-pulse">Memuat sistem ujian…</p>
+      </main>
+    );
+  }
+
+  const questions = session?.questions || [];
+  const currentQuestion = questions[currentIdx];
+  const mm = timeLeftSeconds != null ? String(Math.floor(timeLeftSeconds / 60)).padStart(2, "0") : "00";
+  const ss = timeLeftSeconds != null ? String(timeLeftSeconds % 60).padStart(2, "0") : "00";
 
   return (
-    <main className="min-h-screen">
+    <main className={`min-h-screen ${step === "exam" ? "select-none" : ""}`}>
+      {/* Dialog Peringatan Pelanggaran */}
+      <AlertDialog open={warningOpen} onOpenChange={setWarningOpen}>
+        <AlertDialogContent className="rounded-3xl border-4 border-destructive bg-card p-6 shadow-pop">
+          <AlertDialogHeader>
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-destructive/10 text-destructive">
+              <svg className="w-8 h-8" fill="none" viewBox="0 0 24 24" strokeWidth="2" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
+              </svg>
+            </div>
+            <AlertDialogTitle className="text-center text-xl font-bold text-destructive">
+              {isLocked ? "Ujian Terkunci!" : "Peringatan Tata Tertib"}
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-center text-base font-medium text-foreground">
+              {warningMessage}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="mt-4 sm:justify-center">
+            <AlertDialogAction
+              onClick={() => {
+                setWarningOpen(false);
+                if (!isLocked) {
+                  requestFullscreen();
+                }
+              }}
+              className="w-full rounded-2xl bg-destructive px-6 py-3 font-bold text-destructive-foreground hover:bg-destructive/90"
+            >
+              {isLocked ? "Masukkan Token Pembuka" : "Saya Mengerti & Lanjutkan Ujian"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Header Utama */}
       <header className="border-b-4 border-primary bg-card px-4 py-3">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
-          <img src={logo} alt="SD Hj. Isriati Baiturrahman 2" className="h-10 w-auto min-w-0 md:h-14" />
-          <Link to="/guru" className="shrink-0 rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">Masuk guru</Link>
+          <img src={logo} alt="Logo Sekolah" className="h-10 w-auto min-w-0 md:h-14" />
+          <div className="flex items-center gap-2">
+            {step === "login" && (
+              <Link to="/auth" className="shrink-0 rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">
+                Portal Guru & Pengawas
+              </Link>
+            )}
+            {session && step !== "login" && (
+              <span className="text-sm font-semibold text-muted-foreground hidden sm:inline">
+                {session.studentName} ({session.className})
+              </span>
+            )}
+          </div>
         </div>
       </header>
-      <div className="px-4 py-6 md:py-12">
-      <div className="mx-auto grid max-w-6xl gap-8 lg:grid-cols-2 lg:items-start">
-        <section className="space-y-5">
-          <div className="flex items-center justify-between gap-3">
-          <span className="inline-block rounded-full bg-secondary px-4 py-1 text-sm font-bold text-secondary-foreground">
-            SIMULASI UAS
-          </span>
-          </div>
-          <h1 className="text-3xl font-bold leading-tight md:text-5xl">Siap menghadapi ujian akhir semester?</h1>
-          <p className="text-lg text-muted-foreground">
-            Isi data peserta, pilih kelas dan mata pelajaran. Yuk, kerjakan dengan tenang dan percaya diri!
-          </p>
-          <div className="flex flex-wrap gap-2 text-sm font-semibold">
-            {["Kelas 1–6", `Waktu ${EXAM_MINUTES} menit`, "Soal dari guru"].map((t) => (
-              <span key={t} className="rounded-full border-2 border-border bg-card px-3 py-1">{t}</span>
-            ))}
-          </div>
-          <img src={hero} width={1280} height={896} alt="Murid-murid sedang mengerjakan ujian di kelas" className="w-full rounded-3xl shadow-pop max-h-56 object-cover md:max-h-none" />
-        </section>
 
-        <section className="rounded-3xl border-2 border-border bg-card p-6 shadow-pop md:p-8">
-          {step < 4 && <p className="text-sm font-bold text-accent">Langkah {step} dari 3</p>}
+      <div className="px-4 py-6 md:py-10">
+        <div className="mx-auto max-w-4xl">
+          {/* STEP 1: FORM LOGIN SISWA (NIS & TOKEN) */}
+          {step === "login" && (
+            <div className="grid gap-8 lg:grid-cols-2 lg:items-center">
+              <section className="space-y-4">
+                <span className="inline-block rounded-full bg-secondary px-4 py-1 text-sm font-bold text-secondary-foreground">
+                  UJIAN TERSTANDAR BERBASIS KOMPUTER
+                </span>
+                <h1 className="text-3xl font-bold leading-tight md:text-5xl">Selamat Datang di Portal Ujian Siswa</h1>
+                <p className="text-muted-foreground">
+                  Masukkan Nomor Induk Siswa (NIS) dan Token Akses Ujian yang diberikan oleh pengawas ruangan untuk memulai ujian.
+                </p>
+                <img src={hero} alt="Suasana Ujian" className="w-full rounded-3xl shadow-pop max-h-56 object-cover md:max-h-none" />
+              </section>
 
-          {step === 1 && (
-            <div className="mt-2 space-y-5">
-              <div>
-                <h2 className="text-2xl font-bold">Data peserta</h2>
-                <p className="text-muted-foreground">Pastikan nama dan nomor peserta sudah benar.</p>
+              <section className="rounded-3xl border-2 border-border bg-card p-6 shadow-pop md:p-8">
+                <h2 className="text-2xl font-bold">Masuk Ujian</h2>
+                <p className="text-sm text-muted-foreground mb-4">Pastikan data NIS dan token ujian sesuai kartu peserta.</p>
+
+                <form onSubmit={handleLogin} className="space-y-4">
+                  <label className="block font-semibold">
+                    Nomor Induk Siswa (NIS)
+                    <input
+                      type="text"
+                      required
+                      value={nis}
+                      onChange={(e) => setNis(e.target.value)}
+                      placeholder="Contoh: 12345"
+                      className="mt-1 w-full rounded-xl border-2 border-input bg-background px-4 py-3 outline-none focus:border-ring uppercase"
+                    />
+                  </label>
+
+                  <label className="block font-semibold">
+                    Token Akses Sesi Ujian
+                    <input
+                      type="text"
+                      required
+                      value={tokenInput}
+                      onChange={(e) => setTokenInput(e.target.value)}
+                      placeholder="Diberikan oleh pengawas (mis. ABC123)"
+                      className="mt-1 w-full rounded-xl border-2 border-input bg-background px-4 py-3 outline-none focus:border-ring uppercase font-mono tracking-widest"
+                    />
+                  </label>
+
+                  {loginError && <p className="text-sm font-semibold text-destructive">{loginError}</p>}
+
+                  <button
+                    disabled={loginLoading || !nis.trim() || !tokenInput.trim()}
+                    type="submit"
+                    className={`${btn} w-full bg-primary text-primary-foreground`}
+                  >
+                    {loginLoading ? "Memverifikasi Jadwal…" : "Masuk Ujian"}
+                  </button>
+                </form>
+              </section>
+            </div>
+          )}
+
+          {/* STEP 2: TATA TERTIB & PERATURAN */}
+          {step === "rules" && session && (
+            <div className="rounded-3xl border-2 border-border bg-card p-6 shadow-pop md:p-8 space-y-6">
+              <div className="border-b pb-4">
+                <span className="text-sm font-bold text-accent">Konfirmasi Peserta & Jadwal</span>
+                <h2 className="text-2xl font-bold mt-1">{session.studentName}</h2>
+                <p className="text-muted-foreground">
+                  NIS: <b>{session.nis}</b> · Kelas: <b>{session.className}</b> · Mata Pelajaran: <b>{session.subjectName}</b>
+                </p>
+                {session.room && <p className="text-sm text-muted-foreground">Ruang: {session.room}</p>}
               </div>
-              <label className="block font-semibold">Nama lengkap
-                <input value={name} onChange={(e) => setName(e.target.value)} className="mt-1 w-full rounded-xl border-2 border-input bg-background px-4 py-3 outline-none focus:border-ring" />
-              </label>
-              <label className="block font-semibold">Nomor peserta
-                <input value={no} onChange={(e) => setNo(e.target.value)} className="mt-1 w-full rounded-xl border-2 border-input bg-background px-4 py-3 outline-none focus:border-ring" />
-              </label>
+
               <div>
-                <p className="mb-2 font-semibold">Pilih kelas</p>
-                <div className="grid grid-cols-3 gap-2">
-                  {[1, 2, 3, 4, 5, 6].map((k) => (
-                    <button key={k} onClick={() => setKelas(k)} className={chip(kelas === k)}>Kelas {k}</button>
+                <h3 className="text-xl font-bold mb-3">Tata Tertib & Keamanan Ujian</h3>
+                <ul className="space-y-3">
+                  {[
+                    `Durasi pengerjaan adalah ${session.durationMinutes} menit.`,
+                    "Layar browser akan otomatis masuk ke mode layar penuh (Full Screen).",
+                    "Dilarang keluar dari mode full screen, meminimalkan layar, atau membuka tab baru.",
+                    "Sistem keamanan akan otomatis mengunci ujian jika mendeteksi kecurangan.",
+                    "Jika ujian terkunci, Anda wajib meminta Token Pembuka Kunci ke Pengawas Ruangan.",
+                    "Jawaban Anda tersimpan otomatis di server setiap kali memilih atau mengetik.",
+                    "Berdoalah sebelum mengerjakan soal!",
+                  ].map((rule, idx) => (
+                    <li key={idx} className="flex gap-3 rounded-xl bg-muted p-3 text-sm">
+                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-secondary font-bold text-secondary-foreground text-xs">
+                        {idx + 1}
+                      </span>
+                      <span>{rule}</span>
+                    </li>
                   ))}
-                </div>
+                </ul>
               </div>
-              <div>
-                <p className="mb-2 font-semibold">Pilih mata pelajaran</p>
-                <div className="grid grid-cols-2 gap-2">
-                  {SUBJECTS.map((s) => (
-                    <button key={s.id} onClick={() => setSubject(s.id)} className={chip(subject === s.id)}>
-                      {s.name}<span className="block text-sm font-normal opacity-80">{s.desc}</span>
+
+              <div className="flex gap-3">
+                <button onClick={handleLogout} className={`${btn} border-2 border-border bg-card`}>
+                  Batal / Ganti Siswa
+                </button>
+                <button onClick={handleStartExam} className={`${btn} flex-1 bg-accent text-accent-foreground`}>
+                  Saya Setuju & Mulai Ujian
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* STEP 3: HALAMAN PENGERJAAN SOAL */}
+          {step === "exam" && session && (
+            <div>
+              {/* MODAL / LAYAR TERKUNCI (PENALTI KECURANGAN) */}
+              {isLocked ? (
+                <div className="rounded-3xl border-4 border-destructive bg-card p-6 shadow-pop text-center space-y-4 my-8">
+                  <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-destructive/10 text-destructive">
+                    <svg className="w-10 h-10" fill="none" viewBox="0 0 24 24" strokeWidth="2" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
+                    </svg>
+                  </div>
+                  <h2 className="text-2xl font-bold text-destructive">Layar Ujian Terkunci!</h2>
+                  <p className="text-muted-foreground max-w-lg mx-auto">
+                    Anda terdeteksi melakukan pelanggaran tata tertib (berpindah tab / keluar layar penuh).
+                    Silakan lapor kepada <b>Pengawas Ruangan</b> untuk mendapatkan <b>Token Pembuka Kunci</b>.
+                  </p>
+
+                  <form onSubmit={handleUnlockSession} className="max-w-md mx-auto space-y-3 pt-2">
+                    <input
+                      type="text"
+                      required
+                      value={unlockTokenInput}
+                      onChange={(e) => setUnlockTokenInput(e.target.value)}
+                      placeholder="Masukkan Token dari Pengawas"
+                      className="w-full text-center text-xl font-mono uppercase tracking-widest rounded-xl border-2 border-input bg-background px-4 py-3 outline-none focus:border-ring"
+                    />
+                    {unlockError && <p className="text-sm font-semibold text-destructive">{unlockError}</p>}
+                    <button
+                      type="submit"
+                      disabled={unlockLoading || !unlockTokenInput.trim()}
+                      className={`${btn} w-full bg-destructive text-destructive-foreground`}
+                    >
+                      {unlockLoading ? "Memverifikasi…" : "Buka Kunci Ujian"}
                     </button>
-                  ))}
+                  </form>
                 </div>
+              ) : (
+                <div className="rounded-3xl border-2 border-border bg-card p-6 shadow-pop md:p-8 space-y-6">
+                  {/* Top Bar Ujian */}
+                  <div className="flex items-center justify-between border-b pb-4">
+                    <div>
+                      <h2 className="text-xl font-bold">
+                        Soal {currentIdx + 1} dari {questions.length}
+                      </h2>
+                      <p className="text-xs text-muted-foreground">{session.subjectName} · {session.className}</p>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      {savingAnswer && <span className="text-xs text-muted-foreground animate-pulse">Menyimpan…</span>}
+                      <span className={`rounded-full px-4 py-1.5 font-bold text-sm ${timeLeftSeconds != null && timeLeftSeconds < 300 ? "bg-destructive text-destructive-foreground animate-pulse" : "bg-secondary text-secondary-foreground"}`}>
+                        ⏱ {mm}:{ss}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Navigasi Nomor Soal */}
+                  <div className="flex flex-wrap gap-1.5">
+                    {questions.map((q: any, i: number) => {
+                      const answered = answers[q.id] !== undefined && String(answers[q.id]).trim() !== "";
+                      return (
+                        <button
+                          key={q.id}
+                          onClick={() => setCurrentIdx(i)}
+                          className={`h-8 w-8 text-xs font-bold rounded-lg border-2 transition ${
+                            i === currentIdx
+                              ? "border-accent bg-accent text-accent-foreground"
+                              : answered
+                              ? "border-primary bg-primary text-primary-foreground"
+                              : "border-border bg-card text-foreground"
+                          }`}
+                        >
+                          {i + 1}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Konten Soal */}
+                  {currentQuestion ? (
+                    <div className="space-y-4">
+                      <p className="text-lg font-semibold whitespace-pre-wrap">{currentQuestion.question}</p>
+
+                      {currentQuestion.kind === "esai" ? (
+                        <textarea
+                          rows={6}
+                          value={(answers[currentQuestion.id] as string) || ""}
+                          onChange={(e) => handleSelectAnswer(currentQuestion.id, e.target.value)}
+                          placeholder="Tuliskan jawaban esai Anda di sini…"
+                          className="w-full rounded-2xl border-2 border-input bg-background p-4 outline-none focus:border-ring text-base"
+                        />
+                      ) : (
+                        <div className="grid gap-2">
+                          {(currentQuestion.options || []).map((opt: string, optIdx: number) => {
+                            const isSelected = answers[currentQuestion.id] === optIdx;
+                            return (
+                              <button
+                                key={optIdx}
+                                onClick={() => handleSelectAnswer(currentQuestion.id, optIdx)}
+                                className={chip(isSelected)}
+                              >
+                                {String.fromCharCode(65 + optIdx)}. {opt}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="text-muted-foreground">Belum ada soal pada ujian ini.</p>
+                  )}
+
+                  {/* Navigasi Bawah */}
+                  <div className="flex gap-3 pt-4 border-t">
+                    <button
+                      disabled={currentIdx === 0}
+                      onClick={() => setCurrentIdx(currentIdx - 1)}
+                      className={`${btn} border-2 border-border bg-card`}
+                    >
+                      Sebelumnya
+                    </button>
+
+                    {currentIdx < questions.length - 1 ? (
+                      <button
+                        onClick={() => setCurrentIdx(currentIdx + 1)}
+                        className={`${btn} flex-1 bg-primary text-primary-foreground`}
+                      >
+                        Berikutnya
+                      </button>
+                    ) : (
+                      <button
+                        onClick={() => {
+                          if (confirm("Apakah Anda yakin ingin menyelesaikan ujian ini? Pastikan seluruh soal telah dijawab.")) {
+                            handleFinishExam();
+                          }
+                        }}
+                        className={`${btn} flex-1 bg-accent text-accent-foreground`}
+                      >
+                        Selesai Ujian
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* STEP 4: SELESAI UJIAN (NILAI LANGSUNG MUNCUL) */}
+          {step === "finished" && (
+            <div className="rounded-3xl border-2 border-border bg-card p-6 shadow-pop md:p-8 text-center space-y-6">
+              <div className="mx-auto flex h-24 w-24 items-center justify-center rounded-full bg-secondary text-secondary-foreground">
+                <svg className="w-12 h-12" fill="none" viewBox="0 0 24 24" strokeWidth="2" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
               </div>
-              <p className="text-xs text-muted-foreground">Data hanya digunakan untuk simulasi ini.</p>
-              <button disabled={!name.trim() || !no.trim() || !kelas || !subject} onClick={() => setStep(2)} className={`${btn} w-full bg-primary text-primary-foreground`}>
-                Lanjut ke aturan
+              <h2 className="text-3xl font-bold">Ujian Telah Selesai!</h2>
+              <p className="text-muted-foreground">
+                Terima kasih, <b>{session?.studentName}</b>. Jawaban Anda telah tersimpan dengan aman di server.
+              </p>
+
+              <div className="mx-auto flex h-32 w-32 items-center justify-center rounded-full bg-secondary text-4xl font-bold text-secondary-foreground shadow-pop font-display">
+                {session?.final_score != null
+                  ? session.final_score
+                  : session?.finalScore != null
+                  ? session.finalScore
+                  : "—"}
+              </div>
+
+              <div className="space-y-1 text-sm font-semibold">
+                {session?.mc_total ? (
+                  <p>
+                    Skor Pilihan Ganda: Benar <b>{session.mc_correct ?? 0}</b> dari <b>{session.mc_total}</b> soal
+                  </p>
+                ) : null}
+                <p className="text-muted-foreground text-xs">
+                  {session?.final_score != null || session?.finalScore != null
+                    ? "Nilai akhir sudah dihitung secara otomatis."
+                    : "Terdapat soal esai yang akan dinilai oleh guru kelas. Nilai akhir akan diperbarui setelah dinilai."}
+                </p>
+              </div>
+
+              <button onClick={handleLogout} className={`${btn} w-full bg-primary text-primary-foreground`}>
+                Selesai & Keluar
               </button>
             </div>
           )}
-
-          {step === 2 && (
-            <div className="mt-2 space-y-5">
-              <h2 className="text-2xl font-bold">Aturan ujian</h2>
-              <ul className="space-y-2">
-                {[`Waktu mengerjakan ${EXAM_MINUTES} menit.`, "Pilih satu jawaban yang paling tepat.", "Kamu boleh kembali ke soal sebelumnya.", "Ujian otomatis selesai saat waktu habis.", "Berdoalah sebelum mulai, ya!"].map((r, i) => (
-                  <li key={r} className="flex gap-3 rounded-xl bg-muted p-3">
-                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-secondary font-bold text-secondary-foreground">{i + 1}</span>{r}
-                  </li>
-                ))}
-              </ul>
-              <div className="flex gap-3">
-                <button onClick={() => setStep(1)} className={`${btn} border-2 border-border bg-card`}>Kembali</button>
-                <button disabled={loading} onClick={start} className={`${btn} flex-1 bg-accent text-accent-foreground`}>{loading ? "Menyiapkan soal…" : "Mulai ujian"}</button>
-              </div>
-            </div>
-          )}
-
-          {step === 3 && qs[idx] && (
-            <div className="mt-2 space-y-5">
-              <div className="flex items-center justify-between">
-                <h2 className="text-2xl font-bold">Soal {idx + 1} / {qs.length}</h2>
-                <span className={`rounded-full px-4 py-1 font-bold ${left < 60 ? "bg-destructive text-destructive-foreground" : "bg-secondary text-secondary-foreground"}`}>⏱ {mm}:{ss}</span>
-              </div>
-              <div className="flex gap-1">
-                {qs.map((_, i) => (
-                  <button key={i} onClick={() => setIdx(i)} aria-label={`Soal ${i + 1}`} className={`h-2 flex-1 rounded-full ${i === idx ? "bg-accent" : answers[i] !== null || essays[i]?.trim() ? "bg-primary" : "bg-muted"}`} />
-                ))}
-              </div>
-              <p className="text-lg font-semibold">{qs[idx].q}</p>
-              <div className="grid gap-2">
-                {qs[idx].kind === "esai" ? (
-                  <textarea rows={6} value={essays[idx]} onChange={(e) => setEssays((a) => a.map((v, j) => (j === idx ? e.target.value : v)))}
-                    placeholder="Tulis jawabanmu di sini…" className="w-full rounded-2xl border-2 border-input bg-background p-4 outline-none focus:border-ring" />
-                ) : qs[idx].options.map((o, i) => (
-                  <button key={o} onClick={() => setAnswers((a) => a.map((v, j) => (j === idx ? i : v)))} className={chip(answers[idx] === i)}>
-                    {String.fromCharCode(65 + i)}. {o}
-                  </button>
-                ))}
-              </div>
-              <div className="flex gap-3">
-                <button disabled={idx === 0} onClick={() => setIdx(idx - 1)} className={`${btn} border-2 border-border bg-card`}>Sebelumnya</button>
-                {idx < qs.length - 1 ? (
-                  <button onClick={() => setIdx(idx + 1)} className={`${btn} flex-1 bg-primary text-primary-foreground`}>Berikutnya</button>
-                ) : (
-                  <button onClick={finish} className={`${btn} flex-1 bg-accent text-accent-foreground`}>Selesai</button>
-                )}
-              </div>
-            </div>
-          )}
-
-          {step === 4 && (
-            <div className="space-y-5 text-center">
-              <h2 className="text-2xl font-bold">Hebat, {name}! 🎉</h2>
-              <p className="text-muted-foreground">No. {no} · Kelas {kelas} · {SUBJECTS.find((s) => s.id === subject)?.name}</p>
-              <div className="mx-auto flex h-36 w-36 items-center justify-center rounded-full bg-secondary text-5xl font-bold text-secondary-foreground shadow-pop font-display">
-                {result.total ? result.value : "—"}
-              </div>
-              <p className="font-semibold">Pilihan ganda: benar {result.correct} dari {result.total} soal</p>
-              {essayCount > 0 && <p className="rounded-xl bg-muted p-3 text-sm">Ada {essayCount} soal esai yang akan dinilai oleh guru. Nilai akhir menyusul.</p>}
-              <p className="text-muted-foreground">{result.value >= 80 ? "Luar biasa! Pertahankan ya." : result.value >= 60 ? "Bagus! Terus berlatih." : "Jangan menyerah, ayo coba lagi!"}</p>
-              <button onClick={reset} className={`${btn} w-full bg-primary text-primary-foreground`}>Ulangi simulasi</button>
-            </div>
-          )}
-        </section>
-      </div>
+        </div>
       </div>
     </main>
   );

@@ -1,7 +1,6 @@
 import { useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
-import { SUBJECTS, type Subject } from "@/lib/exam";
 import { extractQuestionsFromWord } from "@/lib/import-soal.functions";
 import { htmlToMarkedText, isDraftReady, MAX_DOC_CHARS, type DraftQuestion, type ImportKind } from "@/lib/import-soal";
 
@@ -9,7 +8,19 @@ const input = "w-full rounded-xl border-2 border-input bg-background px-3 py-2 o
 const chip = (on: boolean) => `rounded-xl border-2 px-3 py-2 text-sm font-semibold ${on ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card"}`;
 const letter = (i: number) => String.fromCharCode(65 + i);
 
-export function WordImport({ grade, subject, onSaved }: { grade: number; subject: Subject; onSaved: () => void }) {
+export function WordImport({
+  classId,
+  className,
+  subjectId,
+  subjectName,
+  onSaved,
+}: {
+  classId: string;
+  className: string;
+  subjectId: string;
+  subjectName: string;
+  onSaved: () => void;
+}) {
   const extract = useServerFn(extractQuestionsFromWord);
   const fileRef = useRef<HTMLInputElement>(null);
   const [kind, setKind] = useState<ImportKind>("pg");
@@ -19,7 +30,6 @@ export function WordImport({ grade, subject, onSaved }: { grade: number; subject
   const [fileName, setFileName] = useState("");
   const [drafts, setDrafts] = useState<DraftQuestion[] | null>(null);
   const [draftKind, setDraftKind] = useState<ImportKind>("pg");
-  const subjectName = SUBJECTS.find((s) => s.id === subject)?.name ?? subject;
 
   const onFile = async (file: File | undefined) => {
     if (!file) return;
@@ -61,13 +71,13 @@ export function WordImport({ grade, subject, onSaved }: { grade: number; subject
     setErr(null); setBusy("save");
     const rows = drafts.map((d) =>
       draftKind === "pg"
-        ? { grade, subject, kind: "pg", question: d.question.trim(), options: d.options.map((o) => o.trim()), answer: d.answer }
-        : { grade, subject, kind: "esai", question: d.question.trim(), options: null, answer: null },
+        ? { class_id: classId, subject_id: subjectId, kind: "pg" as const, question: d.question.trim(), options: d.options.map((o) => o.trim()), answer: d.answer }
+        : { class_id: classId, subject_id: subjectId, kind: "esai" as const, question: d.question.trim(), options: null, answer: null },
     );
     const { error } = await supabase.from("questions").insert(rows);
     setBusy(null);
-    if (error) { console.error(error); setErr("Gagal menyimpan soal. Coba lagi."); return; }
-    setMsg(`${rows.length} soal berhasil ditambahkan ke Kelas ${grade} · ${subjectName}.`);
+    if (error) { console.error(error); setErr("Gagal menyimpan soal. Pastikan akun Anda memiliki izin."); return; }
+    setMsg(`${rows.length} soal berhasil ditambahkan ke ${className} · ${subjectName}.`);
     setDrafts(null);
     onSaved();
   };
@@ -75,19 +85,19 @@ export function WordImport({ grade, subject, onSaved }: { grade: number; subject
   return (
     <section className="space-y-4 rounded-3xl border-2 border-border bg-card p-5 shadow-pop">
       <div>
-        <h2 className="text-xl font-bold">Unggah soal dari Word</h2>
+        <h2 className="text-xl font-bold">Unggah Soal dari File Word (.docx)</h2>
         <p className="text-sm text-muted-foreground">
-          Soal akan masuk ke <b>Kelas {grade} · {subjectName}</b>. Satu file untuk satu jenis soal. Format bebas — AI akan membaca soal, pilihan, dan kunci jawaban di file.
+          Soal otomatis tersimpan ke <b>{className} · {subjectName}</b>. Format bebas — AI akan mengekstrak pertanyaan, pilihan, dan kunci jawaban.
         </p>
       </div>
       <div className="grid grid-cols-2 gap-2">
-        <button type="button" disabled={!!busy} onClick={() => setKind("pg")} className={chip(kind === "pg")}>File pilihan ganda</button>
-        <button type="button" disabled={!!busy} onClick={() => setKind("esai")} className={chip(kind === "esai")}>File esai</button>
+        <button type="button" disabled={!!busy} onClick={() => setKind("pg")} className={chip(kind === "pg")}>File Pilihan Ganda</button>
+        <button type="button" disabled={!!busy} onClick={() => setKind("esai")} className={chip(kind === "esai")}>File Esai</button>
       </div>
       <input ref={fileRef} type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" className="hidden" onChange={(e) => onFile(e.target.files?.[0])} />
       <button type="button" disabled={!!busy} onClick={() => fileRef.current?.click()}
         className="w-full rounded-2xl border-2 border-dashed border-primary bg-secondary px-6 py-5 font-bold text-secondary-foreground disabled:opacity-60">
-        {busy === "read" ? `Membaca ${fileName}… (bisa sampai 1 menit)` : "📄 Pilih file Word (.docx)"}
+        {busy === "read" ? `Membaca ${fileName}…` : "Pilih File Word (.docx)"}
       </button>
       {err && <p className="text-sm font-semibold text-destructive">{err}</p>}
       {msg && <p className="rounded-xl bg-secondary p-3 text-sm font-semibold text-secondary-foreground">{msg}</p>}
@@ -96,7 +106,7 @@ export function WordImport({ grade, subject, onSaved }: { grade: number; subject
         <div className="space-y-3">
           <div className="rounded-xl bg-muted p-3 text-sm">
             <p className="font-semibold">Ditemukan {drafts.length} soal dari {fileName}.</p>
-            <p className="text-muted-foreground">Periksa dan perbaiki bila perlu, lalu simpan.{missing > 0 && draftKind === "pg" && <span className="font-semibold text-destructive"> {missing} soal belum punya kunci jawaban — ketuk huruf yang benar.</span>}</p>
+            <p className="text-muted-foreground">Periksa dan perbaiki bila perlu, lalu simpan.{missing > 0 && draftKind === "pg" && <span className="font-semibold text-destructive"> {missing} soal belum punya kunci jawaban — klik huruf yang benar.</span>}</p>
           </div>
           {drafts.map((d, i) => {
             const ok = isDraftReady(d, draftKind);
@@ -123,7 +133,7 @@ export function WordImport({ grade, subject, onSaved }: { grade: number; subject
             <button type="button" onClick={() => { setDrafts(null); setErr(null); }} className="rounded-2xl border-2 border-border bg-card px-4 py-3 font-bold">Batal</button>
             <button type="button" disabled={busy === "save" || drafts.length === 0} onClick={saveAll}
               className="rounded-2xl bg-accent px-4 py-3 font-bold text-accent-foreground shadow-pop disabled:opacity-60">
-              {busy === "save" ? "Menyimpan…" : `Simpan ${drafts.length} soal`}
+              {busy === "save" ? "Menyimpan…" : `Simpan ${drafts.length} Soal`}
             </button>
           </div>
         </div>

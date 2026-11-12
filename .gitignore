@@ -7,6 +7,7 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
+# Build outputs & dependencies
 node_modules
 dist
 dist-ssr
@@ -16,17 +17,32 @@ dist-ssr
 .nitro
 *.local
 
-# Wrangler / Cloudflare
+# Environment variables & secrets (STRICT - NEVER COMMIT)
+.env
+.env.*
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+*.pem
+*.key
+*.cert
+!/.env.example
+
+# Wrangler / Cloudflare / Serverless
 .wrangler/
 .dev.vars
 
-# Editor directories and files
+# OS & Editor
 .vscode/*
 !.vscode/extensions.json
 .idea
 .DS_Store
+Thumbs.db
 *.suo
 *.ntvs*
 *.njsproj
 *.sln
 *.sw?
+*.bak
+*.tmp

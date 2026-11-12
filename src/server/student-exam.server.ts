@@ -1,0 +1,471 @@
+import { getSupabaseAdmin } from "./supabase-admin";
+import crypto from "node:crypto";
+
+export interface StudentExamSessionInfo {
+  sessionId: string;
+  studentId: string;
+  studentName: string;
+  nis: string;
+  className: string;
+  grade: number;
+  subjectId: string;
+  subjectName: string;
+  scheduleId: string;
+  room: string | null;
+  durationMinutes: number;
+  deadlineAt: string;
+  status: "active" | "locked" | "finished";
+  answers: Record<string, number | string>;
+  violationCount: number;
+  mcCorrect?: number | null;
+  mcTotal?: number | null;
+  finalScore?: number | null;
+  questions: {
+    id: string;
+    kind: "pg" | "esai";
+    question: string;
+    options: string[] | null;
+  }[];
+}
+
+/**
+ * Validasi login siswa: NIS & Token Sesi Ujian
+ * Siswa otomatis dipetakan ke jadwal yang aktif pada waktu saat ini
+ */
+export async function loginStudentWithNisAndToken(
+  nis: string,
+  token: string,
+  clientIp?: string
+): Promise<{ success: boolean; sessionToken?: string; error?: string }> {
+  const admin = getSupabaseAdmin();
+  const cleanNis = nis.trim();
+  const cleanToken = token.trim().toUpperCase();
+
+  // 1. Ambil data siswa
+  const { data: student, error: studentErr } = await admin
+    .from("students")
+    .select("id, name, class_id, is_active, classes(id, name, grade)")
+    .eq("nis", cleanNis)
+    .single();
+
+  if (studentErr || !student || !student.is_active) {
+    return { success: false, error: "NIS tidak ditemukan atau status siswa tidak aktif." };
+  }
+
+  // 2. Cari jadwal ujian aktif untuk kelas siswa
+  const now = new Date().toISOString();
+  const { data: schedules, error: schedErr } = await admin
+    .from("exam_schedules")
+    .select("id, access_token, starts_at, ends_at, duration_minutes, subject_id, room")
+    .eq("class_id", student.class_id)
+    .lte("starts_at", now)
+    .gte("ends_at", now);
+
+  if (schedErr || !schedules || schedules.length === 0) {
+    return { success: false, error: "Tidak ada jadwal ujian yang sedang aktif untuk kelas Anda saat ini." };
+  }
+
+  // Cocokkan token akses
+  const activeSchedule = schedules.find((s) => s.access_token.toUpperCase() === cleanToken);
+  if (!activeSchedule) {
+    // Catat kegagalan login
+    await admin.from("student_login_attempts").insert({
+      nis: cleanNis,
+      ip: clientIp,
+      success: false,
+    });
+    return { success: false, error: "Token akses ujian salah atau sudah berganti. Minta token ke pengawas." };
+  }
+
+  // Catat login berhasil
+  await admin.from("student_login_attempts").insert({
+    nis: cleanNis,
+    ip: clientIp,
+    success: true,
+  });
+
+  // 3. Ambil / buat sesi ujian (exam_sessions)
+  let { data: session } = await admin
+    .from("exam_sessions")
+    .select("id, status, deadline_at")
+    .eq("schedule_id", activeSchedule.id)
+    .eq("student_id", student.id)
+    .maybeSingle();
+
+  if (!session) {
+    // Ambil semua soal untuk kelas dan mapel ini
+    const { data: qList } = await admin
+      .from("questions")
+      .select("id")
+      .eq("class_id", student.class_id)
+      .eq("subject_id", activeSchedule.subject_id)
+      .order("created_at");
+
+    const questionIds = (qList ?? []).map((q) => q.id);
+    const deadline = new Date(Date.now() + activeSchedule.duration_minutes * 60 * 1000).toISOString();
+
+    const { data: newSession, error: createErr } = await admin
+      .from("exam_sessions")
+      .insert({
+        schedule_id: activeSchedule.id,
+        student_id: student.id,
+        status: "active",
+        question_ids: questionIds,
+        answers: {},
+        violation_count: 0,
+        deadline_at: deadline,
+      })
+      .select("id, status, deadline_at")
+      .single();
+
+    if (createErr || !newSession) {
+      return { success: false, error: "Gagal membuat sesi ujian. Silakan coba lagi." };
+    }
+    session = newSession;
+  }
+
+  // 4. Generate token sesi aman (cookie hash)
+  const sessionToken = crypto.randomBytes(32).toString("hex");
+  const secretHash = crypto.createHash("sha256").update(sessionToken).digest("hex");
+
+  await admin.from("exam_session_secrets").upsert({
+    session_id: session.id,
+    secret_hash: secretHash,
+  });
+
+  return { success: true, sessionToken };
+}
+
+/**
+ * Validasi sesi siswa dan kembalikan data ujian (Soal TANPA kunci jawaban)
+ */
+export async function getStudentExamData(
+  sessionToken: string
+): Promise<{ sessionInfo?: StudentExamSessionInfo; error?: string }> {
+  if (!sessionToken) return { error: "Sesi tidak ditemukan. Harap login kembali." };
+
+  const admin = getSupabaseAdmin();
+  const secretHash = crypto.createHash("sha256").update(sessionToken).digest("hex");
+
+  const { data: secretRow } = await admin
+    .from("exam_session_secrets")
+    .select("session_id")
+    .eq("secret_hash", secretHash)
+    .maybeSingle();
+
+  if (!secretRow) {
+    return { error: "Sesi telah berakhir atau tidak sah. Silakan login kembali." };
+  }
+
+  const { data: sess, error: sessErr } = await admin
+    .from("exam_sessions")
+    .select(`
+      id, student_id, schedule_id, status, question_ids, answers, violation_count, deadline_at, mc_correct, mc_total, final_score,
+      students (id, nis, name, class_id, classes (id, name, grade)),
+      exam_schedules (id, duration_minutes, room, subject_id, subjects (id, name))
+    `)
+    .eq("id", secretRow.session_id)
+    .single();
+
+  if (sessErr || !sess) {
+    return { error: "Gagal memuat data sesi ujian." };
+  }
+
+  // Update last seen
+  await admin.from("exam_sessions").update({ last_seen_at: new Date().toISOString() }).eq("id", sess.id);
+
+  // Ambil data soal TANPA kolom answer (kunci jawaban tidak pernah dikirim ke frontend)
+  const questionIds = sess.question_ids || [];
+  let questions: { id: string; kind: "pg" | "esai"; question: string; options: string[] | null }[] = [];
+
+  if (questionIds.length > 0) {
+    const { data: rawQuestions } = await admin
+      .from("questions")
+      .select("id, kind, question, options")
+      .in("id", questionIds);
+
+    // Urutkan sesuai question_ids
+    if (rawQuestions) {
+      const map = new Map(rawQuestions.map((q) => [q.id, q]));
+      questions = questionIds
+        .map((qid) => map.get(qid))
+        .filter(Boolean) as { id: string; kind: "pg" | "esai"; question: string; options: string[] | null }[];
+    }
+  }
+
+  const studentData = sess.students as any;
+  const scheduleData = sess.exam_schedules as any;
+
+  return {
+    sessionInfo: {
+      sessionId: sess.id,
+      studentId: sess.student_id,
+      studentName: studentData?.name ?? "",
+      nis: studentData?.nis ?? "",
+      className: studentData?.classes?.name ?? "",
+      grade: studentData?.classes?.grade ?? 1,
+      scheduleId: sess.schedule_id,
+      subjectId: scheduleData?.subject_id ?? "",
+      subjectName: scheduleData?.subjects?.name ?? scheduleData?.subject_id ?? "",
+      room: scheduleData?.room ?? null,
+      durationMinutes: scheduleData?.duration_minutes ?? 60,
+      deadlineAt: sess.deadline_at,
+      status: sess.status,
+      answers: (sess.answers as Record<string, number | string>) || {},
+      violationCount: sess.violation_count || 0,
+      mcCorrect: sess.mc_correct,
+      mcTotal: sess.mc_total,
+      finalScore: sess.final_score,
+      questions,
+    },
+  };
+}
+
+/**
+ * Autosave jawaban siswa
+ */
+export async function saveStudentAnswer(
+  sessionToken: string,
+  questionId: string,
+  answer: number | string
+): Promise<{ success: boolean; error?: string }> {
+  const admin = getSupabaseAdmin();
+  const secretHash = crypto.createHash("sha256").update(sessionToken).digest("hex");
+
+  const { data: secretRow } = await admin
+    .from("exam_session_secrets")
+    .select("session_id")
+    .eq("secret_hash", secretHash)
+    .maybeSingle();
+
+  if (!secretRow) return { success: false, error: "Sesi tidak valid." };
+
+  const { data: sess } = await admin
+    .from("exam_sessions")
+    .select("id, status, answers")
+    .eq("id", secretRow.session_id)
+    .single();
+
+  if (!sess || sess.status !== "active") {
+    return { success: false, error: "Sesi ujian sedang terkunci atau sudah selesai." };
+  }
+
+  const currentAnswers = (sess.answers as Record<string, number | string>) || {};
+  currentAnswers[questionId] = answer;
+
+  const { error } = await admin
+    .from("exam_sessions")
+    .update({ answers: currentAnswers, last_seen_at: new Date().toISOString() })
+    .eq("id", sess.id);
+
+  if (error) return { success: false, error: "Gagal menyimpan jawaban." };
+  return { success: true };
+}
+
+/**
+ * Catat Pelanggaran dan Berikan Penalti:
+ * - Pelanggaran ke-1: Warning (status tetap 'active', violation_count = 1).
+ * - Pelanggaran ke-2 dst: Lock (status = 'locked', dibuatkan unlock_code acak, violation_count >= 2).
+ */
+export async function recordStudentViolationAndLock(
+  sessionToken: string,
+  violationType: string
+): Promise<{
+  locked: boolean;
+  isWarning: boolean;
+  violationCount: number;
+  unlockCode?: string;
+  error?: string;
+}> {
+  const admin = getSupabaseAdmin();
+  const secretHash = crypto.createHash("sha256").update(sessionToken).digest("hex");
+
+  const { data: secretRow } = await admin
+    .from("exam_session_secrets")
+    .select("session_id")
+    .eq("secret_hash", secretHash)
+    .maybeSingle();
+
+  if (!secretRow) return { locked: false, isWarning: false, violationCount: 0, error: "Sesi tidak valid." };
+
+  const { data: sess } = await admin
+    .from("exam_sessions")
+    .select("id, status, violation_count, unlock_code")
+    .eq("id", secretRow.session_id)
+    .single();
+
+  if (!sess || sess.status === "finished") return { locked: false, isWarning: false, violationCount: 0 };
+
+  const currentCount = sess.violation_count || 0;
+  const newCount = currentCount + 1;
+
+  // Aturan Tegas:
+  // Pelanggaran pertama (newCount === 1) -> WARNING SAJA (Belum terkunci)
+  if (newCount === 1) {
+    await admin
+      .from("exam_sessions")
+      .update({
+        violation_count: newCount,
+        last_seen_at: new Date().toISOString(),
+      })
+      .eq("id", sess.id);
+
+    await admin.from("violations").insert({
+      session_id: sess.id,
+      kind: `[WARNING 1] ${violationType}`,
+    });
+
+    return { locked: false, isWarning: true, violationCount: newCount };
+  }
+
+  // Pelanggaran ke-2 atau lebih (newCount >= 2) -> LANGSUNG TERKUNCI (LOCK)
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let code = sess.unlock_code;
+  if (!code) {
+    const bytes = crypto.randomBytes(6);
+    code = Array.from(bytes)
+      .map((b) => alphabet[b % alphabet.length])
+      .join("");
+  }
+
+  await admin
+    .from("exam_sessions")
+    .update({
+      status: "locked",
+      unlock_code: code,
+      violation_count: newCount,
+      last_seen_at: new Date().toISOString(),
+    })
+    .eq("id", sess.id);
+
+  await admin.from("violations").insert({
+    session_id: sess.id,
+    kind: `[LOCK - KE-${newCount}] ${violationType}`,
+  });
+
+  return {
+    locked: true,
+    isWarning: false,
+    violationCount: newCount,
+    unlockCode: code,
+  };
+}
+
+/**
+ * Siswa memasukkan token buka kunci (yang didapat dari pengawas)
+ */
+export async function unlockStudentExamSession(
+  sessionToken: string,
+  enteredToken: string
+): Promise<{ success: boolean; error?: string }> {
+  const admin = getSupabaseAdmin();
+  const secretHash = crypto.createHash("sha256").update(sessionToken).digest("hex");
+
+  const { data: secretRow } = await admin
+    .from("exam_session_secrets")
+    .select("session_id")
+    .eq("secret_hash", secretHash)
+    .maybeSingle();
+
+  if (!secretRow) return { success: false, error: "Sesi tidak valid." };
+
+  const { data: sess } = await admin
+    .from("exam_sessions")
+    .select("id, status, unlock_code")
+    .eq("id", secretRow.session_id)
+    .single();
+
+  if (!sess) return { success: false, error: "Sesi tidak ditemukan." };
+  if (sess.status !== "locked") return { success: true }; // sudah dibuka
+
+  if (!sess.unlock_code || sess.unlock_code.toUpperCase() !== enteredToken.trim().toUpperCase()) {
+    return { success: false, error: "Token pembuka kunci salah! Silakan tanyakan ke pengawas ruangan." };
+  }
+
+  // Buka kunci kembali ke active
+  await admin
+    .from("exam_sessions")
+    .update({
+      status: "active",
+      unlock_code: null,
+      last_seen_at: new Date().toISOString(),
+    })
+    .eq("id", sess.id);
+
+  return { success: true };
+}
+
+/**
+ * Selesaikan ujian & hitung skor PG di server (Aman tanpa bocor kunci)
+ */
+export async function finishStudentExamSession(
+  sessionToken: string
+): Promise<{ success: boolean; mcCorrect?: number; mcTotal?: number; score?: number | null; error?: string }> {
+  const admin = getSupabaseAdmin();
+  const secretHash = crypto.createHash("sha256").update(sessionToken).digest("hex");
+
+  const { data: secretRow } = await admin
+    .from("exam_session_secrets")
+    .select("session_id")
+    .eq("secret_hash", secretHash)
+    .maybeSingle();
+
+  if (!secretRow) return { success: false, error: "Sesi tidak valid." };
+
+  const { data: sess } = await admin
+    .from("exam_sessions")
+    .select("id, question_ids, answers, status")
+    .eq("id", secretRow.session_id)
+    .single();
+
+  if (!sess) return { success: false, error: "Sesi tidak ditemukan." };
+  if (sess.status === "finished") return { success: true };
+
+  // Ambil soal dengan kunci jawaban untuk dinilai di SERVER
+  const qIds = sess.question_ids || [];
+  const { data: questions } = await admin
+    .from("questions")
+    .select("id, kind, answer")
+    .in("id", qIds);
+
+  const studentAnswers = (sess.answers as Record<string, number | string>) || {};
+  let mcCorrect = 0;
+  let mcTotal = 0;
+  const initialEssayScores: Record<string, number | null> = {};
+  let hasEssay = false;
+
+  (questions ?? []).forEach((q) => {
+    if (q.kind === "pg") {
+      mcTotal += 1;
+      const ans = studentAnswers[q.id];
+      if (ans !== undefined && Number(ans) === q.answer) {
+        mcCorrect += 1;
+      }
+    } else if (q.kind === "esai") {
+      hasEssay = true;
+      initialEssayScores[q.id] = null; // Menandai ada esai yang butuh penilaian guru
+    }
+  });
+
+  const finalScoreVal = hasEssay ? null : mcTotal > 0 ? Math.round((mcCorrect / mcTotal) * 100) : 0;
+
+  await admin
+    .from("exam_sessions")
+    .update({
+      status: "finished",
+      mc_correct: mcCorrect,
+      mc_total: mcTotal,
+      essay_scores: initialEssayScores,
+      final_score: finalScoreVal,
+      finished_at: new Date().toISOString(),
+    })
+    .eq("id", sess.id);
+
+  return {
+    success: true,
+    mcCorrect,
+    mcTotal,
+    score: finalScoreVal,
+  };
+}
+

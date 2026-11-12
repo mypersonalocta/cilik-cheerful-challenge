@@ -1,0 +1,314 @@
+import { createFileRoute, Link, useNavigate, redirect } from "@tanstack/react-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { supabase } from "@/integrations/supabase/client";
+
+export const Route = createFileRoute("/_authenticated/pengawas")({
+  beforeLoad: async ({ context }: any) => {
+    // Guru tidak boleh mengakses portal pengawas kecuali role admin atau pegawai
+    if (context.role === "guru") {
+      throw redirect({ to: "/guru" });
+    }
+  },
+  head: () => ({
+    meta: [
+      { title: "Dashboard Pengawas Ujian — Ujian Ceria Cilik" },
+      { name: "description", content: "Monitoring peserta ujian, rotasi token, dan penanganan pelanggaran siswa." },
+    ],
+  }),
+  component: PengawasPage,
+});
+
+const btn = "rounded-xl px-4 py-2 font-bold transition active:translate-y-0.5 disabled:opacity-50 text-sm";
+
+export function PengawasPage() {
+  const { user } = Route.useRouteContext() as { user: any };
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+
+  const [selectedScheduleId, setSelectedScheduleId] = useState<string | null>(null);
+  const [rotating, setRotating] = useState(false);
+  const [actionMsg, setActionMsg] = useState<string | null>(null);
+
+  // 1. Ambil jadwal ujian yang ditugaskan ke pengawas ini (atau semua jika admin)
+  const { data: schedules = [], isLoading: loadingSchedules } = useQuery({
+    queryKey: ["pengawas-schedules"],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("exam_schedules")
+        .select(`
+          id, class_id, subject_id, starts_at, ends_at, duration_minutes, room, access_token,
+          classes (id, name, grade),
+          subjects (id, name)
+        `)
+        .order("starts_at", { ascending: false });
+
+      if (error) {
+        console.error("Error loading schedules:", error);
+        return [];
+      }
+      return data || [];
+    },
+    refetchInterval: 15000,
+  });
+
+  // Pilih jadwal pertama jika belum ada yang dipilih
+  const currentSchedule = schedules.find((s: any) => s.id === selectedScheduleId) || schedules[0] || null;
+
+  // 2. Monitoring siswa secara Realtime pada jadwal yang dipilih
+  const { data: sessions = [], isLoading: loadingSessions } = useQuery({
+    queryKey: ["pengawas-sessions", currentSchedule?.id],
+    enabled: !!currentSchedule?.id,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("exam_sessions")
+        .select(`
+          id, student_id, schedule_id, status, violation_count, unlock_code,
+          started_at, deadline_at, last_seen_at, finished_at, mc_correct, mc_total, final_score,
+          students (id, nis, name)
+        `)
+        .eq("schedule_id", currentSchedule.id)
+        .order("status", { ascending: true });
+
+      if (error) {
+        console.error("Error loading sessions:", error);
+        return [];
+      }
+      return data || [];
+    },
+    refetchInterval: 3000, // Polling setiap 3 detik untuk status realtime
+  });
+
+  // Generate / Rotasi Token Akses Sesi Ujian
+  const handleRotateToken = async () => {
+    if (!currentSchedule) return;
+    setRotating(true);
+    setActionMsg(null);
+    try {
+      const { data, error } = await supabase.rpc("rotate_access_token", {
+        p_schedule: currentSchedule.id,
+      });
+      if (error) throw error;
+      setActionMsg(`Token sesi berhasil diperbarui: ${data}`);
+      qc.invalidateQueries({ queryKey: ["pengawas-schedules"] });
+    } catch (err: any) {
+      alert(`Gagal merotasi token: ${err.message}`);
+    } finally {
+      setRotating(false);
+    }
+  };
+
+  // Buka Kunci Siswa Langsung oleh Pengawas
+  const handleDirectUnlock = async (sessionId: string, studentName: string) => {
+    if (!confirm(`Buka kunci ujian untuk siswa ${studentName}?`)) return;
+    try {
+      const { error } = await supabase.rpc("proctor_unlock", { p_session: sessionId });
+      if (error) throw error;
+      qc.invalidateQueries({ queryKey: ["pengawas-sessions", currentSchedule?.id] });
+    } catch (err: any) {
+      alert(`Gagal membuka kunci: ${err.message}`);
+    }
+  };
+
+  const signOut = async () => {
+    await supabase.auth.signOut();
+    navigate({ to: "/auth", replace: true });
+  };
+
+  return (
+    <main className="mx-auto max-w-6xl space-y-6 px-4 py-6">
+      {/* Header */}
+      <header className="flex flex-wrap items-center justify-between gap-4 border-b pb-4">
+        <div>
+          <span className="inline-block rounded-full bg-primary/10 text-primary px-3 py-1 text-xs font-bold mb-1">
+            RUANG PENGAWAS
+          </span>
+          <h1 className="text-2xl md:text-3xl font-bold">Monitoring & Pengawasan Ujian</h1>
+          <p className="text-xs text-muted-foreground">{user?.email}</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <button onClick={signOut} className="rounded-xl border-2 border-border bg-card px-3 py-2 text-sm font-semibold">
+            Keluar
+          </button>
+        </div>
+      </header>
+
+      {/* Pilihan Jadwal / Ruangan & Panel Token */}
+      <section className="grid gap-4 md:grid-cols-3">
+        <div className="md:col-span-2 rounded-3xl border-2 border-border bg-card p-5 shadow-pop space-y-3">
+          <h2 className="text-lg font-bold">Pilih Jadwal Ruangan Ujian</h2>
+          {loadingSchedules ? (
+            <p className="text-sm text-muted-foreground">Memuat jadwal…</p>
+          ) : schedules.length === 0 ? (
+            <p className="text-sm text-muted-foreground">Tidak ada jadwal ujian aktif.</p>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              {schedules.map((s: any) => {
+                const isSelected = (currentSchedule?.id || "") === s.id;
+                return (
+                  <button
+                    key={s.id}
+                    onClick={() => setSelectedScheduleId(s.id)}
+                    className={`rounded-xl border-2 px-3 py-2 text-left text-sm font-semibold transition ${
+                      isSelected
+                        ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                        : "border-border bg-background hover:border-primary"
+                    }`}
+                  >
+                    <div>
+                      {s.classes?.name} · {s.subjects?.name}
+                    </div>
+                    <div className="text-xs font-normal opacity-80">
+                      Ruang: {s.room || "Kelas"} ({s.duration_minutes}m)
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Panel Token Akses Ruangan */}
+        <div className="rounded-3xl border-2 border-border bg-card p-5 shadow-pop flex flex-col justify-between">
+          <div>
+            <h2 className="text-lg font-bold">Token Akses Ruangan</h2>
+            <p className="text-xs text-muted-foreground">
+              Bagikan token ini ke siswa di ruangan untuk mulai ujian.
+            </p>
+            <div className="my-4 rounded-2xl bg-secondary p-4 text-center">
+              <span className="font-mono text-3xl font-extrabold tracking-widest text-secondary-foreground">
+                {currentSchedule?.access_token || "—"}
+              </span>
+            </div>
+          </div>
+          <div>
+            {actionMsg && <p className="mb-2 text-xs font-semibold text-primary">{actionMsg}</p>}
+            <button
+              onClick={handleRotateToken}
+              disabled={rotating || !currentSchedule}
+              className={`${btn} w-full bg-accent text-accent-foreground shadow-sm`}
+            >
+              {rotating ? "Mengacak…" : "Generate / Acak Token Baru"}
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* Indikator Status & Monitoring Siswa */}
+      <section className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-bold">
+              Peserta Ujian ({sessions.length})
+            </h2>
+            <p className="text-xs text-muted-foreground">
+              Data terupdate otomatis secara realtime (setiap 3 detik).
+            </p>
+          </div>
+          {/* Legend Warna */}
+          <div className="flex flex-wrap items-center gap-3 text-xs font-semibold">
+            <span className="flex items-center gap-1.5">
+              <span className="h-3 w-3 rounded-full bg-emerald-500" />
+              Aktif / Normal
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="h-3 w-3 rounded-full bg-amber-400" />
+              Peringatan (Warning)
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="h-3 w-3 rounded-full bg-rose-500" />
+              Terkunci (Lock)
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="h-3 w-3 rounded-full bg-slate-400" />
+              Selesai
+            </span>
+          </div>
+        </div>
+
+        {loadingSessions ? (
+          <p className="text-muted-foreground">Memuat peserta…</p>
+        ) : sessions.length === 0 ? (
+          <div className="rounded-2xl border-2 border-border bg-card p-6 text-center text-muted-foreground">
+            Belum ada siswa yang login masuk ke sesi ujian ini.
+          </div>
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {sessions.map((sess: any) => {
+              const student = sess.students;
+              const isLocked = sess.status === "locked";
+              const isFinished = sess.status === "finished";
+              const isWarning = !isLocked && !isFinished && sess.violation_count > 0;
+
+              // Border & Background Berdasarkan Pelanggaran
+              let cardStyle = "border-emerald-500/40 bg-card";
+              let badgeColor = "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400";
+              let badgeText = "Aktif Mengerjakan";
+
+              if (isLocked) {
+                cardStyle = "border-rose-500 bg-rose-500/5 ring-2 ring-rose-500/20";
+                badgeColor = "bg-rose-500 text-white font-bold animate-pulse";
+                badgeText = "TERKUNCI (LOCK)";
+              } else if (isWarning) {
+                cardStyle = "border-amber-400 bg-amber-400/5 ring-1 ring-amber-400/30";
+                badgeColor = "bg-amber-400 text-amber-950 font-bold";
+                badgeText = `Peringatan (${sess.violation_count}x)`;
+              } else if (isFinished) {
+                cardStyle = "border-border bg-muted/40 opacity-80";
+                badgeColor = "bg-slate-200 text-slate-700";
+                badgeText = "Sudah Selesai";
+              }
+
+              return (
+                <div key={sess.id} className={`rounded-2xl border-2 p-4 shadow-sm transition space-y-3 ${cardStyle}`}>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate font-bold text-base">{student?.name || "Siswa"}</p>
+                      <p className="text-xs text-muted-foreground">NIS: {student?.nis || "—"}</p>
+                    </div>
+                    <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold ${badgeColor}`}>
+                      {badgeText}
+                    </span>
+                  </div>
+
+                  {/* Jika Terkunci: Tampilkan Token Buka Kunci */}
+                  {isLocked && (
+                    <div className="rounded-xl border border-rose-300 bg-rose-100/50 p-2.5 dark:bg-rose-950/30">
+                      <p className="text-xs font-semibold text-rose-800 dark:text-rose-300 mb-1">
+                        Token Buka Kunci Siswa:
+                      </p>
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono text-xl font-black tracking-widest text-rose-900 dark:text-rose-100">
+                          {sess.unlock_code || "—"}
+                        </span>
+                        <button
+                          onClick={() => handleDirectUnlock(sess.id, student?.name)}
+                          className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-700"
+                        >
+                          Buka Kunci Langsung
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Keterangan Skor jika Selesai */}
+                  {isFinished && (
+                    <div className="text-xs font-semibold text-muted-foreground flex justify-between">
+                      <span>Benar PG: {sess.mc_correct}/{sess.mc_total}</span>
+                      <span>Nilai: <b>{sess.final_score != null ? sess.final_score : "Menunggu Esai"}</b></span>
+                    </div>
+                  )}
+
+                  {/* Waktu update terakhir */}
+                  <div className="text-[11px] text-muted-foreground text-right pt-1 border-t">
+                    Aktivitas: {new Date(sess.last_seen_at).toLocaleTimeString("id-ID")}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+    </main>
+  );
+}

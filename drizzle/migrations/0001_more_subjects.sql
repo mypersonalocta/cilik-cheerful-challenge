@@ -1,2 +1,0 @@
-ALTER TABLE public.questions DROP CONSTRAINT IF EXISTS questions_subject_check;
-ALTER TABLE public.questions ADD CONSTRAINT questions_subject_check CHECK (subject IN ('bindo','mtk','ppkn','pai','ipas','binggris','pjok','seni','bjawa'));
