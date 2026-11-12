@@ -1,0 +1,107 @@
+import Swal from "sweetalert2";
+
+export const Toast = Swal.mixin({
+  toast: true,
+  position: "top-end",
+  showConfirmButton: false,
+  timer: 3000,
+  timerProgressBar: true,
+  didOpen: (toast) => {
+    toast.onmouseenter = Swal.stopTimer;
+    toast.onmouseleave = Swal.resumeTimer;
+  },
+});
+
+export const showSuccess = (title: string, text?: string) => {
+  return Swal.fire({
+    icon: "success",
+    title,
+    text,
+    confirmButtonColor: "#2563eb",
+    confirmButtonText: "Selesai",
+    customClass: {
+      popup: "rounded-2xl",
+      confirmButton: "rounded-xl font-medium px-5 py-2.5",
+    },
+  });
+};
+
+export const showError = (title: string, text?: string) => {
+  return Swal.fire({
+    icon: "error",
+    title,
+    text: text || "Terjadi kesalahan pada sistem.",
+    confirmButtonColor: "#ef4444",
+    confirmButtonText: "Tutup",
+    customClass: {
+      popup: "rounded-2xl",
+      confirmButton: "rounded-xl font-medium px-5 py-2.5",
+    },
+  });
+};
+
+export const showWarning = (title: string, text?: string) => {
+  return Swal.fire({
+    icon: "warning",
+    title,
+    text,
+    confirmButtonColor: "#f59e0b",
+    confirmButtonText: "Mengerti",
+    customClass: {
+      popup: "rounded-2xl",
+      confirmButton: "rounded-xl font-medium px-5 py-2.5",
+    },
+  });
+};
+
+export const showConfirm = async (
+  title: string,
+  text: string,
+  confirmButtonText = "Ya, lanjutkan",
+  cancelButtonText = "Batal",
+  confirmButtonColor = "#2563eb"
+): Promise<boolean> => {
+  const result = await Swal.fire({
+    title,
+    text,
+    icon: "question",
+    showCancelButton: true,
+    confirmButtonColor,
+    cancelButtonColor: "#64748b",
+    confirmButtonText,
+    cancelButtonText,
+    reverseButtons: true,
+    customClass: {
+      popup: "rounded-2xl",
+      confirmButton: "rounded-xl font-medium px-5 py-2.5",
+      cancelButton: "rounded-xl font-medium px-5 py-2.5",
+    },
+  });
+
+  return result.isConfirmed;
+};
+
+export const showDeleteConfirm = async (
+  itemDescription: string
+): Promise<boolean> => {
+  const result = await Swal.fire({
+    title: "Konfirmasi Hapus",
+    text: `Apakah Anda yakin ingin menghapus "${itemDescription}"? Tindakan ini tidak dapat dibatalkan.`,
+    icon: "warning",
+    showCancelButton: true,
+    confirmButtonColor: "#ef4444",
+    cancelButtonColor: "#64748b",
+    confirmButtonText: "Ya, Hapus!",
+    cancelButtonText: "Batal",
+    reverseButtons: true,
+    customClass: {
+      popup: "rounded-2xl",
+      confirmButton: "rounded-xl font-medium px-5 py-2.5",
+      cancelButton: "rounded-xl font-medium px-5 py-2.5",
+    },
+  });
+
+  return result.isConfirmed;
+};
+
+export default Swal;

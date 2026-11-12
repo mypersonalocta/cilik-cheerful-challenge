@@ -1,8 +1,14 @@
-import { createFileRoute, Link, useNavigate, redirect } from "@tanstack/react-router";
+import { createFileRoute, useNavigate, redirect } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { adminCreateUserFn, adminDeleteUserFn } from "@/lib/admin.functions";
+import {
+  showSuccess,
+  showError,
+  showWarning,
+  showDeleteConfirm,
+} from "@/lib/swal";
 
 export const Route = createFileRoute("/_authenticated/admin")({
   beforeLoad: async ({ context }: any) => {
@@ -28,10 +34,29 @@ export function AdminDashboardPage() {
   const navigate = useNavigate();
 
   // Tab Menu Admin
-  const [activeTab, setActiveTab] = useState<"users" | "students" | "schedules" | "proctors" | "questions">("schedules");
+  const [activeTab, setActiveTab] = useState<"schedules" | "students" | "proctors" | "users" | "questions">("schedules");
 
   // ==========================================
-  // 1. DATA PENGGUNA (STAF / GURU / PENGAWAS)
+  // KELAS & MATA PELAJARAN (MASTER)
+  // ==========================================
+  const { data: classes = [] } = useQuery({
+    queryKey: ["classes"],
+    queryFn: async () => {
+      const { data } = await supabase.from("classes").select("*").order("grade").order("section");
+      return data || [];
+    },
+  });
+
+  const { data: subjects = [] } = useQuery({
+    queryKey: ["subjects"],
+    queryFn: async () => {
+      const { data } = await supabase.from("subjects").select("*").order("sort_order");
+      return data || [];
+    },
+  });
+
+  // ==========================================
+  // 1. MANAJEMEN PENGGUNA (STAF / GURU / PENGAWAS)
   // ==========================================
   const { data: profiles = [], isLoading: loadingProfiles } = useQuery({
     queryKey: ["admin-profiles"],
@@ -42,13 +67,24 @@ export function AdminDashboardPage() {
     },
   });
 
+  const [filterUserRole, setFilterUserRole] = useState<"all" | "admin" | "guru" | "pegawai">("all");
+  const [searchUser, setSearchUser] = useState("");
+
+  const filteredProfiles = useMemo(() => {
+    return profiles.filter((p) => {
+      const matchRole = filterUserRole === "all" || p.role === filterUserRole;
+      const q = searchUser.trim().toLowerCase();
+      const matchSearch = !q || p.full_name?.toLowerCase().includes(q) || p.email?.toLowerCase().includes(q);
+      return matchRole && matchSearch;
+    });
+  }, [profiles, filterUserRole, searchUser]);
+
   const [newEmail, setNewEmail] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [newFullName, setNewFullName] = useState("");
   const [newRole, setNewRole] = useState<"admin" | "guru" | "pegawai">("guru");
   const [newAssignedClassId, setNewAssignedClassId] = useState("");
   const [creatingUser, setCreatingUser] = useState(false);
-  const [userMsg, setUserMsg] = useState<string | null>(null);
 
   // State Edit User
   const [editingUser, setEditingUser] = useState<any | null>(null);
@@ -58,7 +94,7 @@ export function AdminDashboardPage() {
   const [editPassword, setEditPassword] = useState("");
   const [updatingUser, setUpdatingUser] = useState(false);
 
-  const openEditModal = (p: any) => {
+  const openEditUserModal = (p: any) => {
     setEditingUser(p);
     setEditFullName(p.full_name);
     setEditRole(p.role);
@@ -82,15 +118,15 @@ export function AdminDashboardPage() {
       });
 
       if (rpcErr) {
-        alert(`Gagal memperbarui pengguna: ${rpcErr.message}`);
+        showError("Gagal Memperbarui Pengguna", rpcErr.message);
       } else {
-        alert("Data pengguna & pemetaan kelas berhasil diperbarui!");
+        showSuccess("Berhasil Diperbarui", "Data pengguna dan pemetaan kelas berhasil disimpan!");
         setEditingUser(null);
         qc.invalidateQueries({ queryKey: ["admin-profiles"] });
         qc.invalidateQueries({ queryKey: ["classes"] });
       }
     } catch (err: any) {
-      alert(`Gagal: ${err.message}`);
+      showError("Terjadi Kesalahan", err.message);
     } finally {
       setUpdatingUser(false);
     }
@@ -98,12 +134,10 @@ export function AdminDashboardPage() {
 
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
-    setUserMsg(null);
     setCreatingUser(true);
 
     try {
-      // 1. Coba panggil RPC langsung dari browser dengan auth token admin yang aktif
-      const { data: rpcUserId, error: rpcErr } = await supabase.rpc("admin_create_user", {
+      const { error: rpcErr } = await supabase.rpc("admin_create_user", {
         p_email: newEmail.trim(),
         p_password: newPassword,
         p_full_name: newFullName.trim(),
@@ -112,7 +146,7 @@ export function AdminDashboardPage() {
       });
 
       if (!rpcErr) {
-        setUserMsg("Pengguna berhasil didaftarkan dan langsung aktif!");
+        showSuccess("Pengguna Didaftarkan", `Akun ${newFullName.trim()} berhasil dibuat dan langsung aktif!`);
         setNewEmail("");
         setNewPassword("");
         setNewFullName("");
@@ -123,9 +157,6 @@ export function AdminDashboardPage() {
         return;
       }
 
-      console.warn("Direct RPC error, trying server function fallback:", rpcErr);
-
-      // 2. Fallback ke server function jika RPC browser tidak tersedia
       const res = await adminCreateUserFn({
         data: {
           email: newEmail,
@@ -136,16 +167,15 @@ export function AdminDashboardPage() {
       });
 
       if (!res.success) {
-        setUserMsg(`Gagal: ${res.error || rpcErr.message}`);
+        showError("Gagal Mendaftarkan Pengguna", res.error || rpcErr.message);
       } else {
-        // Jika berhasil dibuat via fallback, update kelas jika role guru
         if (newRole === "guru" && newAssignedClassId && res.userId) {
           await supabase.from("classes").update({
             homeroom_teacher_id: res.userId,
             homeroom_name: newFullName.trim(),
           }).eq("id", newAssignedClassId);
         }
-        setUserMsg("Pengguna berhasil didaftarkan dan langsung aktif!");
+        showSuccess("Pengguna Didaftarkan", `Akun ${newFullName.trim()} berhasil dibuat!`);
         setNewEmail("");
         setNewPassword("");
         setNewFullName("");
@@ -154,61 +184,40 @@ export function AdminDashboardPage() {
         qc.invalidateQueries({ queryKey: ["classes"] });
       }
     } catch (err: any) {
-      setUserMsg(`Gagal: ${err.message}`);
+      showError("Gagal Mendaftarkan", err.message);
     } finally {
       setCreatingUser(false);
     }
   };
 
   const handleDeleteUser = async (id: string, name: string) => {
-    if (!confirm(`Hapus akun ${name}?`)) return;
+    const confirmed = await showDeleteConfirm(`akun pengguna ${name}`);
+    if (!confirmed) return;
 
     try {
-      // 1. Coba panggil RPC langsung dari browser
-      const { error: rpcErr } = await supabase.rpc("admin_delete_user", {
-        p_user_id: id,
-      });
-
+      const { error: rpcErr } = await supabase.rpc("admin_delete_user", { p_user_id: id });
       if (!rpcErr) {
+        showSuccess("Akun Dihapus", `Pengguna ${name} berhasil dihapus.`);
         qc.invalidateQueries({ queryKey: ["admin-profiles"] });
+        qc.invalidateQueries({ queryKey: ["classes"] });
         return;
       }
 
-      console.warn("Direct RPC delete error, trying server function fallback:", rpcErr);
-
-      // 2. Fallback ke server function
       const res = await adminDeleteUserFn({ data: { userId: id } });
       if (!res.success) {
-        alert(`Gagal menghapus: ${res.error || rpcErr.message}`);
+        showError("Gagal Menghapus Akun", res.error || rpcErr.message);
       } else {
+        showSuccess("Akun Dihapus", `Pengguna ${name} berhasil dihapus.`);
         qc.invalidateQueries({ queryKey: ["admin-profiles"] });
+        qc.invalidateQueries({ queryKey: ["classes"] });
       }
     } catch (err: any) {
-      alert(`Gagal menghapus: ${err.message}`);
+      showError("Gagal Menghapus", err.message);
     }
   };
 
   // ==========================================
-  // 2. KELAS & MATA PELAJARAN
-  // ==========================================
-  const { data: classes = [] } = useQuery({
-    queryKey: ["classes"],
-    queryFn: async () => {
-      const { data } = await supabase.from("classes").select("*").order("grade").order("section");
-      return data || [];
-    },
-  });
-
-  const { data: subjects = [] } = useQuery({
-    queryKey: ["subjects"],
-    queryFn: async () => {
-      const { data } = await supabase.from("subjects").select("*").order("sort_order");
-      return data || [];
-    },
-  });
-
-  // ==========================================
-  // 3. DATA SISWA & PEMETAAN NIS KE KELAS
+  // 2. DATA SISWA & PEMETAAN NIS KE KELAS (CRUD)
   // ==========================================
   const [studentNis, setStudentNis] = useState("");
   const [studentName, setStudentName] = useState("");
@@ -216,9 +225,18 @@ export function AdminDashboardPage() {
   const [isExistingStudent, setIsExistingStudent] = useState(false);
   const [lookingUpNis, setLookingUpNis] = useState(false);
   const [savingStudent, setSavingStudent] = useState(false);
-  const [studentFilterClass, setStudentFilterClass] = useState("all");
 
-  // Otomatis cari nama siswa dari database saat NIS diketik
+  const [studentFilterClass, setStudentFilterClass] = useState("all");
+  const [studentSearch, setStudentSearch] = useState("");
+
+  // Edit Siswa Modal State
+  const [editingStudent, setEditingStudent] = useState<any | null>(null);
+  const [editStudentNis, setEditStudentNis] = useState("");
+  const [editStudentName, setEditStudentName] = useState("");
+  const [editStudentClassId, setEditStudentClassId] = useState("");
+  const [editStudentActive, setEditStudentActive] = useState(true);
+  const [updatingStudent, setUpdatingStudent] = useState(false);
+
   useEffect(() => {
     const trimmedNis = studentNis.trim();
     if (!trimmedNis || trimmedNis.length < 3) {
@@ -273,22 +291,29 @@ export function AdminDashboardPage() {
     },
   });
 
+  const filteredStudents = useMemo(() => {
+    return students.filter((s: any) => {
+      const q = studentSearch.trim().toLowerCase();
+      if (!q) return true;
+      return s.name?.toLowerCase().includes(q) || s.nis?.toLowerCase().includes(q);
+    });
+  }, [students, studentSearch]);
+
   const handleAddStudent = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedNis = studentNis.trim();
     const trimmedName = studentName.trim();
 
     if (!trimmedNis || !studentClassId) {
-      alert("Harap lengkapi NIS dan Kelas tujuan.");
+      showWarning("Data Belum Lengkap", "Harap isi NIS dan pilih Kelas tujuan.");
       return;
     }
     if (!trimmedName) {
-      alert("Nama siswa tidak ditemukan atau belum diisi. Harap masukkan nama jika siswa baru.");
+      showWarning("Nama Diperlukan", "Nama siswa belum diisi. Masukkan nama lengkap siswa.");
       return;
     }
 
     setSavingStudent(true);
-    // Menggunakan upsert berdasarkan NIS: jika sudah ada, kelas diperbarui; jika baru, dibuatkan record baru
     const { error } = await supabase.from("students").upsert(
       {
         nis: trimmedNis,
@@ -301,9 +326,9 @@ export function AdminDashboardPage() {
     setSavingStudent(false);
 
     if (error) {
-      alert(`Gagal memetakan siswa: ${error.message}`);
+      showError("Gagal Memetakan Siswa", error.message);
     } else {
-      alert(`Siswa ${trimmedName} (NIS: ${trimmedNis}) berhasil dipetakan ke kelas!`);
+      showSuccess("Siswa Dipetakan", `Siswa ${trimmedName} (NIS: ${trimmedNis}) berhasil disimpan!`);
       setStudentNis("");
       setStudentName("");
       setIsExistingStudent(false);
@@ -311,14 +336,54 @@ export function AdminDashboardPage() {
     }
   };
 
+  const openEditStudentModal = (st: any) => {
+    setEditingStudent(st);
+    setEditStudentNis(st.nis);
+    setEditStudentName(st.name);
+    setEditStudentClassId(st.class_id);
+    setEditStudentActive(st.is_active);
+  };
+
+  const handleUpdateStudent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingStudent) return;
+    setUpdatingStudent(true);
+
+    const { error } = await supabase
+      .from("students")
+      .update({
+        nis: editStudentNis.trim(),
+        name: editStudentName.trim(),
+        class_id: editStudentClassId,
+        is_active: editStudentActive,
+      })
+      .eq("id", editingStudent.id);
+
+    setUpdatingStudent(false);
+
+    if (error) {
+      showError("Gagal Memperbarui Siswa", error.message);
+    } else {
+      showSuccess("Data Siswa Diperbarui", `Data ${editStudentName} berhasil disimpan.`);
+      setEditingStudent(null);
+      qc.invalidateQueries({ queryKey: ["admin-students"] });
+    }
+  };
+
   const handleDeleteStudent = async (id: string, name: string) => {
-    if (!confirm(`Hapus data siswa ${name}?`)) return;
-    await supabase.from("students").delete().eq("id", id);
-    qc.invalidateQueries({ queryKey: ["admin-students"] });
+    const confirmed = await showDeleteConfirm(`data siswa "${name}"`);
+    if (!confirmed) return;
+    const { error } = await supabase.from("students").delete().eq("id", id);
+    if (error) {
+      showError("Gagal Menghapus Siswa", error.message);
+    } else {
+      showSuccess("Siswa Dihapus", `Data siswa ${name} berhasil dihapus.`);
+      qc.invalidateQueries({ queryKey: ["admin-students"] });
+    }
   };
 
   // ==========================================
-  // 4. JADWAL UJIAN (EXAM SCHEDULES)
+  // 3. JADWAL UJIAN (CRUD + FILTER KELAS & MAPEL)
   // ==========================================
   const { data: schedules = [], isLoading: loadingSchedules } = useQuery({
     queryKey: ["admin-schedules"],
@@ -336,6 +401,25 @@ export function AdminDashboardPage() {
     },
   });
 
+  const [filterSchedClassId, setFilterSchedClassId] = useState("all");
+  const [filterSchedSubjectId, setFilterSchedSubjectId] = useState("all");
+  const [scheduleSearch, setScheduleSearch] = useState("");
+
+  const filteredSchedules = useMemo(() => {
+    return schedules.filter((s: any) => {
+      const matchClass = filterSchedClassId === "all" || s.class_id === filterSchedClassId;
+      const matchSubject = filterSchedSubjectId === "all" || s.subject_id === filterSchedSubjectId;
+      const q = scheduleSearch.trim().toLowerCase();
+      const matchSearch =
+        !q ||
+        s.classes?.name?.toLowerCase().includes(q) ||
+        s.subjects?.name?.toLowerCase().includes(q) ||
+        s.room?.toLowerCase().includes(q) ||
+        s.access_token?.toLowerCase().includes(q);
+      return matchClass && matchSubject && matchSearch;
+    });
+  }, [schedules, filterSchedClassId, filterSchedSubjectId, scheduleSearch]);
+
   const [schedClassId, setSchedClassId] = useState("");
   const [schedSubjectId, setSchedSubjectId] = useState("");
   const [schedStartsAt, setSchedStartsAt] = useState("");
@@ -344,13 +428,27 @@ export function AdminDashboardPage() {
   const [schedRoom, setSchedRoom] = useState("Ruang Lab Komputer");
   const [savingSched, setSavingSched] = useState(false);
 
+  // Edit Schedule Modal State
+  const [editingSchedule, setEditingSchedule] = useState<any | null>(null);
+  const [editSchedClassId, setEditSchedClassId] = useState("");
+  const [editSchedSubjectId, setEditSchedSubjectId] = useState("");
+  const [editSchedStartsAt, setEditSchedStartsAt] = useState("");
+  const [editSchedEndsAt, setEditSchedEndsAt] = useState("");
+  const [editSchedDuration, setEditSchedDuration] = useState("60");
+  const [editSchedRoom, setEditSchedRoom] = useState("");
+  const [editSchedToken, setEditSchedToken] = useState("");
+  const [updatingSched, setUpdatingSched] = useState(false);
+
   const handleCreateSchedule = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!schedClassId || !schedSubjectId || !schedStartsAt || !schedEndsAt) {
-      alert("Harap lengkapi semua kolom jadwal.");
+      showWarning("Data Belum Lengkap", "Harap isi kelas, mata pelajaran, dan jadwal waktu ujian.");
       return;
     }
     setSavingSched(true);
+
+    const generatedToken = Math.random().toString(36).substring(2, 8).toUpperCase();
+
     const { error } = await supabase.from("exam_schedules").insert({
       class_id: schedClassId,
       subject_id: schedSubjectId,
@@ -358,24 +456,76 @@ export function AdminDashboardPage() {
       ends_at: new Date(schedEndsAt).toISOString(),
       duration_minutes: Number(schedDuration),
       room: schedRoom.trim(),
+      access_token: generatedToken,
     });
     setSavingSched(false);
+
     if (error) {
-      alert(`Gagal membuat jadwal: ${error.message}`);
+      showError("Gagal Membuat Jadwal", error.message);
     } else {
-      alert("Jadwal ujian berhasil dipetakan!");
+      showSuccess("Jadwal Dibuat", `Jadwal ujian berhasil dipetakan dengan Token: ${generatedToken}`);
+      setSchedClassId("");
+      setSchedSubjectId("");
+      setSchedStartsAt("");
+      setSchedEndsAt("");
       qc.invalidateQueries({ queryKey: ["admin-schedules"] });
     }
   };
 
-  const handleDeleteSchedule = async (id: string) => {
-    if (!confirm("Hapus jadwal ujian ini?")) return;
-    await supabase.from("exam_schedules").delete().eq("id", id);
-    qc.invalidateQueries({ queryKey: ["admin-schedules"] });
+  const openEditScheduleModal = (s: any) => {
+    setEditingSchedule(s);
+    setEditSchedClassId(s.class_id);
+    setEditSchedSubjectId(s.subject_id);
+    setEditSchedStartsAt(s.starts_at ? new Date(s.starts_at).toISOString().slice(0, 16) : "");
+    setEditSchedEndsAt(s.ends_at ? new Date(s.ends_at).toISOString().slice(0, 16) : "");
+    setEditSchedDuration(String(s.duration_minutes || 60));
+    setEditSchedRoom(s.room || "");
+    setEditSchedToken(s.access_token || "");
+  };
+
+  const handleUpdateSchedule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingSchedule) return;
+    setUpdatingSched(true);
+
+    const { error } = await supabase
+      .from("exam_schedules")
+      .update({
+        class_id: editSchedClassId,
+        subject_id: editSchedSubjectId,
+        starts_at: new Date(editSchedStartsAt).toISOString(),
+        ends_at: new Date(editSchedEndsAt).toISOString(),
+        duration_minutes: Number(editSchedDuration),
+        room: editSchedRoom.trim(),
+        access_token: editSchedToken.trim().toUpperCase(),
+      })
+      .eq("id", editingSchedule.id);
+
+    setUpdatingSched(false);
+
+    if (error) {
+      showError("Gagal Memperbarui Jadwal", error.message);
+    } else {
+      showSuccess("Jadwal Diperbarui", "Perubahan jadwal ujian berhasil disimpan!");
+      setEditingSchedule(null);
+      qc.invalidateQueries({ queryKey: ["admin-schedules"] });
+    }
+  };
+
+  const handleDeleteSchedule = async (id: string, label: string) => {
+    const confirmed = await showDeleteConfirm(`jadwal ujian ${label}`);
+    if (!confirmed) return;
+    const { error } = await supabase.from("exam_schedules").delete().eq("id", id);
+    if (error) {
+      showError("Gagal Menghapus Jadwal", error.message);
+    } else {
+      showSuccess("Jadwal Dihapus", "Jadwal ujian berhasil dihapus.");
+      qc.invalidateQueries({ queryKey: ["admin-schedules"] });
+    }
   };
 
   // ==========================================
-  // 5. PENUGASAN PENGAWAS
+  // 4. PENUGASAN PENGAWAS (CRUD + FILTER KELAS)
   // ==========================================
   const { data: proctors = [] } = useQuery({
     queryKey: ["admin-proctors"],
@@ -384,7 +534,7 @@ export function AdminDashboardPage() {
         .from("exam_proctors")
         .select(`
           schedule_id, proctor_id,
-          exam_schedules (id, room, classes(name), subjects(name)),
+          exam_schedules (id, room, class_id, classes(id, name), subjects(name)),
           profiles (id, full_name, email)
         `);
       if (error) throw error;
@@ -392,14 +542,38 @@ export function AdminDashboardPage() {
     },
   });
 
+  const [filterProctorClassId, setFilterProctorClassId] = useState("all");
+  const [filterProctorSearch, setFilterProctorSearch] = useState("");
+
+  const filteredProctors = useMemo(() => {
+    return proctors.filter((pr: any) => {
+      const schedClassId = pr.exam_schedules?.classes?.id || pr.exam_schedules?.class_id;
+      const matchClass = filterProctorClassId === "all" || schedClassId === filterProctorClassId;
+      const q = filterProctorSearch.trim().toLowerCase();
+      const matchSearch =
+        !q ||
+        pr.profiles?.full_name?.toLowerCase().includes(q) ||
+        pr.exam_schedules?.classes?.name?.toLowerCase().includes(q) ||
+        pr.exam_schedules?.subjects?.name?.toLowerCase().includes(q) ||
+        pr.exam_schedules?.room?.toLowerCase().includes(q);
+      return matchClass && matchSearch;
+    });
+  }, [proctors, filterProctorClassId, filterProctorSearch]);
+
   const [assignScheduleId, setAssignScheduleId] = useState("");
   const [assignProctorId, setAssignProctorId] = useState("");
   const [assigning, setAssigning] = useState(false);
 
+  // Edit Proctor Modal State
+  const [editingProctor, setEditingProctor] = useState<any | null>(null);
+  const [editAssignScheduleId, setEditAssignScheduleId] = useState("");
+  const [editAssignProctorId, setEditAssignProctorId] = useState("");
+  const [updatingProctor, setUpdatingProctor] = useState(false);
+
   const handleAssignProctor = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!assignScheduleId || !assignProctorId) {
-      alert("Pilih jadwal dan pengawas.");
+      showWarning("Pilihan Kurang", "Pilih jadwal ruangan dan petugas pengawas.");
       return;
     }
     setAssigning(true);
@@ -409,24 +583,72 @@ export function AdminDashboardPage() {
     });
     setAssigning(false);
     if (error) {
-      alert(`Gagal menugaskan: ${error.message}`);
+      showError("Gagal Menugaskan Pengawas", error.message);
     } else {
-      alert("Pengawas berhasil ditugaskan!");
+      showSuccess("Pengawas Ditugaskan", "Petugas berhasil ditugaskan ke jadwal ruangan!");
+      setAssignScheduleId("");
+      setAssignProctorId("");
       qc.invalidateQueries({ queryKey: ["admin-proctors"] });
     }
   };
 
-  const handleRemoveProctor = async (scheduleId: string, proctorId: string) => {
-    if (!confirm("Hapus penugasan pengawas ini?")) return;
-    await supabase.from("exam_proctors").delete().match({ schedule_id: scheduleId, proctor_id: proctorId });
-    qc.invalidateQueries({ queryKey: ["admin-proctors"] });
+  const openEditProctorModal = (pr: any) => {
+    setEditingProctor(pr);
+    setEditAssignScheduleId(pr.schedule_id);
+    setEditAssignProctorId(pr.proctor_id);
+  };
+
+  const handleUpdateProctor = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingProctor) return;
+    setUpdatingProctor(true);
+
+    try {
+      // Hapus penugasan lama
+      await supabase.from("exam_proctors").delete().match({
+        schedule_id: editingProctor.schedule_id,
+        proctor_id: editingProctor.proctor_id,
+      });
+
+      // Insert penugasan baru
+      const { error } = await supabase.from("exam_proctors").insert({
+        schedule_id: editAssignScheduleId,
+        proctor_id: editAssignProctorId,
+      });
+
+      if (error) throw error;
+      showSuccess("Penugasan Diperbarui", "Data penugasan pengawas berhasil diubah!");
+      setEditingProctor(null);
+      qc.invalidateQueries({ queryKey: ["admin-proctors"] });
+    } catch (err: any) {
+      showError("Gagal Mengubah Penugasan", err.message);
+    } finally {
+      setUpdatingProctor(false);
+    }
+  };
+
+  const handleRemoveProctor = async (scheduleId: string, proctorId: string, label: string) => {
+    const confirmed = await showDeleteConfirm(`penugasan pengawas ${label}`);
+    if (!confirmed) return;
+    const { error } = await supabase
+      .from("exam_proctors")
+      .delete()
+      .match({ schedule_id: scheduleId, proctor_id: proctorId });
+    if (error) {
+      showError("Gagal Mencabut Tugas", error.message);
+    } else {
+      showSuccess("Tugas Dicabut", "Penugasan pengawas berhasil dihapus.");
+      qc.invalidateQueries({ queryKey: ["admin-proctors"] });
+    }
   };
 
   // ==========================================
-  // 6. BANK SOAL
+  // 5. BANK SOAL (CRUD + FILTER KELAS & MAPEL)
   // ==========================================
   const [filterClassId, setFilterClassId] = useState<string>("all");
   const [filterSubjectId, setFilterSubjectId] = useState<string>("all");
+  const [filterQuestionKind, setFilterQuestionKind] = useState<"all" | "pg" | "esai">("all");
+  const [questionSearch, setQuestionSearch] = useState("");
 
   const { data: allQuestions = [], isLoading: loadingQuestions } = useQuery({
     queryKey: ["admin-questions", filterClassId, filterSubjectId],
@@ -449,10 +671,147 @@ export function AdminDashboardPage() {
     },
   });
 
+  const filteredQuestions = useMemo(() => {
+    return allQuestions.filter((q: any) => {
+      const matchKind = filterQuestionKind === "all" || q.kind === filterQuestionKind;
+      const s = questionSearch.trim().toLowerCase();
+      const matchSearch = !s || q.question?.toLowerCase().includes(s);
+      return matchKind && matchSearch;
+    });
+  }, [allQuestions, filterQuestionKind, questionSearch]);
+
+  // Form Tambah Soal
+  const [isAddingQuestion, setIsAddingQuestion] = useState(false);
+  const [newQClassId, setNewQClassId] = useState("");
+  const [newQSubjectId, setNewQSubjectId] = useState("");
+  const [newQKind, setNewQKind] = useState<"pg" | "esai">("pg");
+  const [newQText, setNewQText] = useState("");
+  const [newQOpts, setNewQOpts] = useState<string[]>(["", "", "", ""]);
+  const [newQAnswer, setNewQAnswer] = useState(0);
+  const [savingQuestion, setSavingQuestion] = useState(false);
+
+  const handleCreateQuestion = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newQClassId || !newQSubjectId || !newQText.trim()) {
+      showWarning("Data Belum Lengkap", "Pilih kelas, mata pelajaran, dan ketik pertanyaan.");
+      return;
+    }
+    if (newQKind === "pg" && newQOpts.some((o) => !o.trim())) {
+      showWarning("Opsi Belum Lengkap", "Harap isi semua 4 pilihan jawaban untuk soal PG.");
+      return;
+    }
+
+    setSavingQuestion(true);
+    const insertPayload =
+      newQKind === "pg"
+        ? {
+            class_id: newQClassId,
+            subject_id: newQSubjectId,
+            kind: "pg" as const,
+            question: newQText.trim(),
+            options: newQOpts.map((o) => o.trim()),
+            answer: newQAnswer,
+            created_by: user?.id,
+          }
+        : {
+            class_id: newQClassId,
+            subject_id: newQSubjectId,
+            kind: "esai" as const,
+            question: newQText.trim(),
+            options: null,
+            answer: null,
+            created_by: user?.id,
+          };
+
+    const { error } = await supabase.from("questions").insert(insertPayload);
+    setSavingQuestion(false);
+
+    if (error) {
+      showError("Gagal Menyimpan Soal", error.message);
+    } else {
+      showSuccess("Soal Ditambahkan", "Soal baru berhasil disimpan ke bank soal!");
+      setNewQText("");
+      setNewQOpts(["", "", "", ""]);
+      setNewQAnswer(0);
+      setIsAddingQuestion(false);
+      qc.invalidateQueries({ queryKey: ["admin-questions"] });
+    }
+  };
+
+  // Edit Soal Modal State
+  const [editingQuestion, setEditingQuestion] = useState<any | null>(null);
+  const [editQClassId, setEditQClassId] = useState("");
+  const [editQSubjectId, setEditQSubjectId] = useState("");
+  const [editQKind, setEditQKind] = useState<"pg" | "esai">("pg");
+  const [editQText, setEditQText] = useState("");
+  const [editQOpts, setEditQOpts] = useState<string[]>(["", "", "", ""]);
+  const [editQAnswer, setEditQAnswer] = useState(0);
+  const [updatingQuestion, setUpdatingQuestion] = useState(false);
+
+  const openEditQuestionModal = (q: any) => {
+    setEditingQuestion(q);
+    setEditQClassId(q.class_id);
+    setEditQSubjectId(q.subject_id);
+    setEditQKind(q.kind);
+    setEditQText(q.question);
+    setEditQOpts(Array.isArray(q.options) && q.options.length >= 4 ? q.options : ["", "", "", ""]);
+    setEditQAnswer(typeof q.answer === "number" ? q.answer : 0);
+  };
+
+  const handleUpdateQuestion = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingQuestion) return;
+    if (!editQClassId || !editQSubjectId || !editQText.trim()) {
+      showWarning("Data Belum Lengkap", "Pilih kelas, mata pelajaran, dan ketik pertanyaan.");
+      return;
+    }
+    if (editQKind === "pg" && editQOpts.some((o) => !o.trim())) {
+      showWarning("Opsi Belum Lengkap", "Harap isi semua 4 pilihan jawaban untuk soal PG.");
+      return;
+    }
+
+    setUpdatingQuestion(true);
+    const updatePayload =
+      editQKind === "pg"
+        ? {
+            class_id: editQClassId,
+            subject_id: editQSubjectId,
+            kind: "pg" as const,
+            question: editQText.trim(),
+            options: editQOpts.map((o) => o.trim()),
+            answer: editQAnswer,
+          }
+        : {
+            class_id: editQClassId,
+            subject_id: editQSubjectId,
+            kind: "esai" as const,
+            question: editQText.trim(),
+            options: null,
+            answer: null,
+          };
+
+    const { error } = await supabase.from("questions").update(updatePayload).eq("id", editingQuestion.id);
+    setUpdatingQuestion(false);
+
+    if (error) {
+      showError("Gagal Memperbarui Soal", error.message);
+    } else {
+      showSuccess("Soal Diperbarui", "Soal berhasil diperbarui!");
+      setEditingQuestion(null);
+      qc.invalidateQueries({ queryKey: ["admin-questions"] });
+    }
+  };
+
   const handleDeleteQuestion = async (id: string) => {
-    if (!confirm("Hapus soal ini?")) return;
-    await supabase.from("questions").delete().eq("id", id);
-    qc.invalidateQueries({ queryKey: ["admin-questions"] });
+    const confirmed = await showDeleteConfirm("soal ujian ini");
+    if (!confirmed) return;
+    const { error } = await supabase.from("questions").delete().eq("id", id);
+    if (error) {
+      showError("Gagal Menghapus Soal", error.message);
+    } else {
+      showSuccess("Soal Dihapus", "Soal berhasil dihapus dari bank soal.");
+      qc.invalidateQueries({ queryKey: ["admin-questions"] });
+    }
   };
 
   const signOut = async () => {
@@ -481,11 +840,11 @@ export function AdminDashboardPage() {
       {/* Navigasi Tab Menu */}
       <div className="flex flex-wrap gap-2 border-b pb-3">
         {[
-          { id: "schedules", label: "Pemetaan Jadwal Ujian", desc: "Kelas, Mapel & Ruangan" },
-          { id: "students", label: "Input & Pemetaan Murid", desc: "Input NIS & Kelas Murid" },
-          { id: "proctors", label: "Jadwal Pengawas", desc: "Penugasan Ruangan" },
-          { id: "users", label: "Manajemen Pengguna", desc: "Guru & Pengawas" },
-          { id: "questions", label: "Bank Semua Soal", desc: "CRUD per Ruang/Mapel" },
+          { id: "schedules", label: "Pemetaan Jadwal Ujian", desc: "Filter Kelas & Mapel" },
+          { id: "students", label: "Input & Pemetaan Murid", desc: "CRUD Siswa & Kelas" },
+          { id: "proctors", label: "Jadwal Pengawas", desc: "Penugasan & Filter Kelas" },
+          { id: "users", label: "Manajemen Pengguna", desc: "Filter Peran & CRUD Staf" },
+          { id: "questions", label: "Bank Semua Soal", desc: "CRUD Soal PG & Esai" },
         ].map((tab) => (
           <button
             key={tab.id}
@@ -502,11 +861,14 @@ export function AdminDashboardPage() {
         ))}
       </div>
 
-      {/* TAB 1: PEMETAAN JADWAL UJIAN */}
+      {/* ============================================================== */}
+      {/* TAB 1: PEMETAAN JADWAL UJIAN (CRUD + FILTER KELAS & MAPEL)    */}
+      {/* ============================================================== */}
       {activeTab === "schedules" && (
         <div className="grid gap-6 lg:grid-cols-3">
+          {/* Form Buat Jadwal */}
           <div className="rounded-3xl border-2 border-border bg-card p-5 shadow-pop space-y-4">
-            <h2 className="text-lg font-bold">Buat Jadwal Ujian Murid</h2>
+            <h2 className="text-lg font-bold">Buat Jadwal Ujian Baru</h2>
             <p className="text-xs text-muted-foreground">
               Petakan kelas dan mata pelajaran ke waktu ujian dan ruangan.
             </p>
@@ -522,7 +884,7 @@ export function AdminDashboardPage() {
                   <option value="">-- Pilih Kelas --</option>
                   {classes.map((c) => (
                     <option key={c.id} value={c.id}>
-                      {c.name}
+                      Kelas {c.name}
                     </option>
                   ))}
                 </select>
@@ -573,6 +935,8 @@ export function AdminDashboardPage() {
                   <input
                     type="number"
                     required
+                    min={5}
+                    max={300}
                     value={schedDuration}
                     onChange={(e) => setSchedDuration(e.target.value)}
                     className={input}
@@ -600,17 +964,59 @@ export function AdminDashboardPage() {
             </form>
           </div>
 
+          {/* List Jadwal dengan Filter Kelas & Mapel */}
           <div className="lg:col-span-2 space-y-3">
-            <h2 className="text-lg font-bold">Daftar Jadwal Ujian Aktif ({schedules.length})</h2>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-lg font-bold">Daftar Jadwal Ujian ({filteredSchedules.length})</h2>
+            </div>
+
+            {/* Filter Bar */}
+            <div className="flex flex-wrap items-center gap-2 rounded-2xl border-2 border-border bg-card p-3 text-xs shadow-sm">
+              <span className="font-bold">Filter:</span>
+              <select
+                value={filterSchedClassId}
+                onChange={(e) => setFilterSchedClassId(e.target.value)}
+                className="rounded-xl border border-input bg-background px-3 py-1.5 text-xs outline-none"
+              >
+                <option value="all">Semua Kelas</option>
+                {classes.map((c) => (
+                  <option key={c.id} value={c.id}>Kelas {c.name}</option>
+                ))}
+              </select>
+
+              <select
+                value={filterSchedSubjectId}
+                onChange={(e) => setFilterSchedSubjectId(e.target.value)}
+                className="rounded-xl border border-input bg-background px-3 py-1.5 text-xs outline-none"
+              >
+                <option value="all">Semua Mata Pelajaran</option>
+                {subjects.map((s) => (
+                  <option key={s.id} value={s.id}>{s.name}</option>
+                ))}
+              </select>
+
+              <input
+                type="text"
+                placeholder="Cari ruang / token..."
+                value={scheduleSearch}
+                onChange={(e) => setScheduleSearch(e.target.value)}
+                className="flex-1 rounded-xl border border-input bg-background px-3 py-1.5 text-xs outline-none min-w-[120px]"
+              />
+            </div>
+
             {loadingSchedules ? (
               <p className="text-sm text-muted-foreground">Memuat jadwal…</p>
+            ) : filteredSchedules.length === 0 ? (
+              <div className="rounded-2xl bg-muted p-6 text-center text-muted-foreground text-xs">
+                Tidak ada jadwal ujian yang cocok dengan filter.
+              </div>
             ) : (
               <div className="grid gap-3">
-                {schedules.map((s: any) => (
+                {filteredSchedules.map((s: any) => (
                   <div key={s.id} className="rounded-2xl border-2 border-border bg-card p-4 flex flex-wrap items-center justify-between gap-3 shadow-sm">
                     <div>
                       <div className="flex items-center gap-2">
-                        <span className="font-bold text-base">{s.classes?.name}</span>
+                        <span className="font-bold text-base">Kelas {s.classes?.name}</span>
                         <span className="text-xs bg-muted px-2.5 py-0.5 rounded-full font-semibold">{s.subjects?.name}</span>
                       </div>
                       <p className="text-xs text-muted-foreground mt-1">
@@ -626,12 +1032,20 @@ export function AdminDashboardPage() {
                         <span className="text-[10px] text-muted-foreground block font-bold">Token Sesi</span>
                         <span className="font-mono font-black text-base tracking-widest text-primary">{s.access_token}</span>
                       </div>
-                      <button
-                        onClick={() => handleDeleteSchedule(s.id)}
-                        className="text-xs font-semibold text-destructive hover:underline p-1"
-                      >
-                        Hapus
-                      </button>
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => openEditScheduleModal(s)}
+                          className="rounded-lg border border-input px-2.5 py-1 text-xs font-semibold hover:bg-muted"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          onClick={() => handleDeleteSchedule(s.id, `Kelas ${s.classes?.name} - ${s.subjects?.name}`)}
+                          className="rounded-lg border border-destructive/30 text-destructive px-2.5 py-1 text-xs font-semibold hover:bg-destructive/10"
+                        >
+                          Hapus
+                        </button>
+                      </div>
                     </div>
                   </div>
                 ))}
@@ -641,13 +1055,135 @@ export function AdminDashboardPage() {
         </div>
       )}
 
-      {/* TAB 2: INPUT & PEMETAAN SISWA (NIS & KELAS) */}
+      {/* MODAL EDIT JADWAL UJIAN */}
+      {editingSchedule && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-md rounded-3xl border-2 border-border bg-card p-6 shadow-pop space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-bold">Edit Jadwal Ujian</h2>
+              <button onClick={() => setEditingSchedule(null)} className="text-xs text-muted-foreground hover:text-foreground">
+                Tutup
+              </button>
+            </div>
+            <form onSubmit={handleUpdateSchedule} className="space-y-3">
+              <label className="block text-xs font-semibold">
+                Kelas
+                <select
+                  required
+                  value={editSchedClassId}
+                  onChange={(e) => setEditSchedClassId(e.target.value)}
+                  className={input}
+                >
+                  {classes.map((c) => (
+                    <option key={c.id} value={c.id}>Kelas {c.name}</option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="block text-xs font-semibold">
+                Mata Pelajaran
+                <select
+                  required
+                  value={editSchedSubjectId}
+                  onChange={(e) => setEditSchedSubjectId(e.target.value)}
+                  className={input}
+                >
+                  {subjects.map((s) => (
+                    <option key={s.id} value={s.id}>{s.name}</option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="block text-xs font-semibold">
+                Waktu Mulai
+                <input
+                  type="datetime-local"
+                  required
+                  value={editSchedStartsAt}
+                  onChange={(e) => setEditSchedStartsAt(e.target.value)}
+                  className={input}
+                />
+              </label>
+
+              <label className="block text-xs font-semibold">
+                Waktu Berakhir
+                <input
+                  type="datetime-local"
+                  required
+                  value={editSchedEndsAt}
+                  onChange={(e) => setEditSchedEndsAt(e.target.value)}
+                  className={input}
+                />
+              </label>
+
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block text-xs font-semibold">
+                  Durasi (Menit)
+                  <input
+                    type="number"
+                    required
+                    min={5}
+                    max={300}
+                    value={editSchedDuration}
+                    onChange={(e) => setEditSchedDuration(e.target.value)}
+                    className={input}
+                  />
+                </label>
+                <label className="block text-xs font-semibold">
+                  Ruang Ujian
+                  <input
+                    type="text"
+                    required
+                    value={editSchedRoom}
+                    onChange={(e) => setEditSchedRoom(e.target.value)}
+                    className={input}
+                  />
+                </label>
+              </div>
+
+              <label className="block text-xs font-semibold">
+                Token Akses Masuk
+                <input
+                  type="text"
+                  required
+                  maxLength={10}
+                  value={editSchedToken}
+                  onChange={(e) => setEditSchedToken(e.target.value)}
+                  className={`${input} font-mono tracking-widest uppercase font-bold`}
+                />
+              </label>
+
+              <div className="flex gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingSchedule(null)}
+                  className="w-1/2 rounded-xl border border-input py-2 text-xs font-bold"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={updatingSched}
+                  className="w-1/2 rounded-xl bg-primary text-primary-foreground py-2 text-xs font-bold"
+                >
+                  {updatingSched ? "Menyimpan…" : "Simpan Perubahan"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================== */}
+      {/* TAB 2: INPUT & PEMETAAN SISWA (CRUD LENGKAP)                   */}
+      {/* ============================================================== */}
       {activeTab === "students" && (
         <div className="grid gap-6 lg:grid-cols-3">
+          {/* Form Tambah Siswa */}
           <div className="rounded-3xl border-2 border-border bg-card p-5 shadow-pop space-y-4">
-            <h2 className="text-lg font-bold">Pemetaan Siswa ke Kelas</h2>
+            <h2 className="text-lg font-bold">Input & Pemetaan Siswa</h2>
             <p className="text-xs text-muted-foreground">
-              Cukup masukkan NIS. Jika siswa sudah terdaftar, nama akan otomatis terambil dari database dan Anda tinggal memilih kelas tujuan.
+              Ketikkan NIS. Jika siswa sudah ada, nama otomatis muncul untuk dipindahkan ke kelas tujuan.
             </p>
             <form onSubmit={handleAddStudent} className="space-y-3">
               <div>
@@ -660,7 +1196,7 @@ export function AdminDashboardPage() {
                     required
                     value={studentNis}
                     onChange={(e) => setStudentNis(e.target.value)}
-                    placeholder="Ketik NIS (contoh: 1004)"
+                    placeholder="Contoh: 1004"
                     className={input}
                   />
                   {lookingUpNis && (
@@ -685,18 +1221,13 @@ export function AdminDashboardPage() {
                   required
                   value={studentName}
                   onChange={(e) => setStudentName(e.target.value)}
-                  placeholder={lookingUpNis ? "Mencari nama siswa..." : "Nama Siswa (otomatis / manual)"}
+                  placeholder={lookingUpNis ? "Mencari nama..." : "Nama Lengkap Siswa"}
                   className={`${input} ${isExistingStudent ? "bg-muted/40 font-semibold" : ""}`}
                 />
-                <p className="text-[11px] text-muted-foreground mt-1">
-                  {isExistingStudent
-                    ? "Nama terambil otomatis dari database. Bisa diubah jika perlu koreksi."
-                    : "Jika NIS baru, silakan ketikkan nama siswa untuk pertama kali."}
-                </p>
               </div>
 
               <label className="block text-xs font-semibold">
-                Pilih Kelas Tujuan Ujian
+                Pilih Kelas Siswa
                 <select
                   required
                   value={studentClassId}
@@ -706,7 +1237,7 @@ export function AdminDashboardPage() {
                   <option value="">-- Pilih Kelas Siswa --</option>
                   {classes.map((c) => (
                     <option key={c.id} value={c.id}>
-                      {c.name}
+                      Kelas {c.name}
                     </option>
                   ))}
                 </select>
@@ -720,48 +1251,76 @@ export function AdminDashboardPage() {
                 {savingStudent
                   ? "Menyimpan…"
                   : isExistingStudent
-                  ? "Simpan & Petakan Kelas Siswa"
-                  : "Daftarkan & Petakan Siswa"}
+                  ? "Simpan & Petakan Kelas"
+                  : "Daftarkan Siswa Baru"}
               </button>
             </form>
           </div>
 
+          {/* List Siswa dengan Search & Filter */}
           <div className="lg:col-span-2 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-lg font-bold">Daftar Siswa Terdaftar ({students.length})</h2>
-              <div className="flex items-center gap-2 text-xs">
-                <span>Filter:</span>
-                <select
-                  value={studentFilterClass}
-                  onChange={(e) => setStudentFilterClass(e.target.value)}
-                  className="rounded-xl border border-input bg-background px-3 py-1 text-xs outline-none"
-                >
-                  <option value="all">Semua Kelas</option>
-                  {classes.map((c) => (
-                    <option key={c.id} value={c.id}>{c.name}</option>
-                  ))}
-                </select>
-              </div>
+              <h2 className="text-lg font-bold">Daftar Siswa Terdaftar ({filteredStudents.length})</h2>
+            </div>
+
+            {/* Filter Bar */}
+            <div className="flex flex-wrap items-center gap-2 rounded-2xl border-2 border-border bg-card p-3 text-xs shadow-sm">
+              <span className="font-bold">Filter Kelas:</span>
+              <select
+                value={studentFilterClass}
+                onChange={(e) => setStudentFilterClass(e.target.value)}
+                className="rounded-xl border border-input bg-background px-3 py-1.5 text-xs outline-none"
+              >
+                <option value="all">Semua Kelas</option>
+                {classes.map((c) => (
+                  <option key={c.id} value={c.id}>Kelas {c.name}</option>
+                ))}
+              </select>
+
+              <input
+                type="text"
+                placeholder="Cari nama atau NIS siswa..."
+                value={studentSearch}
+                onChange={(e) => setStudentSearch(e.target.value)}
+                className="flex-1 rounded-xl border border-input bg-background px-3 py-1.5 text-xs outline-none min-w-[150px]"
+              />
             </div>
 
             {loadingStudents ? (
               <p className="text-sm text-muted-foreground">Memuat data siswa…</p>
+            ) : filteredStudents.length === 0 ? (
+              <div className="rounded-2xl bg-muted p-6 text-center text-muted-foreground text-xs">
+                Tidak ada data siswa yang cocok dengan filter atau pencarian.
+              </div>
             ) : (
               <div className="grid gap-2 sm:grid-cols-2">
-                {students.map((st: any) => (
+                {filteredStudents.map((st: any) => (
                   <div key={st.id} className="rounded-2xl border-2 border-border bg-card p-3.5 flex items-center justify-between gap-2 shadow-sm">
                     <div>
                       <p className="font-bold text-sm">{st.name}</p>
                       <p className="text-xs text-muted-foreground">
                         NIS: <b>{st.nis}</b> · Kelas: <b>{st.classes?.name}</b>
                       </p>
+                      {!st.is_active && (
+                        <span className="text-[10px] bg-destructive/10 text-destructive px-1.5 py-0.5 rounded font-bold">
+                          Nonaktif
+                        </span>
+                      )}
                     </div>
-                    <button
-                      onClick={() => handleDeleteStudent(st.id, st.name)}
-                      className="text-xs font-semibold text-destructive hover:underline"
-                    >
-                      Hapus
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => openEditStudentModal(st)}
+                        className="text-xs font-semibold text-primary hover:underline"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        onClick={() => handleDeleteStudent(st.id, st.name)}
+                        className="text-xs font-semibold text-destructive hover:underline"
+                      >
+                        Hapus
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -770,13 +1329,94 @@ export function AdminDashboardPage() {
         </div>
       )}
 
-      {/* TAB 3: PENUGASAN PENGAWAS RUANGAN */}
+      {/* MODAL EDIT DATA SISWA */}
+      {editingStudent && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-md rounded-3xl border-2 border-border bg-card p-6 shadow-pop space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-bold">Edit Data Siswa</h2>
+              <button onClick={() => setEditingStudent(null)} className="text-xs text-muted-foreground hover:text-foreground">
+                Tutup
+              </button>
+            </div>
+            <form onSubmit={handleUpdateStudent} className="space-y-3">
+              <label className="block text-xs font-semibold">
+                Nomor Induk Siswa (NIS)
+                <input
+                  type="text"
+                  required
+                  value={editStudentNis}
+                  onChange={(e) => setEditStudentNis(e.target.value)}
+                  className={input}
+                />
+              </label>
+
+              <label className="block text-xs font-semibold">
+                Nama Lengkap Siswa
+                <input
+                  type="text"
+                  required
+                  value={editStudentName}
+                  onChange={(e) => setEditStudentName(e.target.value)}
+                  className={input}
+                />
+              </label>
+
+              <label className="block text-xs font-semibold">
+                Kelas
+                <select
+                  required
+                  value={editStudentClassId}
+                  onChange={(e) => setEditStudentClassId(e.target.value)}
+                  className={input}
+                >
+                  {classes.map((c) => (
+                    <option key={c.id} value={c.id}>Kelas {c.name}</option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="flex items-center gap-2 text-xs font-semibold pt-1 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={editStudentActive}
+                  onChange={(e) => setEditStudentActive(e.target.checked)}
+                  className="rounded border-input text-primary focus:ring-ring w-4 h-4"
+                />
+                Status Siswa Aktif Mengikuti Ujian
+              </label>
+
+              <div className="flex gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingStudent(null)}
+                  className="w-1/2 rounded-xl border border-input py-2 text-xs font-bold"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={updatingStudent}
+                  className="w-1/2 rounded-xl bg-primary text-primary-foreground py-2 text-xs font-bold"
+                >
+                  {updatingStudent ? "Menyimpan…" : "Simpan Perubahan"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================== */}
+      {/* TAB 3: PENUGASAN PENGAWAS (CRUD + FILTER KELAS YANG DIJAGA)   */}
+      {/* ============================================================== */}
       {activeTab === "proctors" && (
         <div className="grid gap-6 lg:grid-cols-3">
+          {/* Form Plot Pengawas */}
           <div className="rounded-3xl border-2 border-border bg-card p-5 shadow-pop space-y-4">
-            <h2 className="text-lg font-bold">Tugaskan Pengawas</h2>
+            <h2 className="text-lg font-bold">Tugaskan Pengawas Ruangan</h2>
             <p className="text-xs text-muted-foreground">
-              Petakan petugas pengawas (guru atau pegawai lain) ke ruang ujian.
+              Petakan petugas pengawas (guru atau pegawai) ke jadwal ujian yang aktif.
             </p>
             <form onSubmit={handleAssignProctor} className="space-y-3">
               <label className="block text-xs font-semibold">
@@ -790,7 +1430,7 @@ export function AdminDashboardPage() {
                   <option value="">-- Pilih Jadwal --</option>
                   {schedules.map((s: any) => (
                     <option key={s.id} value={s.id}>
-                      {s.classes?.name} · {s.subjects?.name} ({s.room})
+                      Kelas {s.classes?.name} · {s.subjects?.name} ({s.room})
                     </option>
                   ))}
                 </select>
@@ -807,7 +1447,7 @@ export function AdminDashboardPage() {
                   <option value="">-- Pilih Pengawas --</option>
                   {profiles.map((p) => (
                     <option key={p.id} value={p.id}>
-                      {p.full_name} ({p.role})
+                      {p.full_name} ({p.role.toUpperCase()})
                     </option>
                   ))}
                 </select>
@@ -823,33 +1463,144 @@ export function AdminDashboardPage() {
             </form>
           </div>
 
+          {/* List Pengawas dengan Filter Kelas yang Dijaga */}
           <div className="lg:col-span-2 space-y-3">
-            <h2 className="text-lg font-bold">Daftar Pengawas Ruang Terplot ({proctors.length})</h2>
-            <div className="grid gap-2">
-              {proctors.map((pr: any, idx: number) => (
-                <div key={idx} className="rounded-2xl border-2 border-border bg-card p-4 flex items-center justify-between gap-3 shadow-sm">
-                  <div>
-                    <span className="font-bold text-sm block">{pr.profiles?.full_name}</span>
-                    <span className="text-xs text-muted-foreground">
-                      Menjaga: <b>{pr.exam_schedules?.classes?.name}</b> · {pr.exam_schedules?.subjects?.name} (Ruang: {pr.exam_schedules?.room})
-                    </span>
-                  </div>
-                  <button
-                    onClick={() => handleRemoveProctor(pr.schedule_id, pr.proctor_id)}
-                    className="text-xs font-semibold text-destructive hover:underline"
-                  >
-                    Cabut Tugas
-                  </button>
-                </div>
-              ))}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-lg font-bold">Daftar Pengawas Ruang ({filteredProctors.length})</h2>
             </div>
+
+            {/* Filter Bar */}
+            <div className="flex flex-wrap items-center gap-2 rounded-2xl border-2 border-border bg-card p-3 text-xs shadow-sm">
+              <span className="font-bold">Filter Kelas Dijaga:</span>
+              <select
+                value={filterProctorClassId}
+                onChange={(e) => setFilterProctorClassId(e.target.value)}
+                className="rounded-xl border border-input bg-background px-3 py-1.5 text-xs outline-none"
+              >
+                <option value="all">Semua Kelas</option>
+                {classes.map((c) => (
+                  <option key={c.id} value={c.id}>Kelas {c.name}</option>
+                ))}
+              </select>
+
+              <input
+                type="text"
+                placeholder="Cari pengawas / mapel / ruang..."
+                value={filterProctorSearch}
+                onChange={(e) => setFilterProctorSearch(e.target.value)}
+                className="flex-1 rounded-xl border border-input bg-background px-3 py-1.5 text-xs outline-none min-w-[150px]"
+              />
+            </div>
+
+            {filteredProctors.length === 0 ? (
+              <div className="rounded-2xl bg-muted p-6 text-center text-muted-foreground text-xs">
+                Tidak ada data penugasan pengawas yang cocok.
+              </div>
+            ) : (
+              <div className="grid gap-2">
+                {filteredProctors.map((pr: any, idx: number) => {
+                  const label = `${pr.profiles?.full_name} di Kelas ${pr.exam_schedules?.classes?.name}`;
+                  return (
+                    <div key={idx} className="rounded-2xl border-2 border-border bg-card p-4 flex flex-wrap items-center justify-between gap-3 shadow-sm">
+                      <div>
+                        <span className="font-bold text-sm block">{pr.profiles?.full_name}</span>
+                        <span className="text-xs text-muted-foreground">
+                          Menjaga: <b>Kelas {pr.exam_schedules?.classes?.name}</b> · {pr.exam_schedules?.subjects?.name} (Ruang: {pr.exam_schedules?.room})
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => openEditProctorModal(pr)}
+                          className="rounded-lg border border-input px-2.5 py-1 text-xs font-semibold hover:bg-muted"
+                        >
+                          Ubah Tugas
+                        </button>
+                        <button
+                          onClick={() => handleRemoveProctor(pr.schedule_id, pr.proctor_id, label)}
+                          className="rounded-lg border border-destructive/30 text-destructive px-2.5 py-1 text-xs font-semibold hover:bg-destructive/10"
+                        >
+                          Cabut Tugas
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       )}
 
-      {/* TAB 4: MANAJEMEN PENGGUNA */}
+      {/* MODAL EDIT PENUGASAN PENGAWAS */}
+      {editingProctor && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-md rounded-3xl border-2 border-border bg-card p-6 shadow-pop space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-bold">Ubah Penugasan Pengawas</h2>
+              <button onClick={() => setEditingProctor(null)} className="text-xs text-muted-foreground hover:text-foreground">
+                Tutup
+              </button>
+            </div>
+            <form onSubmit={handleUpdateProctor} className="space-y-3">
+              <label className="block text-xs font-semibold">
+                Jadwal Ruangan Ujian
+                <select
+                  required
+                  value={editAssignScheduleId}
+                  onChange={(e) => setEditAssignScheduleId(e.target.value)}
+                  className={input}
+                >
+                  {schedules.map((s: any) => (
+                    <option key={s.id} value={s.id}>
+                      Kelas {s.classes?.name} · {s.subjects?.name} ({s.room})
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="block text-xs font-semibold">
+                Petugas Pengawas
+                <select
+                  required
+                  value={editAssignProctorId}
+                  onChange={(e) => setEditAssignProctorId(e.target.value)}
+                  className={input}
+                >
+                  {profiles.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.full_name} ({p.role.toUpperCase()})
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <div className="flex gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingProctor(null)}
+                  className="w-1/2 rounded-xl border border-input py-2 text-xs font-bold"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={updatingProctor}
+                  className="w-1/2 rounded-xl bg-primary text-primary-foreground py-2 text-xs font-bold"
+                >
+                  {updatingProctor ? "Menyimpan…" : "Simpan Perubahan"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================== */}
+      {/* TAB 4: MANAJEMEN PENGGUNA (FILTER PERAN & CRUD USER)           */}
+      {/* ============================================================== */}
       {activeTab === "users" && (
         <div className="grid gap-6 lg:grid-cols-3">
+          {/* Form Registrasi Pengguna */}
           <div className="rounded-3xl border-2 border-border bg-card p-5 shadow-pop space-y-4">
             <h2 className="text-lg font-bold">Daftarkan Pengguna Baru</h2>
             <form onSubmit={handleCreateUser} className="space-y-3">
@@ -924,8 +1675,6 @@ export function AdminDashboardPage() {
                 </label>
               )}
 
-              {userMsg && <p className="text-xs font-semibold text-primary">{userMsg}</p>}
-
               <button
                 type="submit"
                 disabled={creatingUser}
@@ -936,45 +1685,91 @@ export function AdminDashboardPage() {
             </form>
           </div>
 
+          {/* List Pengguna dengan Filter Peran */}
           <div className="lg:col-span-2 space-y-3">
-            <h2 className="text-lg font-bold">Daftar Akun Terdaftar ({profiles.length})</h2>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {profiles.map((p) => {
-                const taughtClass = classes.find((c) => c.homeroom_teacher_id === p.id);
-                return (
-                  <div key={p.id} className="rounded-2xl border-2 border-border bg-card p-4 space-y-2 flex flex-col justify-between shadow-sm">
-                    <div>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-sm truncate">{p.full_name}</span>
-                        <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] font-bold text-secondary-foreground uppercase">
-                          {p.role}
-                        </span>
-                      </div>
-                      <p className="text-xs text-muted-foreground truncate">{p.email}</p>
-                      {p.role === "guru" && (
-                        <p className="text-xs font-medium text-primary mt-1">
-                          Guru: <b>{taughtClass ? `Kelas ${taughtClass.name}` : "Belum dipetakan ke kelas"}</b>
-                        </p>
-                      )}
-                    </div>
-                    <div className="flex items-center justify-end gap-2 pt-2 border-t">
-                      <button
-                        onClick={() => openEditModal(p)}
-                        className="text-xs font-semibold text-primary hover:underline"
-                      >
-                        Edit / Petakan
-                      </button>
-                      <button
-                        onClick={() => handleDeleteUser(p.id, p.full_name)}
-                        className="text-xs font-semibold text-destructive hover:underline"
-                      >
-                        Hapus Akun
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-lg font-bold">Daftar Akun Pengguna ({filteredProfiles.length})</h2>
             </div>
+
+            {/* Filter Peran & Pencarian */}
+            <div className="flex flex-wrap items-center gap-2 rounded-2xl border-2 border-border bg-card p-3 text-xs shadow-sm">
+              <span className="font-bold">Filter Peran:</span>
+              <div className="flex flex-wrap gap-1">
+                {[
+                  { id: "all", label: "Semua Peran" },
+                  { id: "admin", label: "Administrator" },
+                  { id: "guru", label: "Guru Kelas" },
+                  { id: "pegawai", label: "Pengawas / Pegawai" },
+                ].map((r) => (
+                  <button
+                    key={r.id}
+                    type="button"
+                    onClick={() => setFilterUserRole(r.id as any)}
+                    className={`rounded-xl px-2.5 py-1 font-semibold transition ${
+                      filterUserRole === r.id
+                        ? "bg-primary text-primary-foreground"
+                        : "bg-muted text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {r.label}
+                  </button>
+                ))}
+              </div>
+
+              <input
+                type="text"
+                placeholder="Cari nama atau email..."
+                value={searchUser}
+                onChange={(e) => setSearchUser(e.target.value)}
+                className="flex-1 rounded-xl border border-input bg-background px-3 py-1.5 text-xs outline-none min-w-[150px] ml-auto"
+              />
+            </div>
+
+            {loadingProfiles ? (
+              <p className="text-sm text-muted-foreground">Memuat data pengguna…</p>
+            ) : filteredProfiles.length === 0 ? (
+              <div className="rounded-2xl bg-muted p-6 text-center text-muted-foreground text-xs">
+                Tidak ada akun pengguna yang cocok dengan filter ini.
+              </div>
+            ) : (
+              <div className="grid gap-2 sm:grid-cols-2">
+                {filteredProfiles.map((p) => {
+                  const taughtClass = classes.find((c) => c.homeroom_teacher_id === p.id);
+                  return (
+                    <div key={p.id} className="rounded-2xl border-2 border-border bg-card p-4 space-y-2 flex flex-col justify-between shadow-sm">
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-sm truncate">{p.full_name}</span>
+                          <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] font-bold text-secondary-foreground uppercase">
+                            {p.role}
+                          </span>
+                        </div>
+                        <p className="text-xs text-muted-foreground truncate">{p.email}</p>
+                        {p.role === "guru" && (
+                          <p className="text-xs font-medium text-primary mt-1">
+                            Guru: <b>{taughtClass ? `Kelas ${taughtClass.name}` : "Belum dipetakan ke kelas"}</b>
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex items-center justify-end gap-2 pt-2 border-t">
+                        <button
+                          onClick={() => openEditUserModal(p)}
+                          className="text-xs font-semibold text-primary hover:underline"
+                        >
+                          Edit / Petakan
+                        </button>
+                        <button
+                          onClick={() => handleDeleteUser(p.id, p.full_name)}
+                          className="text-xs font-semibold text-destructive hover:underline"
+                        >
+                          Hapus Akun
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -982,7 +1777,7 @@ export function AdminDashboardPage() {
       {/* MODAL EDIT & PEMETAAN RUANG GURU */}
       {editingUser && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-3xl border-2 border-border bg-card p-6 shadow-pop space-y-4">
+          <div className="w-full max-w-md rounded-3xl border-2 border-border bg-card p-6 shadow-pop space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-bold">Edit Akun & Pemetaan Ruang</h2>
               <button onClick={() => setEditingUser(null)} className="text-xs text-muted-foreground hover:text-foreground">
@@ -1065,76 +1860,116 @@ export function AdminDashboardPage() {
         </div>
       )}
 
-      {/* TAB 5: BANK SOAL */}
+      {/* ============================================================== */}
+      {/* TAB 5: BANK SOAL (CRUD LENGKAP & FILTER KELAS / MAPEL)         */}
+      {/* ============================================================== */}
       {activeTab === "questions" && (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center gap-3 rounded-2xl border-2 border-border bg-card p-4 shadow-sm">
-            <span className="text-xs font-bold">Filter Soal:</span>
-            <select
-              value={filterClassId}
-              onChange={(e) => setFilterClassId(e.target.value)}
-              className="rounded-xl border border-input bg-background px-3 py-1.5 text-xs outline-none"
-            >
-              <option value="all">Semua Kelas</option>
-              {classes.map((c) => (
-                <option key={c.id} value={c.id}>{c.name}</option>
-              ))}
-            </select>
+          {/* Header & Filter Bank Soal */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-border bg-card p-4 shadow-sm">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="font-bold">Filter:</span>
+              <select
+                value={filterClassId}
+                onChange={(e) => setFilterClassId(e.target.value)}
+                className="rounded-xl border border-input bg-background px-3 py-1.5 text-xs outline-none"
+              >
+                <option value="all">Semua Kelas</option>
+                {classes.map((c) => (
+                  <option key={c.id} value={c.id}>Kelas {c.name}</option>
+                ))}
+              </select>
 
-            <select
-              value={filterSubjectId}
-              onChange={(e) => setFilterSubjectId(e.target.value)}
-              className="rounded-xl border border-input bg-background px-3 py-1.5 text-xs outline-none"
+              <select
+                value={filterSubjectId}
+                onChange={(e) => setFilterSubjectId(e.target.value)}
+                className="rounded-xl border border-input bg-background px-3 py-1.5 text-xs outline-none"
+              >
+                <option value="all">Semua Mata Pelajaran</option>
+                {subjects.map((s) => (
+                  <option key={s.id} value={s.id}>{s.name}</option>
+                ))}
+              </select>
+
+              <select
+                value={filterQuestionKind}
+                onChange={(e) => setFilterQuestionKind(e.target.value as any)}
+                className="rounded-xl border border-input bg-background px-3 py-1.5 text-xs outline-none"
+              >
+                <option value="all">Semua Jenis (PG & Esai)</option>
+                <option value="pg">Pilihan Ganda Saja</option>
+                <option value="esai">Esai Saja</option>
+              </select>
+
+              <input
+                type="text"
+                placeholder="Cari teks pertanyaan..."
+                value={questionSearch}
+                onChange={(e) => setQuestionSearch(e.target.value)}
+                className="rounded-xl border border-input bg-background px-3 py-1.5 text-xs outline-none min-w-[150px]"
+              />
+            </div>
+
+            <button
+              onClick={() => setIsAddingQuestion(true)}
+              className={`${btn} bg-primary text-primary-foreground`}
             >
-              <option value="all">Semua Mata Pelajaran</option>
-              {subjects.map((s) => (
-                <option key={s.id} value={s.id}>{s.name}</option>
-              ))}
-            </select>
+              + Tambah Soal Manual
+            </button>
           </div>
 
           {loadingQuestions ? (
             <p className="text-sm text-muted-foreground">Memuat bank soal…</p>
-          ) : allQuestions.length === 0 ? (
-            <div className="rounded-2xl bg-muted p-6 text-center text-muted-foreground">
+          ) : filteredQuestions.length === 0 ? (
+            <div className="rounded-2xl bg-muted p-8 text-center text-muted-foreground text-sm">
               Tidak ada soal yang ditemukan pada filter ini.
             </div>
           ) : (
             <div className="space-y-3">
-              {allQuestions.map((q: any, idx: number) => (
+              {filteredQuestions.map((q: any, idx: number) => (
                 <div key={q.id} className="rounded-2xl border-2 border-border bg-card p-4 space-y-2 shadow-sm">
                   <div className="flex items-start justify-between gap-3">
                     <div>
                       <div className="flex items-center gap-2 mb-1">
-                        <span className="rounded-full bg-primary/10 text-primary px-2 py-0.5 text-[11px] font-bold">
-                          {q.classes?.name}
+                        <span className="rounded-full bg-primary/10 text-primary px-2.5 py-0.5 text-[11px] font-bold">
+                          Kelas {q.classes?.name}
                         </span>
-                        <span className="rounded-full bg-secondary text-secondary-foreground px-2 py-0.5 text-[11px] font-bold">
+                        <span className="rounded-full bg-secondary text-secondary-foreground px-2.5 py-0.5 text-[11px] font-bold">
                           {q.subjects?.name}
                         </span>
-                        <span className="text-xs text-muted-foreground uppercase font-semibold">
-                          ({q.kind})
+                        <span className={`text-[10px] px-2 py-0.5 rounded font-bold uppercase ${q.kind === "pg" ? "bg-blue-500/10 text-blue-600" : "bg-purple-500/10 text-purple-600"}`}>
+                          {q.kind === "pg" ? "Pilihan Ganda" : "Esai"}
                         </span>
                       </div>
                       <p className="font-semibold text-sm">{idx + 1}. {q.question}</p>
                     </div>
-                    <button
-                      onClick={() => handleDeleteQuestion(q.id)}
-                      className="text-xs font-semibold text-destructive hover:underline shrink-0"
-                    >
-                      Hapus
-                    </button>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        onClick={() => openEditQuestionModal(q)}
+                        className="rounded-lg border border-input px-2.5 py-1 text-xs font-semibold hover:bg-muted"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        onClick={() => handleDeleteQuestion(q.id)}
+                        className="rounded-lg border border-destructive/30 text-destructive px-2.5 py-1 text-xs font-semibold hover:bg-destructive/10"
+                      >
+                        Hapus
+                      </button>
+                    </div>
                   </div>
 
-                  {q.kind === "pg" && q.options && (
-                    <div className="grid grid-cols-2 gap-2 text-xs pt-1">
+                  {q.kind === "pg" && Array.isArray(q.options) && (
+                    <div className="grid grid-cols-2 gap-2 text-xs pt-2">
                       {q.options.map((opt: string, optIdx: number) => {
                         const isAnswer = optIdx === q.answer;
                         return (
                           <div
                             key={optIdx}
-                            className={`p-1.5 rounded-lg border ${
-                              isAnswer ? "border-emerald-500 bg-emerald-500/10 font-bold text-emerald-700 dark:text-emerald-300" : "border-border"
+                            className={`p-2 rounded-xl border ${
+                              isAnswer
+                                ? "border-emerald-500 bg-emerald-500/10 font-bold text-emerald-700 dark:text-emerald-300"
+                                : "border-border"
                             }`}
                           >
                             {String.fromCharCode(65 + optIdx)}. {opt} {isAnswer && "✓"}
@@ -1147,6 +1982,270 @@ export function AdminDashboardPage() {
               ))}
             </div>
           )}
+        </div>
+      )}
+
+      {/* MODAL TAMBAH SOAL MANUAL */}
+      {isAddingQuestion && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-lg rounded-3xl border-2 border-border bg-card p-6 shadow-pop space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-bold">Tambah Soal Ujian Baru</h2>
+              <button onClick={() => setIsAddingQuestion(false)} className="text-xs text-muted-foreground hover:text-foreground">
+                Tutup
+              </button>
+            </div>
+            <form onSubmit={handleCreateQuestion} className="space-y-3">
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block text-xs font-semibold">
+                  Kelas
+                  <select
+                    required
+                    value={newQClassId}
+                    onChange={(e) => setNewQClassId(e.target.value)}
+                    className={input}
+                  >
+                    <option value="">-- Pilih Kelas --</option>
+                    {classes.map((c) => (
+                      <option key={c.id} value={c.id}>Kelas {c.name}</option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="block text-xs font-semibold">
+                  Mata Pelajaran
+                  <select
+                    required
+                    value={newQSubjectId}
+                    onChange={(e) => setNewQSubjectId(e.target.value)}
+                    className={input}
+                  >
+                    <option value="">-- Pilih Mapel --</option>
+                    {subjects.map((s) => (
+                      <option key={s.id} value={s.id}>{s.name}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              <label className="block text-xs font-semibold">
+                Jenis Soal
+                <div className="flex gap-2 mt-1">
+                  <button
+                    type="button"
+                    onClick={() => setNewQKind("pg")}
+                    className={`flex-1 rounded-xl py-2 text-xs font-bold border-2 transition ${
+                      newQKind === "pg" ? "border-primary bg-primary text-primary-foreground" : "border-border"
+                    }`}
+                  >
+                    Pilihan Ganda (PG)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNewQKind("esai")}
+                    className={`flex-1 rounded-xl py-2 text-xs font-bold border-2 transition ${
+                      newQKind === "esai" ? "border-primary bg-primary text-primary-foreground" : "border-border"
+                    }`}
+                  >
+                    Esai
+                  </button>
+                </div>
+              </label>
+
+              <label className="block text-xs font-semibold">
+                Teks Pertanyaan
+                <textarea
+                  required
+                  rows={3}
+                  value={newQText}
+                  onChange={(e) => setNewQText(e.target.value)}
+                  placeholder="Ketik pertanyaan ujian di sini..."
+                  className={input}
+                />
+              </label>
+
+              {newQKind === "pg" && (
+                <div className="space-y-2 pt-1 border-t">
+                  <span className="text-xs font-bold block">Pilihan Jawaban & Kunci:</span>
+                  {["A", "B", "C", "D"].map((label, idx) => (
+                    <div key={label} className="flex items-center gap-2">
+                      <input
+                        type="radio"
+                        name="newCorrectAnswer"
+                        checked={newQAnswer === idx}
+                        onChange={() => setNewQAnswer(idx)}
+                        className="w-4 h-4 text-primary"
+                        title={`Pilih sebagai kunci jawaban benar (${label})`}
+                      />
+                      <span className="font-bold text-xs w-4">{label}.</span>
+                      <input
+                        type="text"
+                        required
+                        value={newQOpts[idx]}
+                        onChange={(e) => {
+                          const updated = [...newQOpts];
+                          updated[idx] = e.target.value;
+                          setNewQOpts(updated);
+                        }}
+                        placeholder={`Jawaban opsi ${label}`}
+                        className={input}
+                      />
+                    </div>
+                  ))}
+                  <p className="text-[11px] text-muted-foreground">
+                    * Klik radio button di sebelah kiri opsi yang merupakan kunci jawaban benar.
+                  </p>
+                </div>
+              )}
+
+              <div className="flex gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsAddingQuestion(false)}
+                  className="w-1/2 rounded-xl border border-input py-2 text-xs font-bold"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingQuestion}
+                  className="w-1/2 rounded-xl bg-primary text-primary-foreground py-2 text-xs font-bold"
+                >
+                  {savingQuestion ? "Menyimpan…" : "Simpan Soal"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL EDIT SOAL */}
+      {editingQuestion && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-lg rounded-3xl border-2 border-border bg-card p-6 shadow-pop space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-bold">Edit Soal Ujian</h2>
+              <button onClick={() => setEditingQuestion(null)} className="text-xs text-muted-foreground hover:text-foreground">
+                Tutup
+              </button>
+            </div>
+            <form onSubmit={handleUpdateQuestion} className="space-y-3">
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block text-xs font-semibold">
+                  Kelas
+                  <select
+                    required
+                    value={editQClassId}
+                    onChange={(e) => setEditQClassId(e.target.value)}
+                    className={input}
+                  >
+                    {classes.map((c) => (
+                      <option key={c.id} value={c.id}>Kelas {c.name}</option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="block text-xs font-semibold">
+                  Mata Pelajaran
+                  <select
+                    required
+                    value={editQSubjectId}
+                    onChange={(e) => setEditQSubjectId(e.target.value)}
+                    className={input}
+                  >
+                    {subjects.map((s) => (
+                      <option key={s.id} value={s.id}>{s.name}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              <label className="block text-xs font-semibold">
+                Jenis Soal
+                <div className="flex gap-2 mt-1">
+                  <button
+                    type="button"
+                    onClick={() => setEditQKind("pg")}
+                    className={`flex-1 rounded-xl py-2 text-xs font-bold border-2 transition ${
+                      editQKind === "pg" ? "border-primary bg-primary text-primary-foreground" : "border-border"
+                    }`}
+                  >
+                    Pilihan Ganda (PG)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditQKind("esai")}
+                    className={`flex-1 rounded-xl py-2 text-xs font-bold border-2 transition ${
+                      editQKind === "esai" ? "border-primary bg-primary text-primary-foreground" : "border-border"
+                    }`}
+                  >
+                    Esai
+                  </button>
+                </div>
+              </label>
+
+              <label className="block text-xs font-semibold">
+                Teks Pertanyaan
+                <textarea
+                  required
+                  rows={3}
+                  value={editQText}
+                  onChange={(e) => setEditQText(e.target.value)}
+                  className={input}
+                />
+              </label>
+
+              {editQKind === "pg" && (
+                <div className="space-y-2 pt-1 border-t">
+                  <span className="text-xs font-bold block">Pilihan Jawaban & Kunci:</span>
+                  {["A", "B", "C", "D"].map((label, idx) => (
+                    <div key={label} className="flex items-center gap-2">
+                      <input
+                        type="radio"
+                        name="editCorrectAnswer"
+                        checked={editQAnswer === idx}
+                        onChange={() => setEditQAnswer(idx)}
+                        className="w-4 h-4 text-primary"
+                        title={`Pilih sebagai kunci jawaban benar (${label})`}
+                      />
+                      <span className="font-bold text-xs w-4">{label}.</span>
+                      <input
+                        type="text"
+                        required
+                        value={editQOpts[idx] || ""}
+                        onChange={(e) => {
+                          const updated = [...editQOpts];
+                          updated[idx] = e.target.value;
+                          setEditQOpts(updated);
+                        }}
+                        className={input}
+                      />
+                    </div>
+                  ))}
+                  <p className="text-[11px] text-muted-foreground">
+                    * Klik radio button di sebelah kiri opsi yang merupakan kunci jawaban benar.
+                  </p>
+                </div>
+              )}
+
+              <div className="flex gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingQuestion(null)}
+                  className="w-1/2 rounded-xl border border-input py-2 text-xs font-bold"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={updatingQuestion}
+                  className="w-1/2 rounded-xl bg-primary text-primary-foreground py-2 text-xs font-bold"
+                >
+                  {updatingQuestion ? "Menyimpan…" : "Simpan Perubahan"}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
     </main>

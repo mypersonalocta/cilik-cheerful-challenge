@@ -20,6 +20,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { showConfirm } from "@/lib/swal";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -615,8 +616,14 @@ function IndexExamPage() {
                       </button>
                     ) : (
                       <button
-                        onClick={() => {
-                          if (confirm("Apakah Anda yakin ingin menyelesaikan ujian ini? Pastikan seluruh soal telah dijawab.")) {
+                        onClick={async () => {
+                          const confirmed = await showConfirm(
+                            "Selesaikan Ujian?",
+                            "Apakah Anda yakin ingin menyelesaikan ujian ini? Pastikan seluruh soal telah dijawab dengan teliti.",
+                            "Ya, Kumpulkan Ujian",
+                            "Periksa Kembali"
+                          );
+                          if (confirmed) {
                             handleFinishExam();
                           }
                         }}

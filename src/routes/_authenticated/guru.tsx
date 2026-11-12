@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { WordImport } from "@/components/WordImport";
+import { showSuccess, showError, showDeleteConfirm } from "@/lib/swal";
 
 export const Route = createFileRoute("/_authenticated/guru")({
   beforeLoad: async ({ context }: any) => {
@@ -133,11 +134,13 @@ export function GuruPage() {
 
   // Hapus Soal
   const handleRemove = async (id: string) => {
-    if (!confirm("Apakah Anda yakin ingin menghapus soal ini?")) return;
+    const confirmed = await showDeleteConfirm("soal ujian ini");
+    if (!confirmed) return;
     const { error } = await supabase.from("questions").delete().eq("id", id);
     if (error) {
-      alert("Gagal menghapus soal.");
+      showError("Gagal menghapus soal", error.message);
     } else {
+      showSuccess("Soal Berhasil Dihapus");
       qc.invalidateQueries({ queryKey });
     }
   };

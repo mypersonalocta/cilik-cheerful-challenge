@@ -2,6 +2,7 @@ import { createFileRoute, Link, useNavigate, redirect } from "@tanstack/react-ro
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { showSuccess, showError, showConfirm } from "@/lib/swal";
 
 export const Route = createFileRoute("/_authenticated/pengawas")({
   beforeLoad: async ({ context }: any) => {
@@ -90,9 +91,10 @@ export function PengawasPage() {
       });
       if (error) throw error;
       setActionMsg(`Token sesi berhasil diperbarui: ${data}`);
+      showSuccess("Token Diperbarui", `Token baru: ${data}`);
       qc.invalidateQueries({ queryKey: ["pengawas-schedules"] });
     } catch (err: any) {
-      alert(`Gagal merotasi token: ${err.message}`);
+      showError("Gagal Merotasi Token", err.message);
     } finally {
       setRotating(false);
     }
@@ -100,13 +102,19 @@ export function PengawasPage() {
 
   // Buka Kunci Siswa Langsung oleh Pengawas
   const handleDirectUnlock = async (sessionId: string, studentName: string) => {
-    if (!confirm(`Buka kunci ujian untuk siswa ${studentName}?`)) return;
+    const confirmed = await showConfirm(
+      "Buka Kunci Ujian",
+      `Apakah Anda yakin ingin membuka kunci ujian untuk siswa "${studentName}"?`,
+      "Ya, Buka Kunci"
+    );
+    if (!confirmed) return;
     try {
       const { error } = await supabase.rpc("proctor_unlock", { p_session: sessionId });
       if (error) throw error;
+      showSuccess("Ujian Terbuka", `Kunci ujian siswa ${studentName} berhasil dibuka.`);
       qc.invalidateQueries({ queryKey: ["pengawas-sessions", currentSchedule?.id] });
     } catch (err: any) {
-      alert(`Gagal membuka kunci: ${err.message}`);
+      showError("Gagal Membuka Kunci", err.message);
     }
   };
 

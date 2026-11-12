@@ -2,6 +2,7 @@ import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { showSuccess, showError, showWarning } from "@/lib/swal";
 
 export const Route = createFileRoute("/_authenticated/guru_/nilai")({
   beforeLoad: async ({ context }: any) => {
@@ -84,7 +85,7 @@ export function NilaiPage() {
   // 3. Export Data ke Format Excel (.xls / CSV)
   const handleExportExcel = () => {
     if (sessions.length === 0) {
-      alert("Tidak ada data untuk diexport.");
+      showWarning("Data Kosong", "Tidak ada data riwayat ujian untuk diekspor.");
       return;
     }
 
@@ -267,10 +268,11 @@ function SubmissionCard({ session, onSaved }: { session: any; onSaved: () => voi
         p_scores: numericScores,
       });
       if (error) throw error;
-      alert("Nilai esai berhasil disimpan dan nilai akhir telah diperbarui!");
+      showSuccess("Nilai Disimpan", "Nilai esai berhasil disimpan dan nilai akhir telah otomatis diperbarui!");
       onSaved();
     } catch (e: any) {
       setErr(`Gagal menyimpan nilai: ${e.message}`);
+      showError("Gagal Menyimpan Nilai", e.message);
     } finally {
       setSaving(false);
     }
