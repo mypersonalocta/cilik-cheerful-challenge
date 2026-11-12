@@ -27,7 +27,7 @@ const chip = (on: boolean) =>
     on ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-border bg-card hover:border-primary"
   }`;
 
-export function GuruPage() {
+function GuruPage() {
   const { user } = Route.useRouteContext() as { user: any };
   const qc = useQueryClient();
   const navigate = useNavigate();

@@ -41,6 +41,30 @@ export async function loginStudentWithNisAndToken(
   const cleanNis = nis.trim();
   const cleanToken = token.trim().toUpperCase();
 
+  // Validasi pola format NIS dan Token untuk cegah injeksi
+  if (!/^[0-9A-Za-z.\-]{3,30}$/.test(cleanNis)) {
+    return { success: false, error: "Format NIS tidak valid." };
+  }
+  if (!/^[0-9A-Z]{3,12}$/.test(cleanToken)) {
+    return { success: false, error: "Format token tidak valid." };
+  }
+
+  // Proteksi Brute-Force: Maksimal 10 kegagalan login dalam 5 menit terakhir untuk NIS ini
+  const fiveMinAgo = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+  const { count: failedAttempts } = await admin
+    .from("student_login_attempts")
+    .select("id", { count: "exact", head: true })
+    .eq("nis", cleanNis)
+    .eq("success", false)
+    .gte("attempted_at", fiveMinAgo);
+
+  if ((failedAttempts ?? 0) >= 10) {
+    return {
+      success: false,
+      error: "Terlalu banyak percobaan login gagal untuk NIS ini. Harap tunggu beberapa menit sebelum mencoba lagi.",
+    };
+  }
+
   // 1. Ambil data siswa
   const { data: student, error: studentErr } = await admin
     .from("students")
@@ -242,7 +266,7 @@ export async function saveStudentAnswer(
 
   const { data: sess } = await admin
     .from("exam_sessions")
-    .select("id, status, answers")
+    .select("id, status, answers, question_ids, deadline_at")
     .eq("id", secretRow.session_id)
     .single();
 
@@ -250,8 +274,21 @@ export async function saveStudentAnswer(
     return { success: false, error: "Sesi ujian sedang terkunci atau sudah selesai." };
   }
 
+  // Validasi batas waktu pengerjaan ujian (toleransi clock drift 10 detik)
+  if (sess.deadline_at && Date.now() > new Date(sess.deadline_at).getTime() + 10000) {
+    return { success: false, error: "Waktu ujian telah berakhir." };
+  }
+
+  // Validasi ID Soal terdaftar di sesi ujian siswa
+  if (sess.question_ids && !sess.question_ids.includes(questionId)) {
+    return { success: false, error: "Soal tidak terdaftar pada sesi ujian ini." };
+  }
+
+  // Sanitasi jawaban: jika teks esai, batasi maksimal 5000 karakter
+  const sanitizedAnswer = typeof answer === "string" ? answer.slice(0, 5000) : answer;
+
   const currentAnswers = (sess.answers as Record<string, number | string>) || {};
-  currentAnswers[questionId] = answer;
+  currentAnswers[questionId] = sanitizedAnswer;
 
   const { error } = await admin
     .from("exam_sessions")

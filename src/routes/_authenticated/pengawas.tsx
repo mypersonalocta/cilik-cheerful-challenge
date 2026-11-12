@@ -22,7 +22,7 @@ export const Route = createFileRoute("/_authenticated/pengawas")({
 
 const btn = "rounded-xl px-4 py-2 font-bold transition active:translate-y-0.5 disabled:opacity-50 text-sm";
 
-export function PengawasPage() {
+function PengawasPage() {
   const { user } = Route.useRouteContext() as { user: any };
   const qc = useQueryClient();
   const navigate = useNavigate();

@@ -2,22 +2,52 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
 /**
+ * Helper Keamanan: Memverifikasi bahwa pemanggil adalah Administrator aktif
+ */
+async function verifyAdminAuth() {
+  const { getRequest } = await import("@tanstack/react-start/server");
+  const req = getRequest();
+  const authHeader = req?.headers.get("authorization");
+  if (!authHeader?.startsWith("Bearer ")) {
+    throw new Error("Akses ditolak: Token autentikasi tidak tersedia.");
+  }
+  const token = authHeader.replace("Bearer ", "").trim();
+  const { getSupabaseAdmin } = await import("@/server/supabase-admin");
+  const admin = getSupabaseAdmin();
+  const { data: userAuth, error: authErr } = await admin.auth.getUser(token);
+  if (authErr || !userAuth?.user) {
+    throw new Error("Akses ditolak: Sesi tidak sah.");
+  }
+  const { data: profile } = await admin
+    .from("profiles")
+    .select("role")
+    .eq("id", userAuth.user.id)
+    .single();
+  if (profile?.role !== "admin") {
+    throw new Error("Akses ditolak: Hanya administrator yang diizinkan mengelola pengguna.");
+  }
+  return userAuth.user;
+}
+
+/**
  * Server Function: Membuat Akun Pengguna Baru (Guru/Pengawas/Admin)
- * Prioritas 1: Gunakan Supabase Admin Auth jika SERVICE_ROLE_KEY tersedia.
- * Prioritas 2 (Fallback): Gunakan SQL RPC `admin_create_user` langsung.
+ * Terproteksi: Hanya dapat dipanggil oleh sesi Administrator terautentikasi
  */
 export const adminCreateUserFn = createServerFn({ method: "POST" })
   .validator((data: unknown) =>
     z
       .object({
-        email: z.string().email("Format email tidak valid"),
-        password: z.string().min(6, "Password minimal 6 karakter"),
-        fullName: z.string().min(1, "Nama lengkap wajib diisi"),
+        email: z.string().email("Format email tidak valid").max(100),
+        password: z.string().min(6, "Password minimal 6 karakter").max(100),
+        fullName: z.string().min(1, "Nama lengkap wajib diisi").max(120),
         role: z.enum(["admin", "guru", "pegawai"]),
       })
       .parse(data)
   )
   .handler(async ({ data }) => {
+    // Verifikasi izin administrator pemanggil
+    await verifyAdminAuth();
+
     const { getSupabaseAdmin } = await import("@/server/supabase-admin");
     const admin = getSupabaseAdmin();
 
@@ -68,16 +98,20 @@ export const adminCreateUserFn = createServerFn({ method: "POST" })
 
 /**
  * Server Function: Hapus Pengguna
+ * Terproteksi: Hanya dapat dipanggil oleh sesi Administrator terautentikasi
  */
 export const adminDeleteUserFn = createServerFn({ method: "POST" })
   .validator((data: unknown) =>
     z
       .object({
-        userId: z.string().uuid(),
+        userId: z.string().uuid("ID Pengguna tidak valid"),
       })
       .parse(data)
   )
   .handler(async ({ data }) => {
+    // Verifikasi izin administrator pemanggil
+    await verifyAdminAuth();
+
     const { getSupabaseAdmin } = await import("@/server/supabase-admin");
     const admin = getSupabaseAdmin();
 
@@ -107,4 +141,3 @@ export const adminDeleteUserFn = createServerFn({ method: "POST" })
 
     return { success: true };
   });
-
