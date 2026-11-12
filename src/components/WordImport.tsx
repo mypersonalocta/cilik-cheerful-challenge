@@ -88,32 +88,42 @@ export function WordImport({
     if (!drafts?.length) return;
     if (missing > 0) { setErr(`${missing} soal belum lengkap (kunci jawaban atau pilihan kosong). Lengkapi atau hapus dulu.`); return; }
     setErr(null); setBusy("save");
-    const rows = drafts.map((d) =>
-      draftKind === "pg"
-        ? {
-            class_id: classId,
-            subject_id: subjectId,
-            kind: "pg" as const,
-            question: d.question.trim(),
-            options: d.options.map((o) => o.trim()),
-            answer: d.answer,
-            image_url: d.image_url || null,
-            option_images: d.option_images || null,
-          }
-        : {
-            class_id: classId,
-            subject_id: subjectId,
-            kind: "esai" as const,
-            question: d.question.trim(),
-            options: null,
-            answer: null,
-            image_url: d.image_url || null,
-            option_images: null,
-          },
-    );
+    const rows = drafts.map((d) => {
+      const row: any =
+        draftKind === "pg"
+          ? {
+              class_id: classId,
+              subject_id: subjectId,
+              kind: "pg" as const,
+              question: d.question.trim(),
+              options: d.options.map((o) => o.trim()),
+              answer: d.answer,
+            }
+          : {
+              class_id: classId,
+              subject_id: subjectId,
+              kind: "esai" as const,
+              question: d.question.trim(),
+              options: null,
+              answer: null,
+            };
+      if (d.image_url) row.image_url = d.image_url;
+      if (draftKind === "pg" && d.option_images?.some(Boolean)) {
+        row.option_images = d.option_images;
+      }
+      return row;
+    });
     const { error } = await supabase.from("questions").insert(rows);
     setBusy(null);
-    if (error) { console.error(error); setErr("Gagal menyimpan soal. Pastikan akun Anda memiliki izin."); return; }
+    if (error) {
+      console.error(error);
+      if (error.message.includes("image_url") || error.message.includes("schema cache")) {
+        setErr("Kolom gambar belum ada di database Supabase. Silakan jalankan file supabase/TAMBAH_KOLOM_GAMBAR_SOAL.sql di Supabase SQL Editor.");
+      } else {
+        setErr("Gagal menyimpan soal. Pastikan akun Anda memiliki izin.");
+      }
+      return;
+    }
     setMsg(`${rows.length} soal berhasil ditambahkan ke ${className} · ${subjectName}.`);
     setDrafts(null);
     onSaved();

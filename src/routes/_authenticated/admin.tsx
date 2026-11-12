@@ -858,8 +858,6 @@ function AdminDashboardPage() {
           question: newQText.trim(),
           options: newQOpts.map((o) => o.trim()),
           answer: newQAnswer,
-          image_url: newQImageUrl || null,
-          option_images: newQOptionImages.some(Boolean) ? newQOptionImages : null,
           created_by: user?.id,
         }
         : {
@@ -869,16 +867,27 @@ function AdminDashboardPage() {
           question: newQText.trim(),
           options: null,
           answer: null,
-          image_url: newQImageUrl || null,
-          option_images: null,
           created_by: user?.id,
         };
+
+    if (newQImageUrl) {
+      insertPayload.image_url = newQImageUrl;
+    }
+    if (newQKind === "pg" && newQOptionImages.some(Boolean)) {
+      insertPayload.option_images = newQOptionImages;
+    }
 
     const { error } = await supabase.from("questions").insert(insertPayload);
     setSavingQuestion(false);
 
     if (error) {
-      if (error.message.includes("column") && error.message.includes("does not exist")) {
+      const isColumnErr =
+        error.message.includes("image_url") ||
+        error.message.includes("option_images") ||
+        error.message.includes("schema cache") ||
+        (error.message.includes("column") && error.message.includes("does not exist"));
+
+      if (isColumnErr) {
         showError("Perlu Migrasi Database", "Kolom gambar belum ada di database. Silakan jalankan file supabase/TAMBAH_KOLOM_GAMBAR_SOAL.sql di Supabase SQL Editor.");
       } else {
         showError("Gagal Menyimpan Soal", error.message);
@@ -945,8 +954,6 @@ function AdminDashboardPage() {
           question: editQText.trim(),
           options: editQOpts.map((o) => o.trim()),
           answer: editQAnswer,
-          image_url: editQImageUrl || null,
-          option_images: editQOptionImages.some(Boolean) ? editQOptionImages : null,
         }
         : {
           class_id: editQClassId,
@@ -955,15 +962,35 @@ function AdminDashboardPage() {
           question: editQText.trim(),
           options: null,
           answer: null,
-          image_url: editQImageUrl || null,
-          option_images: null,
         };
+
+    if (editQImageUrl !== undefined) {
+      if (editQImageUrl) {
+        updatePayload.image_url = editQImageUrl;
+      } else if (editingQuestion.image_url) {
+        updatePayload.image_url = null;
+      }
+    }
+
+    if (editQKind === "pg") {
+      if (editQOptionImages.some(Boolean)) {
+        updatePayload.option_images = editQOptionImages;
+      } else if (editingQuestion.option_images) {
+        updatePayload.option_images = null;
+      }
+    }
 
     const { error } = await supabase.from("questions").update(updatePayload).eq("id", editingQuestion.id);
     setUpdatingQuestion(false);
 
     if (error) {
-      if (error.message.includes("column") && error.message.includes("does not exist")) {
+      const isColumnErr =
+        error.message.includes("image_url") ||
+        error.message.includes("option_images") ||
+        error.message.includes("schema cache") ||
+        (error.message.includes("column") && error.message.includes("does not exist"));
+
+      if (isColumnErr) {
         showError("Perlu Migrasi Database", "Kolom gambar belum ada di database. Silakan jalankan file supabase/TAMBAH_KOLOM_GAMBAR_SOAL.sql di Supabase SQL Editor.");
       } else {
         showError("Gagal Memperbarui Soal", error.message);
