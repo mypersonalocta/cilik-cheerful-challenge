@@ -1,9 +1,9 @@
 import { createFileRoute, Link, useNavigate, redirect } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { WordImport } from "@/components/WordImport";
-import { showSuccess, showError, showDeleteConfirm } from "@/lib/swal";
+import { showSuccess, showError, showWarning, showDeleteConfirm } from "@/lib/swal";
 
 export const Route = createFileRoute("/_authenticated/guru")({
   beforeLoad: async ({ context }: any) => {
@@ -33,7 +33,7 @@ export function GuruPage() {
   const navigate = useNavigate();
 
   // 1. Ambil daftar kelas yang diampu oleh guru ini
-  const { data: allClasses = [], isLoading: loadingClasses } = useQuery({
+  const { data: allClasses = [] } = useQuery({
     queryKey: ["classes"],
     queryFn: async () => {
       const { data, error } = await supabase.from("classes").select("*").order("grade").order("section");
@@ -70,8 +70,19 @@ export function GuruPage() {
   const [qText, setQText] = useState("");
   const [opts, setOpts] = useState(["", "", "", ""]);
   const [answer, setAnswer] = useState(0);
-  const [err, setErr] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  // Filter & Search Soal
+  const [filterKind, setFilterKind] = useState<"all" | "pg" | "esai">("all");
+  const [searchQuestion, setSearchQuestion] = useState("");
+
+  // Edit Soal State
+  const [editingQuestion, setEditingQuestion] = useState<any | null>(null);
+  const [editQKind, setEditQKind] = useState<"pg" | "esai">("pg");
+  const [editQText, setEditQText] = useState("");
+  const [editQOpts, setEditQOpts] = useState<string[]>(["", "", "", ""]);
+  const [editQAnswer, setEditQAnswer] = useState(0);
+  const [updatingQuestion, setUpdatingQuestion] = useState(false);
 
   // 3. Query Soal sesuai kelas dan mapel terpilih
   const queryKey = ["questions", activeClass?.id, activeSubject?.id];
@@ -90,57 +101,127 @@ export function GuruPage() {
     },
   });
 
-  // Simpan Soal Manual
+  const filteredQuestions = useMemo(() => {
+    return questionList.filter((it: any) => {
+      const matchKind = filterKind === "all" || it.kind === filterKind;
+      const s = searchQuestion.trim().toLowerCase();
+      const matchSearch = !s || it.question?.toLowerCase().includes(s);
+      return matchKind && matchSearch;
+    });
+  }, [questionList, filterKind, searchQuestion]);
+
+  // Simpan Soal Manual (Create)
   const handleAddQuestion = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeClass || !activeSubject) return;
-    setErr(null);
 
-    if (!qText.trim()) return setErr("Tuliskan pertanyaan soal.");
-    if (kind === "pg" && opts.some((o) => !o.trim())) return setErr("Lengkapi semua opsi pilihan jawaban.");
+    if (!qText.trim()) {
+      showWarning("Pertanyaan Kosong", "Tuliskan pertanyaan soal.");
+      return;
+    }
+    if (kind === "pg" && opts.some((o) => !o.trim())) {
+      showWarning("Opsi Belum Lengkap", "Lengkapi semua 4 opsi pilihan jawaban.");
+      return;
+    }
 
     setSaving(true);
-    const { error } = await supabase.from("questions").insert(
+    const insertPayload =
       kind === "pg"
         ? {
             class_id: activeClass.id,
             subject_id: activeSubject.id,
-            kind: "pg",
+            kind: "pg" as const,
             question: qText.trim(),
             options: opts.map((o) => o.trim()),
             answer,
+            created_by: user?.id,
           }
         : {
             class_id: activeClass.id,
             subject_id: activeSubject.id,
-            kind: "esai",
+            kind: "esai" as const,
             question: qText.trim(),
             options: null,
             answer: null,
-          }
-    );
+            created_by: user?.id,
+          };
+
+    const { error } = await supabase.from("questions").insert(insertPayload);
     setSaving(false);
 
     if (error) {
       console.error(error);
-      return setErr("Gagal menyimpan soal. Pastikan Anda memiliki hak akses.");
+      showError("Gagal Menyimpan Soal", error.message || "Pastikan Anda memiliki hak akses.");
+      return;
     }
 
+    showSuccess("Soal Ditambahkan", "Soal baru berhasil disimpan ke bank soal!");
     setQText("");
     setOpts(["", "", "", ""]);
     setAnswer(0);
     qc.invalidateQueries({ queryKey });
   };
 
-  // Hapus Soal
+  // Buka Modal Edit Soal
+  const openEditModal = (q: any) => {
+    setEditingQuestion(q);
+    setEditQKind(q.kind);
+    setEditQText(q.question);
+    setEditQOpts(Array.isArray(q.options) && q.options.length >= 4 ? q.options : ["", "", "", ""]);
+    setEditQAnswer(typeof q.answer === "number" ? q.answer : 0);
+  };
+
+  // Simpan Perubahan Soal (Update)
+  const handleUpdateQuestion = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingQuestion) return;
+
+    if (!editQText.trim()) {
+      showWarning("Pertanyaan Kosong", "Tuliskan pertanyaan soal.");
+      return;
+    }
+    if (editQKind === "pg" && editQOpts.some((o) => !o.trim())) {
+      showWarning("Opsi Belum Lengkap", "Lengkapi semua 4 opsi pilihan jawaban.");
+      return;
+    }
+
+    setUpdatingQuestion(true);
+    const updatePayload =
+      editQKind === "pg"
+        ? {
+            kind: "pg" as const,
+            question: editQText.trim(),
+            options: editQOpts.map((o) => o.trim()),
+            answer: editQAnswer,
+          }
+        : {
+            kind: "esai" as const,
+            question: editQText.trim(),
+            options: null,
+            answer: null,
+          };
+
+    const { error } = await supabase.from("questions").update(updatePayload).eq("id", editingQuestion.id);
+    setUpdatingQuestion(false);
+
+    if (error) {
+      showError("Gagal Memperbarui Soal", error.message);
+    } else {
+      showSuccess("Soal Diperbarui", "Perubahan soal ujian berhasil disimpan!");
+      setEditingQuestion(null);
+      qc.invalidateQueries({ queryKey });
+    }
+  };
+
+  // Hapus Soal (Delete)
   const handleRemove = async (id: string) => {
     const confirmed = await showDeleteConfirm("soal ujian ini");
     if (!confirmed) return;
     const { error } = await supabase.from("questions").delete().eq("id", id);
     if (error) {
-      showError("Gagal menghapus soal", error.message);
+      showError("Gagal Menghapus Soal", error.message);
     } else {
-      showSuccess("Soal Berhasil Dihapus");
+      showSuccess("Soal Dihapus", "Soal berhasil dihapus dari bank soal.");
       qc.invalidateQueries({ queryKey });
     }
   };
@@ -164,10 +245,10 @@ export function GuruPage() {
           <p className="text-xs text-muted-foreground">{user?.email}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Link to="/guru/nilai" className="rounded-xl bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground">
+          <Link to="/guru/nilai" className="rounded-xl bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90 transition">
             Rekap Nilai & Export
           </Link>
-          <button onClick={signOut} className="rounded-xl border-2 border-border bg-card px-3 py-2 text-sm font-semibold">
+          <button onClick={signOut} className="rounded-xl border-2 border-border bg-card px-3 py-2 text-sm font-semibold hover:bg-muted transition">
             Keluar
           </button>
         </div>
@@ -190,7 +271,7 @@ export function GuruPage() {
               onClick={() => setSelectedClassId(c.id)}
               className={chip((activeClass?.id || "") === c.id)}
             >
-              {c.name}
+              Kelas {c.name}
             </button>
           ))}
         </div>
@@ -221,16 +302,16 @@ export function GuruPage() {
         />
       )}
 
-      {/* Form Tambah Soal Manual */}
+      {/* Form Tambah Soal Manual (Create) */}
       {activeClass && activeSubject && (
         <form onSubmit={handleAddQuestion} className="space-y-4 rounded-3xl border-2 border-border bg-card p-5 shadow-pop">
           <h2 className="text-xl font-bold">
-            Tambah Soal Manual · {activeClass.name} ({activeSubject.name})
+            Tambah Soal Manual · Kelas {activeClass.name} ({activeSubject.name})
           </h2>
 
           <div className="grid grid-cols-2 gap-2">
             <button type="button" onClick={() => setKind("pg")} className={chip(kind === "pg")}>
-              Pilihan Ganda
+              Pilihan Ganda (PG)
             </button>
             <button type="button" onClick={() => setKind("esai")} className={chip(kind === "esai")}>
               Esai / Uraian
@@ -238,7 +319,7 @@ export function GuruPage() {
           </div>
 
           <label className="block font-semibold">
-            Pertanyaan
+            Teks Pertanyaan
             <textarea
               rows={3}
               required
@@ -250,25 +331,29 @@ export function GuruPage() {
           </label>
 
           {kind === "esai" ? (
-            <p className="text-sm text-muted-foreground bg-muted p-3 rounded-xl">
+            <p className="text-sm text-muted-foreground bg-muted p-3.5 rounded-2xl">
               Jawaban esai murid akan Anda periksa dan beri nilai di halaman <b>Rekap Nilai</b>.
             </p>
           ) : (
             <div className="space-y-2">
-              <p className="text-sm text-muted-foreground">Klik huruf untuk menentukan kunci jawaban yang benar:</p>
+              <p className="text-sm text-muted-foreground">
+                Klik tombol huruf lingkaran untuk menentukan kunci jawaban yang benar:
+              </p>
               {opts.map((opt, i) => (
                 <div key={i} className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setAnswer(i)}
+                    title={`Pilih ${String.fromCharCode(65 + i)} sebagai kunci jawaban benar`}
                     className={`h-11 w-11 shrink-0 rounded-full border-2 font-bold transition ${
-                      answer === i ? "border-emerald-600 bg-emerald-600 text-white" : "border-border bg-card"
+                      answer === i ? "border-emerald-600 bg-emerald-600 text-white shadow-sm" : "border-border bg-card"
                     }`}
                   >
                     {String.fromCharCode(65 + i)}
                   </button>
                   <input
                     value={opt}
+                    required
                     onChange={(e) => setOpts(opts.map((v, j) => (j === i ? e.target.value : v)))}
                     placeholder={`Pilihan ${String.fromCharCode(65 + i)}`}
                     className={`${input} mt-0`}
@@ -278,56 +363,101 @@ export function GuruPage() {
             </div>
           )}
 
-          {err && <p className="text-sm font-semibold text-destructive">{err}</p>}
-
           <button
             type="submit"
             disabled={saving}
-            className="w-full rounded-2xl bg-accent px-6 py-3 font-bold text-accent-foreground shadow-pop disabled:opacity-60"
+            className="w-full rounded-2xl bg-accent px-6 py-3.5 font-bold text-accent-foreground shadow-pop disabled:opacity-60 transition active:translate-y-0.5"
           >
-            {saving ? "Menyimpan Soal…" : "Simpan Soal"}
+            {saving ? "Menyimpan Soal…" : "+ Simpan Soal Baru"}
           </button>
         </form>
       )}
 
-      {/* Daftar Soal yang Tersedia */}
+      {/* Daftar Soal yang Tersedia (Read, Filter, Search, Update, Delete) */}
       <section className="space-y-3">
-        <h2 className="text-xl font-bold">
-          Daftar Soal {activeClass?.name} ({questionList.length})
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-xl font-bold">
+            Daftar Soal Kelas {activeClass?.name} ({filteredQuestions.length})
+          </h2>
+        </div>
+
+        {/* Filter Bar */}
+        <div className="flex flex-wrap items-center gap-2 rounded-2xl border-2 border-border bg-card p-3 text-xs shadow-sm">
+          <span className="font-bold">Filter Jenis:</span>
+          <select
+            value={filterKind}
+            onChange={(e) => setFilterKind(e.target.value as any)}
+            className="rounded-xl border border-input bg-background px-3 py-1.5 text-xs outline-none"
+          >
+            <option value="all">Semua Jenis (PG & Esai)</option>
+            <option value="pg">Pilihan Ganda Saja</option>
+            <option value="esai">Esai Saja</option>
+          </select>
+
+          <input
+            type="text"
+            placeholder="Cari teks pertanyaan..."
+            value={searchQuestion}
+            onChange={(e) => setSearchQuestion(e.target.value)}
+            className="flex-1 rounded-xl border border-input bg-background px-3 py-1.5 text-xs outline-none min-w-[150px]"
+          />
+        </div>
 
         {isLoading ? (
-          <p className="text-muted-foreground">Memuat soal…</p>
-        ) : questionList.length === 0 ? (
-          <div className="rounded-2xl bg-muted p-5 text-center text-muted-foreground">
-            Belum ada soal untuk {activeClass?.name} pada mata pelajaran ini. Silakan unggah file Word atau tambahkan manual di atas.
+          <p className="text-muted-foreground text-sm">Memuat soal…</p>
+        ) : filteredQuestions.length === 0 ? (
+          <div className="rounded-2xl bg-muted p-6 text-center text-muted-foreground text-sm">
+            {questionList.length === 0
+              ? `Belum ada soal untuk Kelas ${activeClass?.name} pada mata pelajaran ini. Silakan unggah file Word atau tambahkan manual di atas.`
+              : "Tidak ada soal yang cocok dengan filter atau pencarian."}
           </div>
         ) : (
-          questionList.map((it, n) => (
-            <div key={it.id} className="rounded-2xl border-2 border-border bg-card p-4 space-y-2">
+          filteredQuestions.map((it: any, n: number) => (
+            <div key={it.id} className="rounded-2xl border-2 border-border bg-card p-4 space-y-2 shadow-sm">
               <div className="flex items-start justify-between gap-3">
-                <p className="font-semibold text-base">
-                  {n + 1}. {it.question}
-                  {it.kind === "esai" && (
-                    <span className="ml-2 rounded-full bg-secondary px-2.5 py-0.5 text-xs font-bold text-secondary-foreground">
-                      Esai
+                <div>
+                  <div className="flex items-center gap-2 mb-1">
+                    <span className={`text-[10px] px-2 py-0.5 rounded font-bold uppercase ${
+                      it.kind === "pg" ? "bg-blue-500/10 text-blue-600" : "bg-purple-500/10 text-purple-600"
+                    }`}>
+                      {it.kind === "pg" ? "Pilihan Ganda" : "Esai"}
                     </span>
-                  )}
-                </p>
-                <button
-                  onClick={() => handleRemove(it.id)}
-                  className="shrink-0 text-sm font-semibold text-destructive hover:underline"
-                >
-                  Hapus
-                </button>
+                  </div>
+                  <p className="font-semibold text-base">
+                    {n + 1}. {it.question}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => openEditModal(it)}
+                    className="rounded-lg border border-input px-2.5 py-1 text-xs font-semibold hover:bg-muted transition"
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleRemove(it.id)}
+                    className="rounded-lg border border-destructive/30 text-destructive px-2.5 py-1 text-xs font-semibold hover:bg-destructive/10 transition"
+                  >
+                    Hapus
+                  </button>
+                </div>
               </div>
 
               {it.kind === "pg" && it.options && (
-                <ul className="grid gap-1 text-sm sm:grid-cols-2 pt-1">
+                <ul className="grid gap-1.5 text-sm sm:grid-cols-2 pt-1">
                   {it.options.map((o: string, i: number) => {
                     const isCorrect = i === it.answer;
                     return (
-                      <li key={i} className={`p-1.5 rounded-lg ${isCorrect ? "font-bold text-emerald-600 bg-emerald-50 dark:bg-emerald-950/30" : ""}`}>
+                      <li
+                        key={i}
+                        className={`p-2 rounded-xl border text-xs ${
+                          isCorrect
+                            ? "font-bold text-emerald-700 bg-emerald-500/10 border-emerald-500/30 dark:text-emerald-300"
+                            : "border-border bg-muted/20"
+                        }`}
+                      >
                         {String.fromCharCode(65 + i)}. {o} {isCorrect && "✓ (Kunci)"}
                       </li>
                     );
@@ -338,6 +468,106 @@ export function GuruPage() {
           ))
         )}
       </section>
+
+      {/* MODAL EDIT SOAL GURU (Update) */}
+      {editingQuestion && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-lg rounded-3xl border-2 border-border bg-card p-6 shadow-pop space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-bold">Edit Soal Ujian</h2>
+              <button
+                type="button"
+                onClick={() => setEditingQuestion(null)}
+                className="text-xs text-muted-foreground hover:text-foreground"
+              >
+                Tutup
+              </button>
+            </div>
+
+            <form onSubmit={handleUpdateQuestion} className="space-y-4">
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditQKind("pg")}
+                  className={chip(editQKind === "pg")}
+                >
+                  Pilihan Ganda (PG)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditQKind("esai")}
+                  className={chip(editQKind === "esai")}
+                >
+                  Esai / Uraian
+                </button>
+              </div>
+
+              <label className="block text-xs font-semibold">
+                Teks Pertanyaan
+                <textarea
+                  rows={3}
+                  required
+                  value={editQText}
+                  onChange={(e) => setEditQText(e.target.value)}
+                  className={input}
+                />
+              </label>
+
+              {editQKind === "pg" && (
+                <div className="space-y-2 pt-1 border-t">
+                  <span className="text-xs font-bold block">
+                    Klik huruf lingkaran untuk mengganti kunci jawaban yang benar:
+                  </span>
+                  {["A", "B", "C", "D"].map((label, idx) => (
+                    <div key={label} className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setEditQAnswer(idx)}
+                        title={`Pilih ${label} sebagai kunci jawaban benar`}
+                        className={`h-9 w-9 shrink-0 rounded-full border-2 font-bold text-xs transition ${
+                          editQAnswer === idx
+                            ? "border-emerald-600 bg-emerald-600 text-white shadow-sm"
+                            : "border-border bg-card"
+                        }`}
+                      >
+                        {label}
+                      </button>
+                      <input
+                        type="text"
+                        required
+                        value={editQOpts[idx] || ""}
+                        onChange={(e) => {
+                          const updated = [...editQOpts];
+                          updated[idx] = e.target.value;
+                          setEditQOpts(updated);
+                        }}
+                        className={`${input} mt-0 py-2 text-xs`}
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingQuestion(null)}
+                  className="w-1/2 rounded-xl border border-input py-2.5 text-xs font-bold hover:bg-muted transition"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={updatingQuestion}
+                  className="w-1/2 rounded-xl bg-primary text-primary-foreground py-2.5 text-xs font-bold hover:opacity-95 transition"
+                >
+                  {updatingQuestion ? "Menyimpan…" : "Simpan Perubahan"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </main>
   );
 }
