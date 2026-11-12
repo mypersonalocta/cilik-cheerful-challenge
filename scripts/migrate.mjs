@@ -93,6 +93,21 @@ async function runMigrations() {
     const appliedRows = await sql`select version from public._schema_migrations;`;
     const appliedSet = new Set(appliedRows.map((r) => r.version));
 
+    // Jika database sudah pernah di-setup manual sebelumnya (misal tabel profiles sudah ada),
+    // tandai file skema awal (20261111000000_init.sql) sebagai sudah diterapkan agar tidak error duplikat tabel.
+    const [existingTable] = await sql`
+      select to_regclass('public.profiles') as exists;
+    `;
+    if (existingTable && existingTable.exists && !appliedSet.has("20261111000000_init.sql")) {
+      console.log("\x1b[90mℹ️  Mendeteksi skema database awal sudah terpasang. Menandai migrasi dasar...\x1b[0m");
+      await sql`
+        insert into public._schema_migrations (version)
+        values ('20261111000000_init.sql')
+        on conflict (version) do nothing;
+      `;
+      appliedSet.add("20261111000000_init.sql");
+    }
+
     // 3. Baca semua file migrasi di folder supabase/migrations
     const migrationsDir = path.join(rootDir, "supabase", "migrations");
     if (!fs.existsSync(migrationsDir)) {

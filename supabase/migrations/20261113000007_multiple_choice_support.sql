@@ -18,3 +18,4 @@ alter table public.questions add constraint questions_kind_fields check (
   or (kind = 'mc' and array_length(options, 1) between 2 and 6
       and answers is not null and array_length(answers, 1) >= 1)
 );
+
