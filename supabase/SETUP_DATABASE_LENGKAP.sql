@@ -53,6 +53,8 @@ create table if not exists public.questions (
   question    text not null check (char_length(question) between 1 and 5000),
   options     text[],
   answer      int,
+  image_url   text,
+  option_images text[],
   created_by  uuid references public.profiles (id) on delete set null default auth.uid(),
   created_at  timestamptz not null default now(),
   constraint questions_kind_fields check (
@@ -61,6 +63,8 @@ create table if not exists public.questions (
         and answer >= 0 and answer < array_length(options, 1))
   )
 );
+alter table public.questions add column if not exists image_url text;
+alter table public.questions add column if not exists option_images text[];
 create index if not exists questions_class_subject on public.questions (class_id, subject_id, created_at);
 
 create table if not exists public.exam_schedules (

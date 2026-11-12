@@ -227,7 +227,7 @@ function SubmissionCard({ session, onSaved }: { session: any; onSaved: () => voi
       if (essayQuestionIds.length === 0) return [];
       const { data } = await supabase
         .from("questions")
-        .select("id, question")
+        .select("id, question, image_url")
         .in("id", essayQuestionIds);
       return data || [];
     },
@@ -343,6 +343,12 @@ function SubmissionCard({ session, onSaved }: { session: any; onSaved: () => voi
                   <p className="text-xs font-medium text-foreground">
                     <b>Pertanyaan:</b> {qObj.question}
                   </p>
+                )}
+
+                {qObj?.image_url && (
+                  <div className="overflow-hidden rounded-xl border border-border bg-card p-2 flex justify-center max-h-48 my-1">
+                    <img src={qObj.image_url} alt="Gambar Soal" className="max-h-48 w-auto object-contain rounded-lg" />
+                  </div>
                 )}
 
                 <div className="rounded-xl bg-background p-3 text-xs border border-border">

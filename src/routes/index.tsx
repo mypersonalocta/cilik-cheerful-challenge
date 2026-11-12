@@ -648,6 +648,17 @@ function IndexExamPage() {
                     <div className="space-y-4">
                       <p className="text-lg font-semibold whitespace-pre-wrap">{currentQuestion.question}</p>
 
+                      {/* Lampiran Gambar Soal (Jika ada) */}
+                      {currentQuestion.image_url && (
+                        <div className="overflow-hidden rounded-2xl border-2 border-border bg-card p-3 flex justify-center max-h-80 shadow-sm">
+                          <img
+                            src={currentQuestion.image_url}
+                            alt="Lampiran Soal"
+                            className="max-h-80 w-auto object-contain rounded-xl"
+                          />
+                        </div>
+                      )}
+
                       {currentQuestion.kind === "esai" ? (
                         <textarea
                           rows={6}
@@ -660,13 +671,22 @@ function IndexExamPage() {
                         <div className="grid gap-2">
                           {(currentQuestion.options || []).map((opt: string, optIdx: number) => {
                             const isSelected = answers[currentQuestion.id] === optIdx;
+                            const optImg = (currentQuestion as any).option_images?.[optIdx];
                             return (
                               <button
                                 key={optIdx}
                                 onClick={() => handleSelectAnswer(currentQuestion.id, optIdx)}
-                                className={chip(isSelected)}
+                                className={`${chip(isSelected)} flex flex-wrap items-center gap-3`}
                               >
-                                {String.fromCharCode(65 + optIdx)}. {opt}
+                                <span className="font-bold">{String.fromCharCode(65 + optIdx)}.</span>
+                                {optImg && (
+                                  <img
+                                    src={optImg}
+                                    alt={`Pilihan ${String.fromCharCode(65 + optIdx)}`}
+                                    className="h-16 w-16 sm:h-20 sm:w-20 object-contain rounded-xl border border-border bg-card p-1 shrink-0"
+                                  />
+                                )}
+                                <span className="flex-1">{opt}</span>
                               </button>
                             );
                           })}

@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, useEffect, useMemo } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { adminCreateUserFn, adminDeleteUserFn } from "@/lib/admin.functions";
+import { ImageUploader } from "@/components/ImageUploader";
 import {
   showSuccess,
   showError,
@@ -832,6 +833,8 @@ function AdminDashboardPage() {
   const [newQText, setNewQText] = useState("");
   const [newQOpts, setNewQOpts] = useState<string[]>(["", "", "", ""]);
   const [newQAnswer, setNewQAnswer] = useState(0);
+  const [newQImageUrl, setNewQImageUrl] = useState<string | null>(null);
+  const [newQOptionImages, setNewQOptionImages] = useState<(string | null)[]>([null, null, null, null]);
   const [savingQuestion, setSavingQuestion] = useState(false);
 
   const handleCreateQuestion = async (e: React.FormEvent) => {
@@ -846,7 +849,7 @@ function AdminDashboardPage() {
     }
 
     setSavingQuestion(true);
-    const insertPayload =
+    const insertPayload: any =
       newQKind === "pg"
         ? {
           class_id: newQClassId,
@@ -855,6 +858,8 @@ function AdminDashboardPage() {
           question: newQText.trim(),
           options: newQOpts.map((o) => o.trim()),
           answer: newQAnswer,
+          image_url: newQImageUrl || null,
+          option_images: newQOptionImages.some(Boolean) ? newQOptionImages : null,
           created_by: user?.id,
         }
         : {
@@ -864,6 +869,8 @@ function AdminDashboardPage() {
           question: newQText.trim(),
           options: null,
           answer: null,
+          image_url: newQImageUrl || null,
+          option_images: null,
           created_by: user?.id,
         };
 
@@ -871,12 +878,18 @@ function AdminDashboardPage() {
     setSavingQuestion(false);
 
     if (error) {
-      showError("Gagal Menyimpan Soal", error.message);
+      if (error.message.includes("column") && error.message.includes("does not exist")) {
+        showError("Perlu Migrasi Database", "Kolom gambar belum ada di database. Silakan jalankan file supabase/TAMBAH_KOLOM_GAMBAR_SOAL.sql di Supabase SQL Editor.");
+      } else {
+        showError("Gagal Menyimpan Soal", error.message);
+      }
     } else {
       showSuccess("Soal Ditambahkan", "Soal baru berhasil disimpan ke bank soal!");
       setNewQText("");
       setNewQOpts(["", "", "", ""]);
       setNewQAnswer(0);
+      setNewQImageUrl(null);
+      setNewQOptionImages([null, null, null, null]);
       setIsAddingQuestion(false);
       qc.invalidateQueries({ queryKey: ["admin-questions"] });
     }
@@ -890,6 +903,8 @@ function AdminDashboardPage() {
   const [editQText, setEditQText] = useState("");
   const [editQOpts, setEditQOpts] = useState<string[]>(["", "", "", ""]);
   const [editQAnswer, setEditQAnswer] = useState(0);
+  const [editQImageUrl, setEditQImageUrl] = useState<string | null>(null);
+  const [editQOptionImages, setEditQOptionImages] = useState<(string | null)[]>([null, null, null, null]);
   const [updatingQuestion, setUpdatingQuestion] = useState(false);
 
   const openEditQuestionModal = (q: any) => {
@@ -900,6 +915,12 @@ function AdminDashboardPage() {
     setEditQText(q.question);
     setEditQOpts(Array.isArray(q.options) && q.options.length >= 4 ? q.options : ["", "", "", ""]);
     setEditQAnswer(typeof q.answer === "number" ? q.answer : 0);
+    setEditQImageUrl(q.image_url || null);
+    setEditQOptionImages(
+      Array.isArray(q.option_images) && q.option_images.length >= 4
+        ? q.option_images
+        : [null, null, null, null]
+    );
   };
 
   const handleUpdateQuestion = async (e: React.FormEvent) => {
@@ -915,7 +936,7 @@ function AdminDashboardPage() {
     }
 
     setUpdatingQuestion(true);
-    const updatePayload =
+    const updatePayload: any =
       editQKind === "pg"
         ? {
           class_id: editQClassId,
@@ -924,6 +945,8 @@ function AdminDashboardPage() {
           question: editQText.trim(),
           options: editQOpts.map((o) => o.trim()),
           answer: editQAnswer,
+          image_url: editQImageUrl || null,
+          option_images: editQOptionImages.some(Boolean) ? editQOptionImages : null,
         }
         : {
           class_id: editQClassId,
@@ -932,13 +955,19 @@ function AdminDashboardPage() {
           question: editQText.trim(),
           options: null,
           answer: null,
+          image_url: editQImageUrl || null,
+          option_images: null,
         };
 
     const { error } = await supabase.from("questions").update(updatePayload).eq("id", editingQuestion.id);
     setUpdatingQuestion(false);
 
     if (error) {
-      showError("Gagal Memperbarui Soal", error.message);
+      if (error.message.includes("column") && error.message.includes("does not exist")) {
+        showError("Perlu Migrasi Database", "Kolom gambar belum ada di database. Silakan jalankan file supabase/TAMBAH_KOLOM_GAMBAR_SOAL.sql di Supabase SQL Editor.");
+      } else {
+        showError("Gagal Memperbarui Soal", error.message);
+      }
     } else {
       showSuccess("Soal Diperbarui", "Soal berhasil diperbarui!");
       setEditingQuestion(null);
@@ -2108,6 +2137,11 @@ function AdminDashboardPage() {
                         </span>
                       </div>
                       <p className="font-semibold text-sm">{idx + 1}. {q.question}</p>
+                      {q.image_url && (
+                        <div className="mt-2 overflow-hidden rounded-xl border border-border bg-muted/30 p-2 inline-block max-h-40">
+                          <img src={q.image_url} alt="Lampiran Soal" className="max-h-36 w-auto object-contain rounded-lg" />
+                        </div>
+                      )}
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       <button
@@ -2129,15 +2163,24 @@ function AdminDashboardPage() {
                     <div className="grid grid-cols-2 gap-2 text-xs pt-2">
                       {q.options.map((opt: string, optIdx: number) => {
                         const isAnswer = optIdx === q.answer;
+                        const optImg = q.option_images?.[optIdx];
                         return (
                           <div
                             key={optIdx}
-                            className={`p-2 rounded-xl border ${isAnswer
+                            className={`p-2 rounded-xl border flex items-center gap-2 ${isAnswer
                                 ? "border-emerald-500 bg-emerald-500/10 font-bold text-emerald-700 dark:text-emerald-300"
                                 : "border-border"
                               }`}
                           >
-                            {String.fromCharCode(65 + optIdx)}. {opt} {isAnswer && "✓"}
+                            <span className="shrink-0">{String.fromCharCode(65 + optIdx)}.</span>
+                            {optImg && (
+                              <img
+                                src={optImg}
+                                alt={`Opsi ${String.fromCharCode(65 + optIdx)}`}
+                                className="h-10 w-10 object-contain rounded-lg border border-border bg-card p-0.5 shrink-0"
+                              />
+                            )}
+                            <span className="flex-1">{opt} {isAnswer && "✓"}</span>
                           </div>
                         );
                       })}
@@ -2227,9 +2270,15 @@ function AdminDashboardPage() {
                 />
               </label>
 
+              <ImageUploader
+                value={newQImageUrl}
+                onChange={setNewQImageUrl}
+                label="Gambar Lampiran Soal"
+              />
+
               {newQKind === "pg" && (
                 <div className="space-y-2 pt-1 border-t">
-                  <span className="text-xs font-bold block">Pilihan Jawaban & Kunci:</span>
+                  <span className="text-xs font-bold block">Pilihan Jawaban, Kunci & Gambar Opsi:</span>
                   {["A", "B", "C", "D"].map((label, idx) => (
                     <div key={label} className="flex items-center gap-2">
                       <input
@@ -2253,10 +2302,20 @@ function AdminDashboardPage() {
                         placeholder={`Jawaban opsi ${label}`}
                         className={input}
                       />
+                      <ImageUploader
+                        compact
+                        value={newQOptionImages[idx]}
+                        onChange={(url) => {
+                          const updated = [...newQOptionImages];
+                          updated[idx] = url;
+                          setNewQOptionImages(updated);
+                        }}
+                        label={`Gambar Opsi ${label}`}
+                      />
                     </div>
                   ))}
                   <p className="text-[11px] text-muted-foreground">
-                    * Klik radio button di sebelah kiri opsi yang merupakan kunci jawaban benar.
+                    * Klik radio button di sebelah kiri opsi yang merupakan kunci jawaban benar. Klik ikon gambar di sebelah kanan jika opsi membutuhkan gambar.
                   </p>
                 </div>
               )}
@@ -2356,9 +2415,15 @@ function AdminDashboardPage() {
                 />
               </label>
 
+              <ImageUploader
+                value={editQImageUrl}
+                onChange={setEditQImageUrl}
+                label="Gambar Lampiran Soal"
+              />
+
               {editQKind === "pg" && (
                 <div className="space-y-2 pt-1 border-t">
-                  <span className="text-xs font-bold block">Pilihan Jawaban & Kunci:</span>
+                  <span className="text-xs font-bold block">Pilihan Jawaban, Kunci & Gambar Opsi:</span>
                   {["A", "B", "C", "D"].map((label, idx) => (
                     <div key={label} className="flex items-center gap-2">
                       <input
@@ -2381,10 +2446,20 @@ function AdminDashboardPage() {
                         }}
                         className={input}
                       />
+                      <ImageUploader
+                        compact
+                        value={editQOptionImages[idx]}
+                        onChange={(url) => {
+                          const updated = [...editQOptionImages];
+                          updated[idx] = url;
+                          setEditQOptionImages(updated);
+                        }}
+                        label={`Gambar Opsi ${label}`}
+                      />
                     </div>
                   ))}
                   <p className="text-[11px] text-muted-foreground">
-                    * Klik radio button di sebelah kiri opsi yang merupakan kunci jawaban benar.
+                    * Klik radio button di sebelah kiri opsi yang merupakan kunci jawaban benar. Klik ikon gambar di sebelah kanan jika opsi membutuhkan gambar.
                   </p>
                 </div>
               )}

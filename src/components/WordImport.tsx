@@ -3,6 +3,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
 import { extractQuestionsFromWord } from "@/lib/import-soal.functions";
 import { htmlToMarkedText, isDraftReady, MAX_DOC_CHARS, type DraftQuestion, type ImportKind } from "@/lib/import-soal";
+import { ImageUploader } from "@/components/ImageUploader";
 
 const input = "w-full rounded-xl border-2 border-input bg-background px-3 py-2 outline-none focus:border-ring";
 const chip = (on: boolean) => `rounded-xl border-2 px-3 py-2 text-sm font-semibold ${on ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card"}`;
@@ -89,8 +90,26 @@ export function WordImport({
     setErr(null); setBusy("save");
     const rows = drafts.map((d) =>
       draftKind === "pg"
-        ? { class_id: classId, subject_id: subjectId, kind: "pg" as const, question: d.question.trim(), options: d.options.map((o) => o.trim()), answer: d.answer }
-        : { class_id: classId, subject_id: subjectId, kind: "esai" as const, question: d.question.trim(), options: null, answer: null },
+        ? {
+            class_id: classId,
+            subject_id: subjectId,
+            kind: "pg" as const,
+            question: d.question.trim(),
+            options: d.options.map((o) => o.trim()),
+            answer: d.answer,
+            image_url: d.image_url || null,
+            option_images: d.option_images || null,
+          }
+        : {
+            class_id: classId,
+            subject_id: subjectId,
+            kind: "esai" as const,
+            question: d.question.trim(),
+            options: null,
+            answer: null,
+            image_url: d.image_url || null,
+            option_images: null,
+          },
     );
     const { error } = await supabase.from("questions").insert(rows);
     setBusy(null);
@@ -135,15 +154,33 @@ export function WordImport({
                   <button type="button" onClick={() => setDrafts(drafts.filter((_, j) => j !== i))} className="text-sm font-semibold text-destructive">Hapus</button>
                 </div>
                 <textarea rows={2} value={d.question} onChange={(e) => update(i, { question: e.target.value })} className={input} aria-label={`Pertanyaan soal ${i + 1}`} />
-                {draftKind === "pg" && d.options.map((o, k) => (
-                  <div key={k} className="flex items-center gap-2">
-                    <button type="button" onClick={() => update(i, { answer: k })} aria-label={`Soal ${i + 1}: jawaban benar ${letter(k)}`}
-                      className={`h-10 w-10 shrink-0 rounded-full border-2 font-bold ${d.answer === k ? "border-success bg-success text-primary-foreground" : "border-border"}`}>
-                      {letter(k)}
-                    </button>
-                    <input value={o} onChange={(e) => update(i, { options: d.options.map((v, j) => (j === k ? e.target.value : v)) })} className={input} aria-label={`Soal ${i + 1} pilihan ${letter(k)}`} />
-                  </div>
-                ))}
+                <ImageUploader
+                  value={d.image_url}
+                  onChange={(url) => update(i, { image_url: url })}
+                  label="Gambar Soal (Opsional)"
+                />
+                {draftKind === "pg" && d.options.map((o, k) => {
+                  const optImages = d.option_images || [];
+                  return (
+                    <div key={k} className="flex items-center gap-2">
+                      <button type="button" onClick={() => update(i, { answer: k })} aria-label={`Soal ${i + 1}: jawaban benar ${letter(k)}`}
+                        className={`h-10 w-10 shrink-0 rounded-full border-2 font-bold ${d.answer === k ? "border-success bg-success text-primary-foreground" : "border-border"}`}>
+                        {letter(k)}
+                      </button>
+                      <input value={o} onChange={(e) => update(i, { options: d.options.map((v, j) => (j === k ? e.target.value : v)) })} className={input} aria-label={`Soal ${i + 1} pilihan ${letter(k)}`} />
+                      <ImageUploader
+                        compact
+                        value={optImages[k] || null}
+                        onChange={(url) => {
+                          const newOptImgs = [...(d.option_images || d.options.map(() => null))];
+                          newOptImgs[k] = url;
+                          update(i, { option_images: newOptImgs });
+                        }}
+                        label={`Gambar Opsi ${letter(k)}`}
+                      />
+                    </div>
+                  );
+                })}
               </div>
             );
           })}

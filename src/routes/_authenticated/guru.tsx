@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, useMemo } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { WordImport } from "@/components/WordImport";
+import { ImageUploader } from "@/components/ImageUploader";
 import { showSuccess, showError, showWarning, showDeleteConfirm } from "@/lib/swal";
 
 export const Route = createFileRoute("/_authenticated/guru")({
@@ -70,6 +71,8 @@ function GuruPage() {
   const [qText, setQText] = useState("");
   const [opts, setOpts] = useState(["", "", "", ""]);
   const [answer, setAnswer] = useState(0);
+  const [qImageUrl, setQImageUrl] = useState<string | null>(null);
+  const [qOptionImages, setQOptionImages] = useState<(string | null)[]>([null, null, null, null]);
   const [saving, setSaving] = useState(false);
 
   // Filter & Search Soal
@@ -82,6 +85,8 @@ function GuruPage() {
   const [editQText, setEditQText] = useState("");
   const [editQOpts, setEditQOpts] = useState<string[]>(["", "", "", ""]);
   const [editQAnswer, setEditQAnswer] = useState(0);
+  const [editQImageUrl, setEditQImageUrl] = useState<string | null>(null);
+  const [editQOptionImages, setEditQOptionImages] = useState<(string | null)[]>([null, null, null, null]);
   const [updatingQuestion, setUpdatingQuestion] = useState(false);
 
   // 3. Query Soal sesuai kelas dan mapel terpilih
@@ -125,7 +130,7 @@ function GuruPage() {
     }
 
     setSaving(true);
-    const insertPayload =
+    const insertPayload: any =
       kind === "pg"
         ? {
             class_id: activeClass.id,
@@ -134,6 +139,8 @@ function GuruPage() {
             question: qText.trim(),
             options: opts.map((o) => o.trim()),
             answer,
+            image_url: qImageUrl || null,
+            option_images: qOptionImages.some(Boolean) ? qOptionImages : null,
             created_by: user?.id,
           }
         : {
@@ -143,6 +150,8 @@ function GuruPage() {
             question: qText.trim(),
             options: null,
             answer: null,
+            image_url: qImageUrl || null,
+            option_images: null,
             created_by: user?.id,
           };
 
@@ -151,7 +160,11 @@ function GuruPage() {
 
     if (error) {
       console.error(error);
-      showError("Gagal Menyimpan Soal", error.message || "Pastikan Anda memiliki hak akses.");
+      if (error.message.includes("column") && error.message.includes("does not exist")) {
+        showError("Perlu Migrasi Database", "Kolom gambar belum ada di database. Silakan jalankan file supabase/TAMBAH_KOLOM_GAMBAR_SOAL.sql di Supabase SQL Editor.");
+      } else {
+        showError("Gagal Menyimpan Soal", error.message || "Pastikan Anda memiliki hak akses.");
+      }
       return;
     }
 
@@ -159,6 +172,8 @@ function GuruPage() {
     setQText("");
     setOpts(["", "", "", ""]);
     setAnswer(0);
+    setQImageUrl(null);
+    setQOptionImages([null, null, null, null]);
     qc.invalidateQueries({ queryKey });
   };
 
@@ -169,6 +184,12 @@ function GuruPage() {
     setEditQText(q.question);
     setEditQOpts(Array.isArray(q.options) && q.options.length >= 4 ? q.options : ["", "", "", ""]);
     setEditQAnswer(typeof q.answer === "number" ? q.answer : 0);
+    setEditQImageUrl(q.image_url || null);
+    setEditQOptionImages(
+      Array.isArray(q.option_images) && q.option_images.length >= 4
+        ? q.option_images
+        : [null, null, null, null]
+    );
   };
 
   // Simpan Perubahan Soal (Update)
@@ -186,26 +207,34 @@ function GuruPage() {
     }
 
     setUpdatingQuestion(true);
-    const updatePayload =
+    const updatePayload: any =
       editQKind === "pg"
         ? {
             kind: "pg" as const,
             question: editQText.trim(),
             options: editQOpts.map((o) => o.trim()),
             answer: editQAnswer,
+            image_url: editQImageUrl || null,
+            option_images: editQOptionImages.some(Boolean) ? editQOptionImages : null,
           }
         : {
             kind: "esai" as const,
             question: editQText.trim(),
             options: null,
             answer: null,
+            image_url: editQImageUrl || null,
+            option_images: null,
           };
 
     const { error } = await supabase.from("questions").update(updatePayload).eq("id", editingQuestion.id);
     setUpdatingQuestion(false);
 
     if (error) {
-      showError("Gagal Memperbarui Soal", error.message);
+      if (error.message.includes("column") && error.message.includes("does not exist")) {
+        showError("Perlu Migrasi Database", "Kolom gambar belum ada di database. Silakan jalankan file supabase/TAMBAH_KOLOM_GAMBAR_SOAL.sql di Supabase SQL Editor.");
+      } else {
+        showError("Gagal Memperbarui Soal", error.message);
+      }
     } else {
       showSuccess("Soal Diperbarui", "Perubahan soal ujian berhasil disimpan!");
       setEditingQuestion(null);
@@ -330,6 +359,12 @@ function GuruPage() {
             />
           </label>
 
+          <ImageUploader
+            value={qImageUrl}
+            onChange={setQImageUrl}
+            label="Gambar Lampiran Soal"
+          />
+
           {kind === "esai" ? (
             <p className="text-sm text-muted-foreground bg-muted p-3.5 rounded-2xl">
               Jawaban esai murid akan Anda periksa dan beri nilai di halaman <b>Rekap Nilai</b>.
@@ -337,7 +372,7 @@ function GuruPage() {
           ) : (
             <div className="space-y-2">
               <p className="text-sm text-muted-foreground">
-                Klik tombol huruf lingkaran untuk menentukan kunci jawaban yang benar:
+                Klik tombol huruf lingkaran untuk menentukan kunci jawaban yang benar, atau klik ikon gambar jika opsi memerlukan gambar:
               </p>
               {opts.map((opt, i) => (
                 <div key={i} className="flex items-center gap-2">
@@ -357,6 +392,12 @@ function GuruPage() {
                     onChange={(e) => setOpts(opts.map((v, j) => (j === i ? e.target.value : v)))}
                     placeholder={`Pilihan ${String.fromCharCode(65 + i)}`}
                     className={`${input} mt-0`}
+                  />
+                  <ImageUploader
+                    compact
+                    value={qOptionImages[i]}
+                    onChange={(url) => setQOptionImages(qOptionImages.map((img, j) => (j === i ? url : img)))}
+                    label={`Gambar Opsi ${String.fromCharCode(65 + i)}`}
                   />
                 </div>
               ))}
@@ -426,6 +467,11 @@ function GuruPage() {
                   <p className="font-semibold text-base">
                     {n + 1}. {it.question}
                   </p>
+                  {it.image_url && (
+                    <div className="mt-2 overflow-hidden rounded-xl border border-border bg-muted/30 p-2 inline-block max-h-40">
+                      <img src={it.image_url} alt="Lampiran Soal" className="max-h-36 w-auto object-contain rounded-lg" />
+                    </div>
+                  )}
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <button
@@ -449,16 +495,25 @@ function GuruPage() {
                 <ul className="grid gap-1.5 text-sm sm:grid-cols-2 pt-1">
                   {it.options.map((o: string, i: number) => {
                     const isCorrect = i === it.answer;
+                    const optImg = it.option_images?.[i];
                     return (
                       <li
                         key={i}
-                        className={`p-2 rounded-xl border text-xs ${
+                        className={`p-2 rounded-xl border text-xs flex items-center gap-2 ${
                           isCorrect
                             ? "font-bold text-emerald-700 bg-emerald-500/10 border-emerald-500/30 dark:text-emerald-300"
                             : "border-border bg-muted/20"
                         }`}
                       >
-                        {String.fromCharCode(65 + i)}. {o} {isCorrect && "✓ (Kunci)"}
+                        <span className="shrink-0">{String.fromCharCode(65 + i)}.</span>
+                        {optImg && (
+                          <img
+                            src={optImg}
+                            alt={`Opsi ${String.fromCharCode(65 + i)}`}
+                            className="h-10 w-10 object-contain rounded-lg border border-border bg-card p-0.5 shrink-0"
+                          />
+                        )}
+                        <span className="flex-1">{o} {isCorrect && "✓ (Kunci)"}</span>
                       </li>
                     );
                   })}
@@ -513,10 +568,16 @@ function GuruPage() {
                 />
               </label>
 
+              <ImageUploader
+                value={editQImageUrl}
+                onChange={setEditQImageUrl}
+                label="Gambar Lampiran Soal"
+              />
+
               {editQKind === "pg" && (
                 <div className="space-y-2 pt-1 border-t">
                   <span className="text-xs font-bold block">
-                    Klik huruf lingkaran untuk mengganti kunci jawaban yang benar:
+                    Klik huruf lingkaran untuk mengganti kunci jawaban yang benar, atau klik gambar untuk melampirkan gambar opsi:
                   </span>
                   {["A", "B", "C", "D"].map((label, idx) => (
                     <div key={label} className="flex items-center gap-2">
@@ -542,6 +603,16 @@ function GuruPage() {
                           setEditQOpts(updated);
                         }}
                         className={`${input} mt-0 py-2 text-xs`}
+                      />
+                      <ImageUploader
+                        compact
+                        value={editQOptionImages[idx]}
+                        onChange={(url) => {
+                          const updated = [...editQOptionImages];
+                          updated[idx] = url;
+                          setEditQOptionImages(updated);
+                        }}
+                        label={`Gambar Opsi ${label}`}
                       />
                     </div>
                   ))}

@@ -3,9 +3,21 @@
 
 export type ImportKind = "pg" | "esai";
 
-export type RawQuestion = { question: string; options: string[]; answer: number | null };
+export type RawQuestion = {
+  question: string;
+  options: string[];
+  answer: number | null;
+  image_url?: string | null;
+  option_images?: (string | null)[] | null;
+};
 
-export type DraftQuestion = { question: string; options: string[]; answer: number | null };
+export type DraftQuestion = {
+  question: string;
+  options: string[];
+  answer: number | null;
+  image_url?: string | null;
+  option_images?: (string | null)[] | null;
+};
 
 export type ImportResult = { questions: DraftQuestion[]; error: string | null };
 
@@ -20,14 +32,20 @@ export function normalizeQuestions(raw: RawQuestion[], kind: ImportKind): DraftQ
     const question = (r?.question ?? "").trim();
     if (!question) continue;
     if (kind === "esai") {
-      out.push({ question, options: [], answer: null });
+      out.push({ question, options: [], answer: null, image_url: r.image_url || null, option_images: null });
       continue;
     }
     const options = (r.options ?? []).map((o) => (o ?? "").trim()).filter(Boolean).slice(0, MAX_OPTIONS);
     if (options.length < 2) continue;
     const a = r.answer;
     const answer = typeof a === "number" && Number.isInteger(a) && a >= 0 && a < options.length ? a : null;
-    out.push({ question, options, answer });
+    out.push({
+      question,
+      options,
+      answer,
+      image_url: r.image_url || null,
+      option_images: Array.isArray(r.option_images) ? r.option_images : null,
+    });
   }
   return out;
 }

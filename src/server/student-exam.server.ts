@@ -200,20 +200,34 @@ export async function getStudentExamData(
 
   // Ambil data soal TANPA kolom answer (kunci jawaban tidak pernah dikirim ke frontend)
   const questionIds = sess.question_ids || [];
-  let questions: { id: string; kind: "pg" | "esai"; question: string; options: string[] | null }[] = [];
+  let questions: {
+    id: string;
+    kind: "pg" | "esai";
+    question: string;
+    options: string[] | null;
+    image_url?: string | null;
+    option_images?: (string | null)[] | null;
+  }[] = [];
 
   if (questionIds.length > 0) {
     const { data: rawQuestions } = await admin
       .from("questions")
-      .select("id, kind, question, options")
+      .select("id, kind, question, options, image_url, option_images")
       .in("id", questionIds);
 
     // Urutkan sesuai question_ids
     if (rawQuestions) {
-      const map = new Map(rawQuestions.map((q) => [q.id, q]));
+      const map = new Map(rawQuestions.map((q: any) => [q.id, q]));
       questions = questionIds
         .map((qid) => map.get(qid))
-        .filter(Boolean) as { id: string; kind: "pg" | "esai"; question: string; options: string[] | null }[];
+        .filter(Boolean) as {
+        id: string;
+        kind: "pg" | "esai";
+        question: string;
+        options: string[] | null;
+        image_url?: string | null;
+        option_images?: (string | null)[] | null;
+      }[];
     }
   }
 
