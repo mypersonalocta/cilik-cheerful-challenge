@@ -40,17 +40,28 @@ if (!dbUrl) {
 
 Untuk menjalankan migrasi otomatis tanpa copas ke SQL Editor:
 1. Buka Supabase Dashboard > Project Settings > Database.
-2. Salin "Connection string" (URI / Transaction pooler atau Direct connection).
-   Contoh format:
+2. Salin "Connection string" (Mode: Session / Transaction Pooler dengan port 6543 atau 5432).
+   \x1b[33mPENTING: Gunakan pooler (berisi 'pooler.supabase.com'), JANGAN direct host ('db.[id].supabase.co') karena direct host hanya menggunakan IPv6 yang sering diblokir ISP.\x1b[0m
+   Contoh format IPv4:
    DATABASE_URL="postgresql://postgres.[PROJECT_ID]:[YOUR_PASSWORD]@aws-0-ap-southeast-1.pooler.supabase.com:6543/postgres"
 3. Tempelkan baris DATABASE_URL tersebut ke file .env Anda.
 4. Jalankan kembali:
    \x1b[32mnpm run db:migrate\x1b[0m
-
-Atau gunakan Supabase CLI langsung:
-   \x1b[36mnpx supabase db push\x1b[0m
 `);
   process.exit(1);
+}
+
+// Cek jika user menggunakan direct connection (db.<ref>.supabase.co) yang berpotensi gagal karena IPv6
+if (dbUrl.includes(".supabase.co") && !dbUrl.includes("pooler.supabase.com")) {
+  console.warn(`
+\x1b[33m[PERINGATAN IPv6]\x1b[0m
+Tampaknya DATABASE_URL Anda menggunakan Direct Connection (\x1b[36mdb.*.supabase.co\x1b[0m).
+Supabase Direct Connection menggunakan IPv6. Jika koneksi internet / WiFi Anda tidak mendukung routing IPv6, migrasi akan menghasilkan error \x1b[31mconnect ENETUNREACH\x1b[0m.
+
+\x1b[32mSolusi:\x1b[0m
+Buka Supabase Dashboard > Project Settings > Database > Connection Pooling.
+Pilih mode **Session** atau **Transaction** (port 6543 atau 5432) dengan host \x1b[36m*.pooler.supabase.com\x1b[0m yang mendukung IPv4.
+`);
 }
 
 const sql = postgres(dbUrl, {
@@ -58,6 +69,10 @@ const sql = postgres(dbUrl, {
   max: 1,
   idle_timeout: 5,
   connect_timeout: 10,
+  // Paksa family IPv4 jika didukung
+  socket: {
+    family: 4,
+  },
 });
 
 async function runMigrations() {
@@ -117,6 +132,25 @@ async function runMigrations() {
     console.log(`\n\x1b[32m🎉 Selesai! Sebanyak ${countApplied} migrasi baru berhasil diterapkan.\x1b[0m`);
   } catch (err) {
     console.error(`\n\x1b[31m❌ Migrasi gagal: ${err.message}\x1b[0m`);
+    if (err.message && (err.message.includes("ENETUNREACH") || err.message.includes("2406:"))) {
+      console.error(`
+\x1b[1m\x1b[33m[PENYEBAB & CARA MENGATASI ENETUNREACH]\x1b[0m
+Error ini terjadi karena URL koneksi yang Anda pakai mencoba terhubung ke alamat IPv6 Supabase, 
+sedangkan penyedia internet (ISP) atau router WiFi Anda belum mendukung routing IPv6.
+
+\x1b[32mCara Mengatasinya (Gunakan Connection Pooler IPv4 Supabase):\x1b[0m
+1. Buka \x1b[4mhttps://supabase.com/dashboard\x1b[0m -> Pilih Proyek Anda.
+2. Klik ikon \x1b[1mProject Settings\x1b[0m (roda gigi di kiri bawah) -> pilih menu \x1b[1mDatabase\x1b[0m.
+3. Scroll ke bawah ke bagian \x1b[1mConnection Pooling\x1b[0m (atau \x1b[1mConnecting to your database\x1b[0m).
+4. Ubah dropdown Method dari **Direct connection** menjadi **Connection pooling** (atau pilih tab **URI** pada pooler).
+5. Format host akan menjadi seperti:
+   \x1b[36maws-0-[region].pooler.supabase.com:6543\x1b[0m atau port \x1b[36m5432\x1b[0m
+6. Copy URL tersebut dan perbarui di file \x1b[1m.env\x1b[0m Anda:
+   \x1b[32mDATABASE_URL="postgresql://postgres.[PROJECT-REF]:[YOUR-PASSWORD]@aws-0-[REGION].pooler.supabase.com:6543/postgres"\x1b[0m
+7. Jalankan kembali:
+   \x1b[1mnpm run db:migrate\x1b[0m
+`);
+    }
     process.exit(1);
   } finally {
     await sql.end();
