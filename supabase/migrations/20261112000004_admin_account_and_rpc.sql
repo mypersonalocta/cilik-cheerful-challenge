@@ -207,3 +207,4 @@ end $$;
 
 grant execute on function public.admin_create_user(text, text, text, text) to authenticated;
 grant execute on function public.admin_delete_user(uuid) to authenticated;
+

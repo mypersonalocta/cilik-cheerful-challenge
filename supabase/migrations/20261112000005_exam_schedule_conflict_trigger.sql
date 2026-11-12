@@ -53,3 +53,4 @@ drop trigger if exists trg_check_exam_schedule_conflict on public.exam_schedules
 create trigger trg_check_exam_schedule_conflict
 before insert or update on public.exam_schedules
 for each row execute function public.check_exam_schedule_conflict();
+

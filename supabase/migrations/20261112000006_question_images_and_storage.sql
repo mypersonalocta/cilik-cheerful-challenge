@@ -38,3 +38,4 @@ create policy "Authenticated dapat menghapus gambar soal"
 on storage.objects for delete
 to authenticated
 using (bucket_id = 'exam-images');
+
