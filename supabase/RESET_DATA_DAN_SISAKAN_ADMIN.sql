@@ -20,6 +20,9 @@ truncate table public.exam_schedules cascade;
 truncate table public.questions cascade;
 truncate table public.students cascade;
 
+-- Reset penugasan wali kelas pada tabel classes menjadi kosong
+update public.classes set homeroom_teacher_id = null, homeroom_name = null;
+
 -- 3. Hapus semua data pengguna di public.profiles KECUALI admin@sekolah.id
 delete from public.profiles where email <> 'admin@sekolah.id';
 

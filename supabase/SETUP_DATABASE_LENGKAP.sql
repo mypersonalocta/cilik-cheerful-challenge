@@ -310,18 +310,18 @@ insert into public.subjects (id, name, sort_order) values
 on conflict (id) do update set name = excluded.name, sort_order = excluded.sort_order;
 
 insert into public.classes (grade, section, name, homeroom_name) values
-  (4, 'A', 'IV A', 'Lusi Dwiyani, S.Pd'),
-  (4, 'B', 'IV B', 'Nurul Khasanah, S.Pd'),
-  (4, 'C', 'IV C', 'Ansori, S.Ag'),
-  (4, 'D', 'IV D', 'Sulistiani, S.S'),
-  (5, 'A', 'V A', 'Mustaghfirin, S.Pd.I'),
-  (5, 'B', 'V B', 'Luluil Maknun, M.Pd'),
-  (5, 'C', 'V C', 'Toha, S.Ag'),
-  (5, 'D', 'V D', 'Emi Rahayuningsih, S.Pd'),
-  (6, 'A', 'VI A', 'Tri Murtono, M.Pd'),
-  (6, 'B', 'VI B', 'Moh. Ja''far Shodiq, S.Pd'),
-  (6, 'C', 'VI C', 'Sunarto, S.Pd.I'),
-  (6, 'D', 'VI D', 'Desi Purwandari, S.Pd')
+  (4, 'A', 'IV A', null),
+  (4, 'B', 'IV B', null),
+  (4, 'C', 'IV C', null),
+  (4, 'D', 'IV D', null),
+  (5, 'A', 'V A', null),
+  (5, 'B', 'V B', null),
+  (5, 'C', 'V C', null),
+  (5, 'D', 'V D', null),
+  (6, 'A', 'VI A', null),
+  (6, 'B', 'VI B', null),
+  (6, 'C', 'VI C', null),
+  (6, 'D', 'VI D', null)
 on conflict (grade, section) do update
 set name = excluded.name, homeroom_name = excluded.homeroom_name;
 
