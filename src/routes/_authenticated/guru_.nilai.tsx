@@ -467,6 +467,7 @@ function FullHistoryViewer({
   // Ringkasan jawaban
   let totalBenar = 0;
   let totalSalah = 0;
+  let totalParsial = 0;
   let totalKosong = 0;
 
   questions.forEach((q: any) => {
@@ -483,11 +484,24 @@ function FullHistoryViewer({
       const studentAns = answers[q.id];
       if (!Array.isArray(studentAns) || studentAns.length === 0) {
         totalKosong++;
-      } else if (Array.isArray(q.answers)) {
+      } else if (Array.isArray(q.answers) && q.answers.length > 0) {
         const studentSet = new Set(studentAns.map((n: any) => Number(n)));
         const keySet = new Set(q.answers.map((n: any) => Number(n)));
-        if (studentSet.size === keySet.size && [...studentSet].every((val) => keySet.has(val))) {
+        let correctPicks = 0;
+        studentSet.forEach((val) => {
+          if (keySet.has(val)) correctPicks += 1;
+        });
+        let wrongPicks = 0;
+        studentSet.forEach((val) => {
+          if (!keySet.has(val)) wrongPicks += 1;
+        });
+        const net = Math.max(0, correctPicks - wrongPicks);
+        const earned = net / keySet.size;
+
+        if (earned >= 0.999) {
           totalBenar++;
+        } else if (earned > 0) {
+          totalParsial++;
         } else {
           totalSalah++;
         }
@@ -507,6 +521,11 @@ function FullHistoryViewer({
           <span className="rounded-lg bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 px-2 py-0.5 font-bold">
             Benar: {totalBenar}
           </span>
+          {totalParsial > 0 && (
+            <span className="rounded-lg bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300 px-2 py-0.5 font-bold">
+              Parsial: {totalParsial}
+            </span>
+          )}
           <span className="rounded-lg bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300 px-2 py-0.5 font-bold">
             Salah: {totalSalah}
           </span>
@@ -527,8 +546,12 @@ function FullHistoryViewer({
 
           let isAnswered = false;
           let isCorrect = false;
+          let isPartial = false;
           let isWrong = false;
           let isBlank = false;
+          let mcEarnedFraction = 0;
+          let mcCorrectCount = 0;
+          let mcKeyCount = 0;
 
           if (isPG) {
             isAnswered = studentAns !== undefined && studentAns !== null && studentAns !== "";
@@ -537,11 +560,32 @@ function FullHistoryViewer({
             isBlank = !isAnswered;
           } else if (isMC) {
             isAnswered = Array.isArray(studentAns) && studentAns.length > 0;
-            if (isAnswered && Array.isArray(q.answers)) {
+            if (isAnswered && Array.isArray(q.answers) && q.answers.length > 0) {
               const studentSet = new Set(studentAns.map((n: any) => Number(n)));
               const keySet = new Set(q.answers.map((n: any) => Number(n)));
-              isCorrect = studentSet.size === keySet.size && [...studentSet].every((val) => keySet.has(val));
-              isWrong = !isCorrect;
+              mcKeyCount = keySet.size;
+
+              let correctPicks = 0;
+              studentSet.forEach((val) => {
+                if (keySet.has(val)) correctPicks += 1;
+              });
+              mcCorrectCount = correctPicks;
+
+              let wrongPicks = 0;
+              studentSet.forEach((val) => {
+                if (!keySet.has(val)) wrongPicks += 1;
+              });
+
+              const net = Math.max(0, correctPicks - wrongPicks);
+              mcEarnedFraction = net / keySet.size;
+
+              if (mcEarnedFraction >= 0.999) {
+                isCorrect = true;
+              } else if (mcEarnedFraction > 0) {
+                isPartial = true;
+              } else {
+                isWrong = true;
+              }
             } else {
               isWrong = isAnswered;
               isBlank = !isAnswered;
@@ -555,6 +599,8 @@ function FullHistoryViewer({
                 isPG || isMC
                   ? isCorrect
                     ? "border-emerald-500/50 bg-emerald-50/40 dark:bg-emerald-950/20"
+                    : isPartial
+                    ? "border-sky-500/50 bg-sky-50/40 dark:bg-sky-950/20"
                     : isWrong
                     ? "border-red-500/50 bg-red-50/40 dark:bg-red-950/20"
                     : "border-amber-500/50 bg-amber-50/40 dark:bg-amber-950/20"
@@ -575,6 +621,11 @@ function FullHistoryViewer({
                       {isCorrect && (
                         <span className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2 py-0.5 font-bold text-white text-[11px]">
                           ✓ Jawaban Benar
+                        </span>
+                      )}
+                      {isPartial && (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-sky-600 px-2 py-0.5 font-bold text-white text-[11px]">
+                          ◑ Poin Parsial ({mcCorrectCount}/{mcKeyCount} opsi = {Math.round(mcEarnedFraction * 100)}%)
                         </span>
                       )}
                       {isWrong && (

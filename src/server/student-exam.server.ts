@@ -500,13 +500,27 @@ export async function finishStudentExamSession(
     } else if (q.kind === "mc") {
       mcTotal += 1;
       const ans = studentAnswers[q.id];
-      // Bandingkan array jawaban siswa dengan array kunci jawaban q.answers
-      if (Array.isArray(ans) && Array.isArray(q.answers)) {
+      // Hitung bobot proporsional berdasarkan jumlah opsi benar yang dipilih
+      if (Array.isArray(ans) && Array.isArray(q.answers) && q.answers.length > 0) {
         const studentSet = new Set(ans.map((n: any) => Number(n)));
         const keySet = new Set(q.answers.map((n: any) => Number(n)));
-        if (studentSet.size === keySet.size && [...studentSet].every((val) => keySet.has(val))) {
-          mcCorrect += 1;
-        }
+
+        // Hitung berapa pilihan siswa yang cocok dengan kunci jawaban
+        let correctPicks = 0;
+        studentSet.forEach((val) => {
+          if (keySet.has(val)) correctPicks += 1;
+        });
+
+        // Hitung berapa pilihan salah yang dipilih (penalti agar tidak mencentang semua opsi)
+        let wrongPicks = 0;
+        studentSet.forEach((val) => {
+          if (!keySet.has(val)) wrongPicks += 1;
+        });
+
+        // Skor per soal adalah rasio benar dikurangi penalti salah (minimal 0, maksimal 1)
+        const netCorrect = Math.max(0, correctPicks - wrongPicks);
+        const earned = netCorrect / keySet.size;
+        mcCorrect += earned;
       }
     } else if (q.kind === "esai") {
       hasEssay = true;
@@ -514,13 +528,14 @@ export async function finishStudentExamSession(
     }
   });
 
+  const roundedMcCorrect = Math.round(mcCorrect * 100) / 100;
   const finalScoreVal = hasEssay ? null : mcTotal > 0 ? Math.round((mcCorrect / mcTotal) * 100) : 0;
 
   await admin
     .from("exam_sessions")
     .update({
       status: "finished",
-      mc_correct: mcCorrect,
+      mc_correct: roundedMcCorrect,
       mc_total: mcTotal,
       essay_scores: initialEssayScores,
       final_score: finalScoreVal,
@@ -530,7 +545,7 @@ export async function finishStudentExamSession(
 
   return {
     success: true,
-    mcCorrect,
+    mcCorrect: roundedMcCorrect,
     mcTotal,
     score: finalScoreVal,
   };

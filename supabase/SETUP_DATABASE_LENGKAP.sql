@@ -102,7 +102,7 @@ create table if not exists public.exam_sessions (
   deadline_at     timestamptz not null,
   last_seen_at    timestamptz not null default now(),
   finished_at     timestamptz,
-  mc_correct      int,
+  mc_correct      numeric(6,2),
   mc_total        int,
   essay_scores    jsonb not null default '{}'::jsonb,
   final_score     int,
