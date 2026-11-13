@@ -4,6 +4,7 @@ import { useState, useEffect, useMemo } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { adminCreateUserFn, adminDeleteUserFn } from "@/lib/admin.functions";
 import { ImageUploader } from "@/components/ImageUploader";
+import { WordImport } from "@/components/WordImport";
 import {
   showSuccess,
   showError,
@@ -997,8 +998,11 @@ function AdminDashboardPage() {
     });
   }, [allQuestions, filterQuestionKind, questionSearch]);
 
-  // Form Tambah Soal
+  // Form Tambah Soal & Unggah File
   const [isAddingQuestion, setIsAddingQuestion] = useState(false);
+  const [isImportingQuestions, setIsImportingQuestions] = useState(false);
+  const [importClassId, setImportClassId] = useState("");
+  const [importSubjectId, setImportSubjectId] = useState("");
   const [newQClassId, setNewQClassId] = useState("");
   const [newQSubjectId, setNewQSubjectId] = useState("");
   const [newQKind, setNewQKind] = useState<"pg" | "esai" | "mc">("pg");
@@ -1039,26 +1043,26 @@ function AdminDashboardPage() {
           created_by: user?.id,
         }
         : newQKind === "mc"
-        ? {
-          class_id: newQClassId,
-          subject_id: newQSubjectId,
-          kind: "mc" as const,
-          question: newQText.trim(),
-          options: newQOpts.map((o) => o.trim()),
-          answer: null,
-          answers: [...newQAnswers].sort((a, b) => a - b),
-          created_by: user?.id,
-        }
-        : {
-          class_id: newQClassId,
-          subject_id: newQSubjectId,
-          kind: "esai" as const,
-          question: newQText.trim(),
-          options: null,
-          answer: null,
-          answers: null,
-          created_by: user?.id,
-        };
+          ? {
+            class_id: newQClassId,
+            subject_id: newQSubjectId,
+            kind: "mc" as const,
+            question: newQText.trim(),
+            options: newQOpts.map((o) => o.trim()),
+            answer: null,
+            answers: [...newQAnswers].sort((a, b) => a - b),
+            created_by: user?.id,
+          }
+          : {
+            class_id: newQClassId,
+            subject_id: newQSubjectId,
+            kind: "esai" as const,
+            question: newQText.trim(),
+            options: null,
+            answer: null,
+            answers: null,
+            created_by: user?.id,
+          };
 
     if (newQImageUrl) {
       insertPayload.image_url = newQImageUrl;
@@ -1154,24 +1158,24 @@ function AdminDashboardPage() {
           answers: null,
         }
         : editQKind === "mc"
-        ? {
-          class_id: editQClassId,
-          subject_id: editQSubjectId,
-          kind: "mc" as const,
-          question: editQText.trim(),
-          options: editQOpts.map((o) => o.trim()),
-          answer: null,
-          answers: [...editQAnswers].sort((a, b) => a - b),
-        }
-        : {
-          class_id: editQClassId,
-          subject_id: editQSubjectId,
-          kind: "esai" as const,
-          question: editQText.trim(),
-          options: null,
-          answer: null,
-          answers: null,
-        };
+          ? {
+            class_id: editQClassId,
+            subject_id: editQSubjectId,
+            kind: "mc" as const,
+            question: editQText.trim(),
+            options: editQOpts.map((o) => o.trim()),
+            answer: null,
+            answers: [...editQAnswers].sort((a, b) => a - b),
+          }
+          : {
+            class_id: editQClassId,
+            subject_id: editQSubjectId,
+            kind: "esai" as const,
+            question: editQText.trim(),
+            options: null,
+            answer: null,
+            answers: null,
+          };
 
     if (editQImageUrl !== undefined) {
       if (editQImageUrl) {
@@ -2508,12 +2512,24 @@ function AdminDashboardPage() {
               />
             </div>
 
-            <button
-              onClick={() => setIsAddingQuestion(true)}
-              className={`${btn} bg-primary text-primary-foreground`}
-            >
-              + Tambah Soal Manual
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => {
+                  setImportClassId(filterClassId !== "all" ? filterClassId : classes[0]?.id || "");
+                  setImportSubjectId(filterSubjectId !== "all" ? filterSubjectId : subjects[0]?.id || "");
+                  setIsImportingQuestions(true);
+                }}
+                className={`${btn} bg-emerald-600 text-white hover:bg-emerald-700`}
+              >
+                Unggah File Soal (Word/PDF)
+              </button>
+              <button
+                onClick={() => setIsAddingQuestion(true)}
+                className={`${btn} bg-primary text-primary-foreground`}
+              >
+                + Tambah Soal Manual
+              </button>
+            </div>
           </div>
 
           {loadingQuestions ? (
@@ -2535,13 +2551,12 @@ function AdminDashboardPage() {
                         <span className="rounded-full bg-secondary text-secondary-foreground px-2.5 py-0.5 text-[11px] font-bold">
                           {q.subjects?.name}
                         </span>
-                        <span className={`text-[10px] px-2 py-0.5 rounded font-bold uppercase ${
-                          q.kind === "pg"
+                        <span className={`text-[10px] px-2 py-0.5 rounded font-bold uppercase ${q.kind === "pg"
                             ? "bg-blue-500/10 text-blue-600"
                             : q.kind === "mc"
-                            ? "bg-emerald-500/10 text-emerald-600"
-                            : "bg-purple-500/10 text-purple-600"
-                        }`}>
+                              ? "bg-emerald-500/10 text-emerald-600"
+                              : "bg-purple-500/10 text-purple-600"
+                          }`}>
                           {q.kind === "pg" ? "Pilihan Ganda" : q.kind === "mc" ? "Multiple Choice" : "Esai"}
                         </span>
                       </div>
@@ -2602,6 +2617,78 @@ function AdminDashboardPage() {
               ))}
             </div>
           )}
+        </div>
+      )}
+
+      {/* MODAL UNGGAH FILE SOAL (WORD / PDF) */}
+      {isImportingQuestions && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-2xl rounded-3xl border-2 border-border bg-card p-6 shadow-pop space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b pb-3">
+              <div>
+                <h2 className="text-lg font-bold">Unggah & Ekstrak Soal Otomatis</h2>
+                <p className="text-xs text-muted-foreground">
+                  Gunakan AI untuk mengekstrak soal dari dokumen Word (.docx) atau PDF (.pdf) langsung ke bank soal.
+                </p>
+              </div>
+              <button
+                onClick={() => setIsImportingQuestions(false)}
+                className="rounded-full p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Pemilihan Kelas dan Mata Pelajaran Tujuan */}
+            <div className="grid grid-cols-2 gap-3 bg-muted/40 p-4 rounded-2xl border">
+              <div>
+                <label className="block text-xs font-bold mb-1">Target Kelas:</label>
+                <select
+                  value={importClassId}
+                  onChange={(e) => setImportClassId(e.target.value)}
+                  className="w-full rounded-xl border border-input bg-background px-3 py-2 text-xs outline-none"
+                >
+                  <option value="" disabled>-- Pilih Kelas --</option>
+                  {classes.map((c) => (
+                    <option key={c.id} value={c.id}>Kelas {c.name}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold mb-1">Target Mata Pelajaran:</label>
+                <select
+                  value={importSubjectId}
+                  onChange={(e) => setImportSubjectId(e.target.value)}
+                  className="w-full rounded-xl border border-input bg-background px-3 py-2 text-xs outline-none"
+                >
+                  <option value="" disabled>-- Pilih Mapel --</option>
+                  {subjects.map((s) => (
+                    <option key={s.id} value={s.id}>{s.name}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {/* Komponen Word / PDF Import */}
+            {importClassId && importSubjectId ? (
+              <WordImport
+                classId={importClassId}
+                className={classes.find((c) => c.id === importClassId)?.name || ""}
+                subjectId={importSubjectId}
+                subjectName={subjects.find((s) => s.id === importSubjectId)?.name || ""}
+                onSaved={() => {
+                  qc.invalidateQueries({ queryKey: ["admin-questions"] });
+                  setIsImportingQuestions(false);
+                  showSuccess("Berhasil Menyimpan Soal", "Semua soal hasil ekstraksi telah ditambahkan ke bank soal!");
+                }}
+              />
+            ) : (
+              <div className="p-4 text-center text-xs text-muted-foreground bg-muted/20 rounded-xl">
+                Silakan pilih kelas dan mata pelajaran target terlebih dahulu untuk mengunggah berkas.
+              </div>
+            )}
+          </div>
         </div>
       )}
 
