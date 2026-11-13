@@ -500,19 +500,25 @@ export async function finishStudentExamSession(
     } else if (q.kind === "mc") {
       mcTotal += 1;
       const ans = studentAnswers[q.id];
-      // Hitung bobot proporsional murni berdasarkan jumlah opsi benar yang dipilih (tanpa penalti opsi salah)
+      // Metode C: Hak & Batil / Right-Minus-Wrong (Standar AKM / Asesmen Nasional)
+      // Poin = max(0, (Jumlah Pilihan Benar - Jumlah Pilihan Salah) / Total Kunci Benar)
       if (Array.isArray(ans) && Array.isArray(q.answers) && q.answers.length > 0) {
         const studentSet = new Set(ans.map((n: any) => Number(n)));
         const keySet = new Set(q.answers.map((n: any) => Number(n)));
 
-        // Hitung berapa pilihan siswa yang cocok dengan kunci jawaban
         let correctPicks = 0;
+        let wrongPicks = 0;
+
         studentSet.forEach((val) => {
-          if (keySet.has(val)) correctPicks += 1;
+          if (keySet.has(val)) {
+            correctPicks += 1;
+          } else {
+            wrongPicks += 1;
+          }
         });
 
-        // Poin per soal dihitung murni dari: (opsi benar yang dipilih) / (total opsi benar di kunci jawaban)
-        const earned = correctPicks / keySet.size;
+        const netPicks = Math.max(0, correctPicks - wrongPicks);
+        const earned = netPicks / keySet.size;
         mcCorrect += earned;
       }
     } else if (q.kind === "esai") {

@@ -488,10 +488,16 @@ function FullHistoryViewer({
         const studentSet = new Set(studentAns.map((n: any) => Number(n)));
         const keySet = new Set(q.answers.map((n: any) => Number(n)));
         let correctPicks = 0;
+        let wrongPicks = 0;
         studentSet.forEach((val) => {
-          if (keySet.has(val)) correctPicks += 1;
+          if (keySet.has(val)) {
+            correctPicks += 1;
+          } else {
+            wrongPicks += 1;
+          }
         });
-        const earned = correctPicks / keySet.size;
+        const netPicks = Math.max(0, correctPicks - wrongPicks);
+        const earned = netPicks / keySet.size;
 
         if (earned >= 0.999) {
           totalBenar++;
@@ -561,11 +567,17 @@ function FullHistoryViewer({
               mcKeyCount = keySet.size;
 
               let correctPicks = 0;
+              let wrongPicks = 0;
               studentSet.forEach((val) => {
-                if (keySet.has(val)) correctPicks += 1;
+                if (keySet.has(val)) {
+                  correctPicks += 1;
+                } else {
+                  wrongPicks += 1;
+                }
               });
               mcCorrectCount = correctPicks;
-              mcEarnedFraction = correctPicks / keySet.size;
+              const netPicks = Math.max(0, correctPicks - wrongPicks);
+              mcEarnedFraction = netPicks / keySet.size;
 
               if (mcEarnedFraction >= 0.999 && studentSet.size === keySet.size) {
                 isCorrect = true;
