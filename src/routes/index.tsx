@@ -128,7 +128,7 @@ function IndexExamPage() {
       if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
         await document.documentElement.requestFullscreen();
       }
-    } catch {}
+    } catch { }
   }, []);
 
   // 3. Keamanan Anti-Cheat saat Ujian Berlangsung:
@@ -376,9 +376,9 @@ function IndexExamPage() {
     isFinishingRef.current = true;
     try {
       if (document.fullscreenElement && document.exitFullscreen) {
-        await document.exitFullscreen().catch(() => {});
+        await document.exitFullscreen().catch(() => { });
       }
-    } catch {}
+    } catch { }
 
     const res = await studentFinishFn();
     if (res.success) {
@@ -661,13 +661,12 @@ function IndexExamPage() {
                         <button
                           key={q.id}
                           onClick={() => setCurrentIdx(i)}
-                          className={`h-8 w-8 text-xs font-bold rounded-lg border-2 transition ${
-                            i === currentIdx
+                          className={`h-8 w-8 text-xs font-bold rounded-lg border-2 transition ${i === currentIdx
                               ? "border-accent bg-accent text-accent-foreground"
                               : answered
-                              ? "border-primary bg-primary text-primary-foreground"
-                              : "border-border bg-card text-foreground"
-                          }`}
+                                ? "border-primary bg-primary text-primary-foreground"
+                                : "border-border bg-card text-foreground"
+                            }`}
                         >
                           {i + 1}
                         </button>
@@ -725,11 +724,10 @@ function IndexExamPage() {
                                   className={`${chip(isChecked)} flex flex-wrap items-center gap-3 text-left`}
                                 >
                                   <div
-                                    className={`h-6 w-6 rounded-md border-2 flex items-center justify-center font-bold text-xs ${
-                                      isChecked
+                                    className={`h-6 w-6 rounded-md border-2 flex items-center justify-center font-bold text-xs ${isChecked
                                         ? "border-primary bg-primary text-primary-foreground"
                                         : "border-muted-foreground/40 bg-card"
-                                    }`}
+                                      }`}
                                   >
                                     {isChecked ? "✓" : ""}
                                   </div>
@@ -835,8 +833,8 @@ function IndexExamPage() {
                 {session?.final_score != null
                   ? session.final_score
                   : session?.finalScore != null
-                  ? session.finalScore
-                  : "—"}
+                    ? session.finalScore
+                    : "—"}
               </div>
 
               <div className="space-y-1 text-sm font-semibold">
@@ -860,7 +858,7 @@ function IndexExamPage() {
                     onClick={() => setShowFinishedReview(!showFinishedReview)}
                     className="inline-flex items-center gap-2 rounded-2xl border-2 border-primary bg-primary/10 px-5 py-2.5 text-sm font-bold text-primary transition hover:bg-primary/20 shadow-sm"
                   >
-                    <span>{showFinishedReview ? "Tutup Riwayat Soal" : "📋 Lihat Riwayat Pengerjaan & Koreksi Soal"}</span>
+                    <span>{showFinishedReview ? "Tutup Riwayat Soal" : " Lihat Riwayat Pengerjaan & Koreksi Soal"}</span>
                     <span>{showFinishedReview ? "▲" : "▼"}</span>
                   </button>
                 </div>
@@ -932,17 +930,16 @@ function IndexExamPage() {
                       return (
                         <div
                           key={q.id}
-                          className={`rounded-2xl border p-4 text-xs transition ${
-                            isPG || isMC
+                          className={`rounded-2xl border p-4 text-xs transition ${isPG || isMC
                               ? isCorrect
                                 ? "border-emerald-500/50 bg-emerald-50/40 dark:bg-emerald-950/20"
                                 : isPartial
-                                ? "border-sky-500/50 bg-sky-50/40 dark:bg-sky-950/20"
-                                : isWrong
-                                ? "border-red-500/50 bg-red-50/40 dark:bg-red-950/20"
-                                : "border-amber-500/50 bg-amber-50/40 dark:bg-amber-950/20"
+                                  ? "border-sky-500/50 bg-sky-50/40 dark:bg-sky-950/20"
+                                  : isWrong
+                                    ? "border-red-500/50 bg-red-50/40 dark:bg-red-950/20"
+                                    : "border-amber-500/50 bg-amber-50/40 dark:bg-amber-950/20"
                               : "border-border bg-muted/20"
-                          }`}
+                            }`}
                         >
                           <div className="flex items-center justify-between gap-2 mb-2">
                             <span className="font-bold text-foreground">
