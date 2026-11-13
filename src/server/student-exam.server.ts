@@ -16,6 +16,7 @@ export interface StudentExamSessionInfo {
   deadlineAt: string;
   status: "active" | "locked" | "finished";
   answers: Record<string, any>;
+  essayScores?: Record<string, number | null> | null;
   violationCount: number;
   mcCorrect?: number | null;
   mcTotal?: number | null;
@@ -25,6 +26,10 @@ export interface StudentExamSessionInfo {
     kind: "pg" | "esai" | "mc";
     question: string;
     options: string[] | null;
+    image_url?: string | null;
+    option_images?: (string | null)[] | null;
+    answer?: number;
+    answers?: number[];
   }[];
 }
 
@@ -184,7 +189,7 @@ export async function getStudentExamData(
   const { data: sess, error: sessErr } = await admin
     .from("exam_sessions")
     .select(`
-      id, student_id, schedule_id, status, question_ids, answers, violation_count, deadline_at, mc_correct, mc_total, final_score,
+      id, student_id, schedule_id, status, question_ids, answers, essay_scores, violation_count, deadline_at, mc_correct, mc_total, final_score,
       students (id, nis, name, class_id, classes (id, name, grade)),
       exam_schedules (id, duration_minutes, room, subject_id, subjects (id, name))
     `)
@@ -198,7 +203,6 @@ export async function getStudentExamData(
   // Update last seen
   await admin.from("exam_sessions").update({ last_seen_at: new Date().toISOString() }).eq("id", sess.id);
 
-  // Ambil data soal TANPA kolom answer (kunci jawaban tidak pernah dikirim ke frontend)
   const questionIds = sess.question_ids || [];
   let questions: {
     id: string;
@@ -207,12 +211,22 @@ export async function getStudentExamData(
     options: string[] | null;
     image_url?: string | null;
     option_images?: (string | null)[] | null;
+    answer?: number;
+    answers?: number[];
   }[] = [];
 
+  const isFinished = sess.status === "finished";
+
   if (questionIds.length > 0) {
+    // Jika sesi SUDAH selesai, sertakan kolom answer & answers agar siswa dapat melihat kunci jawaban & koreksi pekerjaan
+    // Jika sesi BELUM selesai, kolom answer/answers TIDAK pernah diambil demi keamanan ujian
+    const selectColumns = isFinished
+      ? "id, kind, question, options, answer, answers, image_url, option_images"
+      : "id, kind, question, options, image_url, option_images";
+
     const { data: rawQuestions } = await admin
       .from("questions")
-      .select("id, kind, question, options, image_url, option_images")
+      .select(selectColumns)
       .in("id", questionIds);
 
     // Urutkan sesuai question_ids
@@ -220,14 +234,7 @@ export async function getStudentExamData(
       const map = new Map(rawQuestions.map((q: any) => [q.id, q]));
       questions = questionIds
         .map((qid) => map.get(qid))
-        .filter(Boolean) as {
-        id: string;
-        kind: "pg" | "esai" | "mc";
-        question: string;
-        options: string[] | null;
-        image_url?: string | null;
-        option_images?: (string | null)[] | null;
-      }[];
+        .filter(Boolean) as any[];
     }
   }
 
@@ -250,6 +257,7 @@ export async function getStudentExamData(
       deadlineAt: sess.deadline_at,
       status: sess.status,
       answers: (sess.answers as Record<string, number | string>) || {},
+      essayScores: sess.essay_scores || null,
       violationCount: sess.violation_count || 0,
       mcCorrect: sess.mc_correct,
       mcTotal: sess.mc_total,

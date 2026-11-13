@@ -67,6 +67,7 @@ function IndexExamPage() {
   // Warning Dialog
   const [warningOpen, setWarningOpen] = useState(false);
   const [warningMessage, setWarningMessage] = useState("");
+  const [showFinishedReview, setShowFinishedReview] = useState(false);
 
   const autoFinishTriggered = useRef(false);
   const isFinishingRef = useRef(false);
@@ -316,7 +317,14 @@ function IndexExamPage() {
         setSession(sessRes.sessionInfo);
         setAnswers(sessRes.sessionInfo.answers || {});
         setCurrentIdx(0);
-        setStep("rules");
+        if (sessRes.sessionInfo.status === "finished") {
+          setStep("finished");
+        } else if (sessRes.sessionInfo.status === "locked") {
+          setIsLocked(true);
+          setStep("exam");
+        } else {
+          setStep("rules");
+        }
       } else {
         setLoginError(sessRes.error || "Sesi berhasil dibuat tapi gagal dimuat.");
       }
@@ -843,6 +851,216 @@ function IndexExamPage() {
                     : "Terdapat soal esai yang akan dinilai oleh guru kelas. Nilai akhir akan diperbarui setelah dinilai."}
                 </p>
               </div>
+
+              {/* Tombol Lihat Riwayat Pengerjaan Soal */}
+              {questions.length > 0 && (
+                <div className="pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowFinishedReview(!showFinishedReview)}
+                    className="inline-flex items-center gap-2 rounded-2xl border-2 border-primary bg-primary/10 px-5 py-2.5 text-sm font-bold text-primary transition hover:bg-primary/20 shadow-sm"
+                  >
+                    <span>{showFinishedReview ? "Tutup Riwayat Soal" : "📋 Lihat Riwayat Pengerjaan & Koreksi Soal"}</span>
+                    <span>{showFinishedReview ? "▲" : "▼"}</span>
+                  </button>
+                </div>
+              )}
+
+              {/* Komponen Riwayat Pengerjaan & Koreksi untuk Siswa */}
+              {showFinishedReview && (
+                <div className="text-left space-y-4 pt-4 border-t border-border">
+                  <div className="flex items-center justify-between">
+                    <h3 className="font-bold text-sm text-foreground">
+                      Riwayat Jawaban Anda ({questions.length} Butir Soal):
+                    </h3>
+                    <span className="text-[11px] text-muted-foreground font-semibold">
+                      Mode Lihat Riwayat (Tidak Dapat Diubah)
+                    </span>
+                  </div>
+
+                  <div className="space-y-3 max-h-[550px] overflow-y-auto pr-1">
+                    {questions.map((q: any, idx: number) => {
+                      const studentAns = answers[q.id];
+                      const isPG = q.kind === "pg";
+                      const isMC = q.kind === "mc";
+                      const isEsai = q.kind === "esai";
+
+                      let isAnswered = false;
+                      let isCorrect = false;
+                      let isPartial = false;
+                      let isWrong = false;
+                      let isBlank = false;
+                      let mcEarnedFraction = 0;
+                      let mcCorrectCount = 0;
+                      let mcKeyCount = 0;
+
+                      if (isPG) {
+                        isAnswered = studentAns !== undefined && studentAns !== null && studentAns !== "";
+                        isCorrect = isAnswered && q.answer !== undefined && Number(studentAns) === Number(q.answer);
+                        isWrong = isAnswered && q.answer !== undefined && Number(studentAns) !== Number(q.answer);
+                        isBlank = !isAnswered;
+                      } else if (isMC) {
+                        isAnswered = Array.isArray(studentAns) && studentAns.length > 0;
+                        if (isAnswered && Array.isArray(q.answers) && q.answers.length > 0) {
+                          const studentSet = new Set(studentAns.map((n: any) => Number(n)));
+                          const keySet = new Set(q.answers.map((n: any) => Number(n)));
+                          mcKeyCount = keySet.size;
+
+                          let correctPicks = 0;
+                          let wrongPicks = 0;
+                          studentSet.forEach((val) => {
+                            if (keySet.has(val)) correctPicks += 1;
+                            else wrongPicks += 1;
+                          });
+                          mcCorrectCount = correctPicks;
+                          const netPicks = Math.max(0, correctPicks - wrongPicks);
+                          mcEarnedFraction = netPicks / keySet.size;
+
+                          if (mcEarnedFraction >= 0.999 && studentSet.size === keySet.size) {
+                            isCorrect = true;
+                          } else if (mcEarnedFraction > 0) {
+                            isPartial = true;
+                          } else {
+                            isWrong = true;
+                          }
+                        } else {
+                          isWrong = isAnswered;
+                          isBlank = !isAnswered;
+                        }
+                      }
+
+                      return (
+                        <div
+                          key={q.id}
+                          className={`rounded-2xl border p-4 text-xs transition ${
+                            isPG || isMC
+                              ? isCorrect
+                                ? "border-emerald-500/50 bg-emerald-50/40 dark:bg-emerald-950/20"
+                                : isPartial
+                                ? "border-sky-500/50 bg-sky-50/40 dark:bg-sky-950/20"
+                                : isWrong
+                                ? "border-red-500/50 bg-red-50/40 dark:bg-red-950/20"
+                                : "border-amber-500/50 bg-amber-50/40 dark:bg-amber-950/20"
+                              : "border-border bg-muted/20"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2 mb-2">
+                            <span className="font-bold text-foreground">
+                              Nomor {idx + 1}{" "}
+                              <span className="text-[10px] font-semibold uppercase text-muted-foreground">
+                                ({isPG ? "Pilihan Ganda" : isMC ? "Multiple Choice" : "Esai"})
+                              </span>
+                            </span>
+                            <div>
+                              {(isPG || isMC) && (
+                                <>
+                                  {isCorrect && (
+                                    <span className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2 py-0.5 font-bold text-white text-[11px]">
+                                      ✓ Benar
+                                    </span>
+                                  )}
+                                  {isPartial && (
+                                    <span className="inline-flex items-center gap-1 rounded-md bg-sky-600 px-2 py-0.5 font-bold text-white text-[11px]">
+                                      ◑ Sebagian Benar ({mcCorrectCount}/{mcKeyCount} opsi)
+                                    </span>
+                                  )}
+                                  {isWrong && (
+                                    <span className="inline-flex items-center gap-1 rounded-md bg-red-600 px-2 py-0.5 font-bold text-white text-[11px]">
+                                      ✕ Salah
+                                    </span>
+                                  )}
+                                  {isBlank && (
+                                    <span className="inline-flex items-center gap-1 rounded-md bg-amber-500 px-2 py-0.5 font-bold text-white text-[11px]">
+                                      — Tidak Dijawab
+                                    </span>
+                                  )}
+                                </>
+                              )}
+                              {isEsai && (
+                                <span className="inline-flex items-center gap-1 rounded-md bg-secondary text-secondary-foreground px-2 py-0.5 font-bold text-[11px]">
+                                  {session?.essayScores?.[q.id] != null
+                                    ? `Nilai: ${session.essayScores[q.id]} / 100`
+                                    : "Menunggu Penilaian Guru"}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          <p className="font-medium text-foreground whitespace-pre-wrap mb-2">
+                            {q.question}
+                          </p>
+
+                          {q.image_url && (
+                            <div className="overflow-hidden rounded-xl border border-border bg-background p-2 flex justify-center max-h-44 my-2">
+                              <img
+                                src={q.image_url}
+                                alt="Lampiran Soal"
+                                className="max-h-44 w-auto object-contain rounded-lg"
+                              />
+                            </div>
+                          )}
+
+                          {/* Tampilan Opsi PG & MC */}
+                          {(isPG || isMC) && Array.isArray(q.options) && (
+                            <div className="mt-2 space-y-1.5 pt-1">
+                              {q.options.map((optText: string, optIdx: number) => {
+                                const optLetter = String.fromCharCode(65 + optIdx);
+                                const isSelectedByStudent = isPG
+                                  ? isAnswered && Number(studentAns) === optIdx
+                                  : isAnswered && Array.isArray(studentAns) && studentAns.map(Number).includes(optIdx);
+                                const isTheKey = isPG
+                                  ? q.answer !== undefined && Number(q.answer) === optIdx
+                                  : Array.isArray(q.answers) && q.answers.map(Number).includes(optIdx);
+
+                                let optStyle = "border-border bg-background/60 text-muted-foreground";
+                                if (isTheKey) {
+                                  optStyle = "border-emerald-500 bg-emerald-100/70 text-emerald-950 font-bold dark:bg-emerald-900/40 dark:text-emerald-200";
+                                } else if (isSelectedByStudent && !isTheKey) {
+                                  optStyle = "border-red-500 bg-red-100/70 text-red-950 font-semibold line-through dark:bg-red-900/40 dark:text-red-200";
+                                }
+
+                                return (
+                                  <div
+                                    key={optIdx}
+                                    className={`flex items-start gap-2 rounded-xl border px-3 py-2 ${optStyle}`}
+                                  >
+                                    <span className="font-bold shrink-0">{optLetter}.</span>
+                                    <span className="flex-1 whitespace-pre-wrap">{optText}</span>
+                                    <div className="flex items-center gap-1 shrink-0 font-bold text-[10px]">
+                                      {isSelectedByStudent && (
+                                        <span className="rounded bg-primary/20 text-primary px-1.5 py-0.5">
+                                          Pilihan Anda
+                                        </span>
+                                      )}
+                                      {isTheKey && (
+                                        <span className="rounded bg-emerald-600 text-white px-1.5 py-0.5">
+                                          Kunci Benar
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+
+                          {/* Tampilan Jawaban Esai Siswa */}
+                          {isEsai && (
+                            <div className="mt-2 rounded-xl bg-background p-3 text-xs border border-border">
+                              <span className="text-[11px] text-muted-foreground block font-bold mb-1">
+                                Jawaban Anda:
+                              </span>
+                              <p className="font-sans whitespace-pre-wrap text-foreground">
+                                {studentAns || <i className="text-muted-foreground">Tidak menjawab</i>}
+                              </p>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               <button onClick={handleLogout} className={`${btn} w-full bg-primary text-primary-foreground`}>
                 Selesai & Keluar
