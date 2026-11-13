@@ -69,6 +69,8 @@ function IndexExamPage() {
   const [warningMessage, setWarningMessage] = useState("");
 
   const autoFinishTriggered = useRef(false);
+  const isFinishingRef = useRef(false);
+  const isUnlockedAlertShownRef = useRef(false);
 
   // 1. Cek sesi saat pertama kali dimuat
   const checkActiveSession = useCallback(async () => {
@@ -133,11 +135,11 @@ function IndexExamPage() {
   const isReportingRef = useRef(false);
 
   useEffect(() => {
-    if (step !== "exam") return;
+    if (step !== "exam" || isFinishingRef.current) return;
 
     const reportViolation = async (violation: string) => {
-      // Debounce cegah spam trigger dalam milidetik yang sama
-      if (isReportingRef.current || isLocked) return;
+      // Debounce cegah spam trigger dalam milidetik yang sama atau saat proses selesai/terkunci
+      if (isReportingRef.current || isLocked || isFinishingRef.current) return;
       isReportingRef.current = true;
 
       try {
@@ -169,19 +171,19 @@ function IndexExamPage() {
     };
 
     const handleFullscreenChange = () => {
-      if (!document.fullscreenElement && !isLocked) {
+      if (!document.fullscreenElement && !isLocked && !isFinishingRef.current) {
         reportViolation("Mencoba keluar dari mode Layar Penuh (Full Screen)");
       }
     };
 
     const handleVisibilityChange = () => {
-      if (document.hidden && !isLocked) {
+      if (document.hidden && !isLocked && !isFinishingRef.current) {
         reportViolation("Membuka tab baru atau meminimalkan browser");
       }
     };
 
     const handleWindowBlur = () => {
-      if (!isLocked) {
+      if (!isLocked && !isFinishingRef.current) {
         reportViolation("Kehilangan fokus layar ujian (berpindah aplikasi)");
       }
     };
@@ -247,8 +249,13 @@ function IndexExamPage() {
             setUnlockTokenInput("");
             setUnlockError(null);
             requestFullscreen();
-            showSuccess("Ujian Dibuka Kembali", "Pengawas telah membuka kunci ujian Anda secara langsung. Selamat mengerjakan kembali!");
+
+            if (!isUnlockedAlertShownRef.current) {
+              isUnlockedAlertShownRef.current = true;
+              showSuccess("Ujian Dibuka Kembali", "Pengawas telah membuka kunci ujian Anda secara langsung. Selamat mengerjakan kembali!");
+            }
           } else if (payload.new && payload.new.status === "locked") {
+            isUnlockedAlertShownRef.current = false;
             setIsLocked(true);
           }
         }
@@ -264,6 +271,9 @@ function IndexExamPage() {
   useEffect(() => {
     if (!isLocked || step !== "exam") return;
 
+    // Reset flag saat mulai terkunci
+    isUnlockedAlertShownRef.current = false;
+
     const interval = setInterval(async () => {
       try {
         const res = await getStudentSessionFn();
@@ -273,7 +283,11 @@ function IndexExamPage() {
           setUnlockTokenInput("");
           setUnlockError(null);
           requestFullscreen();
-          showSuccess("Ujian Dibuka Kembali", "Pengawas telah membuka kunci ujian Anda secara langsung. Selamat melanjutkan!");
+
+          if (!isUnlockedAlertShownRef.current) {
+            isUnlockedAlertShownRef.current = true;
+            showSuccess("Ujian Dibuka Kembali", "Pengawas telah membuka kunci ujian Anda secara langsung. Selamat melanjutkan!");
+          }
         }
       } catch (err) {
         console.error("Gagal polling status unlock:", err);
@@ -351,9 +365,13 @@ function IndexExamPage() {
 
   // Selesai Ujian
   const handleFinishExam = async () => {
-    if (document.fullscreenElement && document.exitFullscreen) {
-      document.exitFullscreen().catch(() => {});
-    }
+    isFinishingRef.current = true;
+    try {
+      if (document.fullscreenElement && document.exitFullscreen) {
+        await document.exitFullscreen().catch(() => {});
+      }
+    } catch {}
+
     const res = await studentFinishFn();
     if (res.success) {
       // Perbarui sesi lokal dengan hasil pengerjaan terbaru
@@ -366,6 +384,8 @@ function IndexExamPage() {
         finalScore: res.score,
       }));
       setStep("finished");
+    } else {
+      isFinishingRef.current = false;
     }
   };
 
