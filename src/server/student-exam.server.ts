@@ -500,7 +500,7 @@ export async function finishStudentExamSession(
     } else if (q.kind === "mc") {
       mcTotal += 1;
       const ans = studentAnswers[q.id];
-      // Hitung bobot proporsional berdasarkan jumlah opsi benar yang dipilih
+      // Hitung bobot proporsional murni berdasarkan jumlah opsi benar yang dipilih (tanpa penalti opsi salah)
       if (Array.isArray(ans) && Array.isArray(q.answers) && q.answers.length > 0) {
         const studentSet = new Set(ans.map((n: any) => Number(n)));
         const keySet = new Set(q.answers.map((n: any) => Number(n)));
@@ -511,15 +511,8 @@ export async function finishStudentExamSession(
           if (keySet.has(val)) correctPicks += 1;
         });
 
-        // Hitung berapa pilihan salah yang dipilih (penalti agar tidak mencentang semua opsi)
-        let wrongPicks = 0;
-        studentSet.forEach((val) => {
-          if (!keySet.has(val)) wrongPicks += 1;
-        });
-
-        // Skor per soal adalah rasio benar dikurangi penalti salah (minimal 0, maksimal 1)
-        const netCorrect = Math.max(0, correctPicks - wrongPicks);
-        const earned = netCorrect / keySet.size;
+        // Poin per soal dihitung murni dari: (opsi benar yang dipilih) / (total opsi benar di kunci jawaban)
+        const earned = correctPicks / keySet.size;
         mcCorrect += earned;
       }
     } else if (q.kind === "esai") {
