@@ -6,8 +6,14 @@ import { showSuccess, showError, showConfirm } from "@/lib/swal";
 
 export const Route = createFileRoute("/_authenticated/pengawas")({
   beforeLoad: async ({ context }: any) => {
-    // Guru tidak boleh mengakses portal pengawas kecuali role admin atau pegawai
-    if (context.role === "guru") {
+    // Pengawas HANYA bisa diakses oleh akun yang memiliki role/hak pengawas:
+    // 1. Akun role pegawai
+    // 2. Akun (baik guru maupun admin) yang memiliki flag is_proctor === true
+    const isProctor = context.role === "pegawai" || Boolean(context.profile?.is_proctor);
+    if (!isProctor) {
+      if (context.role === "admin") {
+        throw redirect({ to: "/admin" });
+      }
       throw redirect({ to: "/guru" });
     }
   },
@@ -23,9 +29,11 @@ export const Route = createFileRoute("/_authenticated/pengawas")({
 const btn = "rounded-xl px-4 py-2 font-bold transition active:translate-y-0.5 disabled:opacity-50 text-sm";
 
 function PengawasPage() {
-  const { user } = Route.useRouteContext() as { user: any };
+  const { user, profile, role } = Route.useRouteContext() as { user: any; profile: any; role: string };
   const qc = useQueryClient();
   const navigate = useNavigate();
+
+  const isTeacher = role === "guru" || Boolean(profile?.teacher_type);
 
   const [selectedScheduleId, setSelectedScheduleId] = useState<string | null>(null);
   const [rotating, setRotating] = useState(false);
@@ -173,6 +181,22 @@ function PengawasPage() {
           <p className="text-xs text-muted-foreground">{user?.email}</p>
         </div>
         <div className="flex items-center gap-2">
+          {role === "admin" && (
+            <Link
+              to="/admin"
+              className="rounded-xl bg-destructive/10 text-destructive border border-destructive/30 px-3 py-2 text-sm font-semibold hover:bg-destructive/20 transition"
+            >
+              ← Dashboard Admin
+            </Link>
+          )}
+          {isTeacher && (
+            <Link
+              to="/guru"
+              className="rounded-xl bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90 transition"
+            >
+              ← Portal Guru
+            </Link>
+          )}
           <button onClick={signOut} className="rounded-xl border-2 border-border bg-card px-3 py-2 text-sm font-semibold">
             Keluar
           </button>

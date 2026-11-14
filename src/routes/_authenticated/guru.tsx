@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate, redirect } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { WordImport } from "@/components/WordImport";
 import { ImageUploader } from "@/components/ImageUploader";
@@ -8,9 +8,15 @@ import { showSuccess, showError, showWarning, showDeleteConfirm } from "@/lib/sw
 
 export const Route = createFileRoute("/_authenticated/guru")({
   beforeLoad: async ({ context }: any) => {
-    // Pegawai / Pengawas tidak boleh mengakses portal guru
-    if (context.role === "pegawai") {
-      throw redirect({ to: "/pengawas" });
+    // Hanya akun dengan peran guru (role === "guru") yang boleh mengakses portal guru
+    if (context.role !== "guru") {
+      if (context.role === "admin") {
+        throw redirect({ to: "/admin" });
+      }
+      if (context.role === "pegawai" || Boolean(context.profile?.is_proctor)) {
+        throw redirect({ to: "/pengawas" });
+      }
+      throw redirect({ to: "/auth" });
     }
   },
   head: () => ({
@@ -29,9 +35,66 @@ const chip = (on: boolean) =>
   }`;
 
 function GuruPage() {
-  const { user } = Route.useRouteContext() as { user: any };
+  const { user, profile } = Route.useRouteContext() as { user: any; profile: any };
   const qc = useQueryClient();
   const navigate = useNavigate();
+
+  // Query profil guru secara live untuk update instan jika ada perubahan role/pengawas
+  const { data: liveProfile = profile } = useQuery({
+    queryKey: ["current-guru-profile", user?.id],
+    queryFn: async () => {
+      const { data } = await supabase.from("profiles").select("*").eq("id", user?.id).maybeSingle();
+      return data || profile;
+    },
+    initialData: profile,
+    refetchInterval: 3000,
+  });
+
+  // Query status penugasan pengawas langsung dari tabel exam_proctors
+  const { data: proctorAssignments = [] } = useQuery({
+    queryKey: ["current-guru-proctors", user?.id],
+    queryFn: async () => {
+      const { data } = await supabase.from("exam_proctors").select("schedule_id").eq("proctor_id", user?.id);
+      return data || [];
+    },
+    refetchInterval: 3000,
+  });
+
+  const isProctorActive = Boolean(liveProfile?.is_proctor || proctorAssignments.length > 0);
+
+  // Sinkronisasi realtime instan untuk guru (perubahan profil, penugasan pengawas, dan kelas)
+  useEffect(() => {
+    if (!user?.id) return;
+    const channel = supabase
+      .channel(`guru-sync-${user.id}`)
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "profiles", filter: `id=eq.${user.id}` },
+        () => {
+          qc.invalidateQueries({ queryKey: ["current-guru-profile", user.id] });
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "exam_proctors", filter: `proctor_id=eq.${user.id}` },
+        () => {
+          qc.invalidateQueries({ queryKey: ["current-guru-proctors", user.id] });
+          qc.invalidateQueries({ queryKey: ["current-guru-profile", user.id] });
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "teacher_classes", filter: `teacher_id=eq.${user.id}` },
+        () => {
+          qc.invalidateQueries({ queryKey: ["guru-teacher-classes", user.id] });
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [user?.id, qc]);
 
   // 1. Ambil daftar kelas yang diampu oleh guru ini
   const { data: allClasses = [] } = useQuery({
@@ -43,10 +106,40 @@ function GuruPage() {
     },
   });
 
-  // Filter kelas khusus guru ini jika ada penugasan homeroom_teacher_id
-  const assignedClasses = allClasses.filter((c) => c.homeroom_teacher_id === user?.id);
-  // Jika ditugaskan, hanya tampilkan kelas miliknya; jika belum diplot atau admin, tampilkan semua
-  const classes = assignedClasses.length > 0 ? assignedClasses : allClasses;
+  // Query kelas guru bidang jika teacher_type === 'bidang'
+  const { data: subjectTeacherClassRows = [] } = useQuery({
+    queryKey: ["guru-teacher-classes", user?.id],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("teacher_classes")
+        .select("class_id")
+        .eq("teacher_id", user?.id);
+      if (error) {
+        console.warn("Gagal load teacher_classes:", error);
+        return [];
+      }
+      return data || [];
+    },
+  });
+
+  // Tentukan kelas yang diampu guru:
+  // - Guru Bidang: jika dipetakan di teacher_classes, gunakan itu; jika belum dipetakan (kosong), defaultnya semua kelas.
+  // - Guru Kelas: kelas dengan homeroom_teacher_id = user.id. Jika belum diplot, fallback ke allClasses.
+  const isSubjectTeacher = profile?.teacher_type === "bidang";
+  const assignedClasses = useMemo(() => {
+    if (isSubjectTeacher) {
+      if (subjectTeacherClassRows.length > 0) {
+        const allowedIds = new Set(subjectTeacherClassRows.map((r: any) => r.class_id));
+        return allClasses.filter((c: any) => allowedIds.has(c.id));
+      }
+      return allClasses; // Defaultnya semua kelas jika guru bidang belum dipetakan
+    }
+
+    const homeroomClasses = allClasses.filter((c: any) => c.homeroom_teacher_id === user?.id);
+    return homeroomClasses.length > 0 ? homeroomClasses : allClasses;
+  }, [allClasses, isSubjectTeacher, subjectTeacherClassRows, user?.id]);
+
+  const classes = assignedClasses;
 
   // 2. Ambil daftar mata pelajaran (Semua Mapel)
   const { data: subjects = [] } = useQuery({
@@ -338,12 +431,21 @@ function GuruPage() {
       <header className="flex flex-wrap items-center justify-between gap-4 border-b pb-4">
         <div>
           <span className="inline-block rounded-full bg-primary/10 text-primary px-3 py-1 text-xs font-bold mb-1">
-            PORTAL GURU KELAS
+            {isSubjectTeacher ? "PORTAL GURU BIDANG" : "PORTAL GURU KELAS"}
           </span>
           <h1 className="text-2xl md:text-3xl font-bold">Kelola Soal Ujian</h1>
           <p className="text-xs text-muted-foreground">{user?.email}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {isProctorActive && (
+            <Link
+              to="/pengawas"
+              className="rounded-xl border-2 border-emerald-600 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 px-3 py-2 text-sm font-semibold hover:bg-emerald-500/20 transition flex items-center gap-1.5"
+            >
+              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+              Dashboard Pengawas
+            </Link>
+          )}
           <Link to="/guru/nilai" className="rounded-xl bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90 transition">
             Rekap Nilai & Export
           </Link>

@@ -1,4 +1,4 @@
-import { createFileRoute, useNavigate, redirect } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate, redirect } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, useEffect, useMemo } from "react";
 import { supabase } from "@/integrations/supabase/client";
@@ -15,7 +15,13 @@ import {
 export const Route = createFileRoute("/_authenticated/admin")({
   beforeLoad: async ({ context }: any) => {
     if (context.role !== "admin") {
-      throw redirect({ to: context.role === "pegawai" ? "/pengawas" : "/guru" });
+      if (context.role === "guru") {
+        throw redirect({ to: "/guru" });
+      }
+      if (context.role === "pegawai" || Boolean(context.profile?.is_proctor)) {
+        throw redirect({ to: "/pengawas" });
+      }
+      throw redirect({ to: "/auth" });
     }
   },
   head: () => ({
@@ -31,9 +37,39 @@ const btn = "rounded-xl px-4 py-2.5 font-bold transition active:translate-y-0.5 
 const input = "mt-1 w-full rounded-xl border-2 border-input bg-background px-3.5 py-2.5 outline-none focus:border-ring text-sm";
 
 function AdminDashboardPage() {
-  const { user } = Route.useRouteContext() as { user: any };
+  const { user, profile } = Route.useRouteContext() as { user: any; profile?: any };
   const qc = useQueryClient();
   const navigate = useNavigate();
+
+  // Query live profil admin saat ini untuk mendeteksi perubahan/pencabutan role admin
+  const { data: currentAdminProfile } = useQuery({
+    queryKey: ["current-user-profile", user?.id],
+    queryFn: async () => {
+      const { data } = await supabase.from("profiles").select("*").eq("id", user?.id).maybeSingle();
+      return data || profile;
+    },
+    initialData: profile,
+    refetchInterval: 3000,
+  });
+
+  // Jika role admin dicabut dari pengguna ini, langsung alihkan ke dashboard utamanya
+  useEffect(() => {
+    if (currentAdminProfile && currentAdminProfile.role !== "admin") {
+      const targetPath =
+        currentAdminProfile.role === "pegawai" || Boolean(currentAdminProfile.is_proctor)
+          ? "/pengawas"
+          : "/guru";
+      showWarning(
+        "Akses Berubah",
+        "Peran Anda telah diperbarui menjadi " +
+          (currentAdminProfile.role === "guru" ? "Guru" : currentAdminProfile.role) +
+          ". Mengalihkan ke dashboard utama..."
+      );
+      setTimeout(() => {
+        navigate({ to: targetPath as any, replace: true });
+      }, 1000);
+    }
+  }, [currentAdminProfile?.role, currentAdminProfile?.is_proctor, navigate]);
 
   // Tab Menu Admin
   const [activeTab, setActiveTab] = useState<"schedules" | "students" | "proctors" | "users" | "questions">("schedules");
@@ -69,12 +105,36 @@ function AdminDashboardPage() {
     },
   });
 
-  const [filterUserRole, setFilterUserRole] = useState<"all" | "admin" | "guru" | "pegawai">("all");
+  // Query teacher_classes mapping (untuk guru bidang)
+  const { data: allTeacherClasses = [] } = useQuery({
+    queryKey: ["admin-teacher-classes"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("teacher_classes").select("teacher_id, class_id");
+      if (error) {
+        console.warn("teacher_classes query error:", error);
+        return [];
+      }
+      return data || [];
+    },
+  });
+
+  const [filterUserRole, setFilterUserRole] = useState<"all" | "admin" | "guru_kelas" | "guru_bidang">("all");
   const [searchUser, setSearchUser] = useState("");
 
   const filteredProfiles = useMemo(() => {
     return profiles.filter((p) => {
-      const matchRole = filterUserRole === "all" || p.role === filterUserRole;
+      const isGuru = p.role === "guru";
+      const teacherType = p.teacher_type || "kelas";
+
+      let matchRole = true;
+      if (filterUserRole === "admin") {
+        matchRole = p.role === "admin";
+      } else if (filterUserRole === "guru_kelas") {
+        matchRole = isGuru && teacherType === "kelas";
+      } else if (filterUserRole === "guru_bidang") {
+        matchRole = isGuru && teacherType === "bidang";
+      }
+
       const q = searchUser.trim().toLowerCase();
       const matchSearch = !q || p.full_name?.toLowerCase().includes(q) || p.email?.toLowerCase().includes(q);
       return matchRole && matchSearch;
@@ -84,24 +144,51 @@ function AdminDashboardPage() {
   const [newEmail, setNewEmail] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [newFullName, setNewFullName] = useState("");
-  const [newRole, setNewRole] = useState<"admin" | "guru" | "pegawai">("guru");
+  const [newRoleCategory, setNewRoleCategory] = useState<"guru_kelas" | "guru_bidang">("guru_kelas");
+  const [newIsProctor, setNewIsProctor] = useState(false);
   const [newAssignedClassId, setNewAssignedClassId] = useState("");
+  const [newSubjectClassIds, setNewSubjectClassIds] = useState<string[]>([]);
+  const [newProctorScheduleIds, setNewProctorScheduleIds] = useState<string[]>([]);
   const [creatingUser, setCreatingUser] = useState(false);
 
   // State Edit User
   const [editingUser, setEditingUser] = useState<any | null>(null);
   const [editFullName, setEditFullName] = useState("");
-  const [editRole, setEditRole] = useState<"admin" | "guru" | "pegawai">("guru");
+  const [editRoleCategory, setEditRoleCategory] = useState<"guru_kelas" | "guru_bidang" | "admin">("guru_kelas");
+  const [editIsProctor, setEditIsProctor] = useState(false);
   const [editClassId, setEditClassId] = useState("");
+  const [editSubjectClassIds, setEditSubjectClassIds] = useState<string[]>([]);
+  const [editProctorScheduleIds, setEditProctorScheduleIds] = useState<string[]>([]);
   const [editPassword, setEditPassword] = useState("");
   const [updatingUser, setUpdatingUser] = useState(false);
 
   const openEditUserModal = (p: any) => {
     setEditingUser(p);
     setEditFullName(p.full_name);
-    setEditRole(p.role);
+    setEditIsProctor(Boolean(p.is_proctor));
+
+    if (p.role === "admin") {
+      setEditRoleCategory("admin");
+    } else if (p.teacher_type === "bidang") {
+      setEditRoleCategory("guru_bidang");
+    } else {
+      setEditRoleCategory("guru_kelas");
+    }
+
     const assigned = classes.find((c) => c.homeroom_teacher_id === p.id);
     setEditClassId(assigned ? assigned.id : "");
+
+    const tClasses = allTeacherClasses
+      .filter((tc: any) => tc.teacher_id === p.id)
+      .map((tc: any) => tc.class_id);
+    setEditSubjectClassIds(tClasses);
+
+    // Ambil jadwal ujian yang ditugaskan ke guru ini sebagai pengawas
+    const assignedSchedIds = proctors
+      .filter((pr: any) => pr.proctor_id === p.id)
+      .map((pr: any) => pr.schedule_id);
+    setEditProctorScheduleIds(assignedSchedIds);
+
     setEditPassword("");
   };
 
@@ -111,21 +198,30 @@ function AdminDashboardPage() {
     setUpdatingUser(true);
 
     try {
+      const finalRole = editRoleCategory === "admin" ? "admin" : "guru";
+      const teacherType = editRoleCategory === "admin" ? null : editRoleCategory === "guru_bidang" ? "bidang" : "kelas";
+
       const { error: rpcErr } = await supabase.rpc("admin_update_user", {
         p_user_id: editingUser.id,
         p_full_name: editFullName.trim(),
-        p_role: editRole,
-        p_class_id: editRole === "guru" && editClassId ? editClassId : null,
+        p_role: finalRole,
+        p_class_id: teacherType === "kelas" && editClassId ? editClassId : null,
         p_password: editPassword.trim() || null,
+        p_is_proctor: editIsProctor,
+        p_teacher_type: teacherType,
+        p_assigned_class_ids: teacherType === "bidang" && editSubjectClassIds.length > 0 ? editSubjectClassIds : null,
+        p_proctor_schedule_ids: editIsProctor && editProctorScheduleIds.length > 0 ? editProctorScheduleIds : null,
       });
 
       if (rpcErr) {
         showError("Gagal Memperbarui Pengguna", rpcErr.message);
       } else {
-        showSuccess("Berhasil Diperbarui", "Data pengguna dan pemetaan kelas berhasil disimpan!");
+        showSuccess("Berhasil Diperbarui", "Data pengguna dan peran berhasil disimpan!");
         setEditingUser(null);
         qc.invalidateQueries({ queryKey: ["admin-profiles"] });
         qc.invalidateQueries({ queryKey: ["classes"] });
+        qc.invalidateQueries({ queryKey: ["admin-teacher-classes"] });
+        qc.invalidateQueries({ queryKey: ["admin-proctors"] });
       }
     } catch (err: any) {
       showError("Terjadi Kesalahan", err.message);
@@ -139,12 +235,19 @@ function AdminDashboardPage() {
     setCreatingUser(true);
 
     try {
+      const finalRole = "guru";
+      const teacherType = newRoleCategory === "guru_bidang" ? "bidang" : "kelas";
+
       const { error: rpcErr } = await supabase.rpc("admin_create_user", {
         p_email: newEmail.trim(),
         p_password: newPassword,
         p_full_name: newFullName.trim(),
-        p_role: newRole,
-        p_class_id: newRole === "guru" && newAssignedClassId ? newAssignedClassId : null,
+        p_role: finalRole,
+        p_class_id: teacherType === "kelas" && newAssignedClassId ? newAssignedClassId : null,
+        p_is_proctor: newIsProctor,
+        p_teacher_type: teacherType,
+        p_assigned_class_ids: teacherType === "bidang" && newSubjectClassIds.length > 0 ? newSubjectClassIds : null,
+        p_proctor_schedule_ids: newIsProctor && newProctorScheduleIds.length > 0 ? newProctorScheduleIds : null,
       });
 
       if (!rpcErr) {
@@ -152,39 +255,20 @@ function AdminDashboardPage() {
         setNewEmail("");
         setNewPassword("");
         setNewFullName("");
+        setNewRoleCategory("guru_kelas");
+        setNewIsProctor(false);
         setNewAssignedClassId("");
+        setNewSubjectClassIds([]);
+        setNewProctorScheduleIds([]);
         qc.invalidateQueries({ queryKey: ["admin-profiles"] });
         qc.invalidateQueries({ queryKey: ["classes"] });
+        qc.invalidateQueries({ queryKey: ["admin-teacher-classes"] });
+        qc.invalidateQueries({ queryKey: ["admin-proctors"] });
         setCreatingUser(false);
         return;
       }
 
-      const res = await adminCreateUserFn({
-        data: {
-          email: newEmail,
-          password: newPassword,
-          fullName: newFullName,
-          role: newRole,
-        },
-      });
-
-      if (!res.success) {
-        showError("Gagal Mendaftarkan Pengguna", res.error || rpcErr.message);
-      } else {
-        if (newRole === "guru" && newAssignedClassId && res.userId) {
-          await supabase.from("classes").update({
-            homeroom_teacher_id: res.userId,
-            homeroom_name: newFullName.trim(),
-          }).eq("id", newAssignedClassId);
-        }
-        showSuccess("Pengguna Didaftarkan", `Akun ${newFullName.trim()} berhasil dibuat!`);
-        setNewEmail("");
-        setNewPassword("");
-        setNewFullName("");
-        setNewAssignedClassId("");
-        qc.invalidateQueries({ queryKey: ["admin-profiles"] });
-        qc.invalidateQueries({ queryKey: ["classes"] });
-      }
+      showError("Gagal Mendaftarkan Pengguna", rpcErr.message);
     } catch (err: any) {
       showError("Gagal Mendaftarkan", err.message);
     } finally {
@@ -586,10 +670,10 @@ function AdminDashboardPage() {
     refetchInterval: 3000, // Sinkronisasi otomatis setiap 3 detik
   });
 
-  // Sinkronisasi realtime instan antara Admin dan Pengawas
+  // Sinkronisasi realtime instan antara Admin, Pengguna, dan Pengawas
   useEffect(() => {
     const channel = supabase
-      .channel("admin-schedules-sync")
+      .channel("admin-realtime-sync")
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "exam_schedules" },
@@ -597,12 +681,48 @@ function AdminDashboardPage() {
           qc.invalidateQueries({ queryKey: ["admin-schedules"] });
         }
       )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "profiles" },
+        async (payload: any) => {
+          qc.invalidateQueries({ queryKey: ["admin-profiles"] });
+          qc.invalidateQueries({ queryKey: ["current-user-profile"] });
+
+          // Periksa apakah perubahan ini mencabut peran admin dari user saat ini
+          const changedUser = payload?.new;
+          if (changedUser && changedUser.id === user?.id) {
+            if (changedUser.role !== "admin") {
+              const targetPath = changedUser.role === "pegawai" || Boolean(changedUser.is_proctor) ? "/pengawas" : "/guru";
+              showWarning("Peran Diperbarui", "Peran akun Anda telah diperbarui oleh administrator. Mengalihkan ke dashboard Anda...");
+              setTimeout(() => {
+                navigate({ to: targetPath as any, replace: true });
+              }, 1200);
+            }
+          }
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "exam_proctors" },
+        () => {
+          qc.invalidateQueries({ queryKey: ["admin-proctors"] });
+          qc.invalidateQueries({ queryKey: ["admin-profiles"] });
+          qc.invalidateQueries({ queryKey: ["current-user-profile"] });
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "teacher_classes" },
+        () => {
+          qc.invalidateQueries({ queryKey: ["admin-teacher-classes"] });
+        }
+      )
       .subscribe();
 
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [qc]);
+  }, [qc, user?.id, navigate]);
 
   // Rotasi token langsung dari sisi Admin
   const [rotatingTokenId, setRotatingTokenId] = useState<string | null>(null);
@@ -857,19 +977,45 @@ function AdminDashboardPage() {
   const [filterProctorSearch, setFilterProctorSearch] = useState("");
 
   const filteredProctors = useMemo(() => {
-    return proctors.filter((pr: any) => {
+    // 1. Data penugasan spesifik dari tabel exam_proctors
+    const list: any[] = [...proctors];
+
+    // 2. Tambahkan guru/staf yang memiliki role pengawas (is_proctor === true) namun belum dipetakan ke jadwal tertentu (bertugas di Semua Kelas Ujian)
+    const assignedProctorIds = new Set(proctors.map((pr: any) => pr.proctor_id));
+    profiles.forEach((p) => {
+      if (p.is_proctor && !assignedProctorIds.has(p.id)) {
+        list.push({
+          schedule_id: null,
+          proctor_id: p.id,
+          is_general: true,
+          profiles: p,
+          exam_schedules: {
+            classes: { name: "Semua Kelas Ujian" },
+            subjects: { name: "Semua Mata Pelajaran" },
+            room: "Semua Ruangan",
+          },
+        });
+      }
+    });
+
+    return list.filter((pr: any) => {
       const schedClassId = pr.exam_schedules?.classes?.id || pr.exam_schedules?.class_id;
-      const matchClass = filterProctorClassId === "all" || schedClassId === filterProctorClassId;
+      const matchClass =
+        filterProctorClassId === "all" ||
+        schedClassId === filterProctorClassId ||
+        pr.is_general;
+
       const q = filterProctorSearch.trim().toLowerCase();
       const matchSearch =
         !q ||
         pr.profiles?.full_name?.toLowerCase().includes(q) ||
+        pr.profiles?.email?.toLowerCase().includes(q) ||
         pr.exam_schedules?.classes?.name?.toLowerCase().includes(q) ||
         pr.exam_schedules?.subjects?.name?.toLowerCase().includes(q) ||
         pr.exam_schedules?.room?.toLowerCase().includes(q);
       return matchClass && matchSearch;
     });
-  }, [proctors, filterProctorClassId, filterProctorSearch]);
+  }, [proctors, profiles, filterProctorClassId, filterProctorSearch]);
 
   const [assignScheduleId, setAssignScheduleId] = useState("");
   const [assignProctorId, setAssignProctorId] = useState("");
@@ -905,6 +1051,10 @@ function AdminDashboardPage() {
       return;
     }
     setAssigning(true);
+    // 1. Update profiles agar is_proctor = true
+    await supabase.from("profiles").update({ is_proctor: true }).eq("id", assignProctorId);
+
+    // 2. Insert ke exam_proctors
     const { error } = await supabase.from("exam_proctors").insert({
       schedule_id: assignScheduleId,
       proctor_id: assignProctorId,
@@ -917,12 +1067,13 @@ function AdminDashboardPage() {
       setAssignScheduleId("");
       setAssignProctorId("");
       qc.invalidateQueries({ queryKey: ["admin-proctors"] });
+      qc.invalidateQueries({ queryKey: ["admin-profiles"] });
     }
   };
 
   const openEditProctorModal = (pr: any) => {
     setEditingProctor(pr);
-    setEditAssignScheduleId(pr.schedule_id);
+    setEditAssignScheduleId(pr.schedule_id || (schedules[0]?.id || ""));
     setEditAssignProctorId(pr.proctor_id);
   };
 
@@ -932,13 +1083,18 @@ function AdminDashboardPage() {
     setUpdatingProctor(true);
 
     try {
-      // Hapus penugasan lama
-      await supabase.from("exam_proctors").delete().match({
-        schedule_id: editingProctor.schedule_id,
-        proctor_id: editingProctor.proctor_id,
-      });
+      // Hapus penugasan lama jika ada
+      if (editingProctor.schedule_id) {
+        await supabase.from("exam_proctors").delete().match({
+          schedule_id: editingProctor.schedule_id,
+          proctor_id: editingProctor.proctor_id,
+        });
+      }
 
-      // Insert penugasan baru
+      // Pastikan status is_proctor di profiles tetap true
+      await supabase.from("profiles").update({ is_proctor: true }).eq("id", editAssignProctorId);
+
+      // Insert penugasan baru ke exam_proctors
       const { error } = await supabase.from("exam_proctors").insert({
         schedule_id: editAssignScheduleId,
         proctor_id: editAssignProctorId,
@@ -948,6 +1104,7 @@ function AdminDashboardPage() {
       showSuccess("Penugasan Diperbarui", "Data penugasan pengawas berhasil diubah!");
       setEditingProctor(null);
       qc.invalidateQueries({ queryKey: ["admin-proctors"] });
+      qc.invalidateQueries({ queryKey: ["admin-profiles"] });
     } catch (err: any) {
       showError("Gagal Mengubah Penugasan", err.message);
     } finally {
@@ -955,18 +1112,42 @@ function AdminDashboardPage() {
     }
   };
 
-  const handleRemoveProctor = async (scheduleId: string, proctorId: string, label: string) => {
+  const handleRemoveProctor = async (scheduleId: string | null, proctorId: string, label: string) => {
     const confirmed = await showDeleteConfirm(`penugasan pengawas ${label}`);
     if (!confirmed) return;
-    const { error } = await supabase
-      .from("exam_proctors")
-      .delete()
-      .match({ schedule_id: scheduleId, proctor_id: proctorId });
-    if (error) {
-      showError("Gagal Mencabut Tugas", error.message);
+    if (scheduleId) {
+      const { error } = await supabase
+        .from("exam_proctors")
+        .delete()
+        .match({ schedule_id: scheduleId, proctor_id: proctorId });
+      if (error) {
+        showError("Gagal Mencabut Tugas", error.message);
+      } else {
+        // Cek apakah masih ada penugasan lain untuk proctor ini
+        const { data: remaining } = await supabase
+          .from("exam_proctors")
+          .select("schedule_id")
+          .eq("proctor_id", proctorId);
+        if (!remaining || remaining.length === 0) {
+          await supabase.from("profiles").update({ is_proctor: false }).eq("id", proctorId);
+        }
+
+        showSuccess("Tugas Dicabut", "Penugasan pengawas berhasil dihapus.");
+        qc.invalidateQueries({ queryKey: ["admin-proctors"] });
+        qc.invalidateQueries({ queryKey: ["admin-profiles"] });
+      }
     } else {
-      showSuccess("Tugas Dicabut", "Penugasan pengawas berhasil dihapus.");
-      qc.invalidateQueries({ queryKey: ["admin-proctors"] });
+      // Jika penugasan global (is_proctor di profiles)
+      const { error } = await supabase
+        .from("profiles")
+        .update({ is_proctor: false })
+        .eq("id", proctorId);
+      if (error) {
+        showError("Gagal Mencabut Peran Pengawas", error.message);
+      } else {
+        showSuccess("Peran Dicabut", "Peran pengawas berhasil dicabut dari pengguna.");
+        qc.invalidateQueries({ queryKey: ["admin-profiles"] });
+      }
     }
   };
 
@@ -1256,6 +1437,20 @@ function AdminDashboardPage() {
           <p className="text-xs text-muted-foreground">{user?.email}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {(() => {
+            const isAssignedProctor = proctors.some((pr: any) => pr.proctor_id === user?.id);
+            const isProctorActive = Boolean(currentAdminProfile?.is_proctor || profile?.is_proctor || isAssignedProctor);
+
+            return isProctorActive ? (
+              <Link
+                to="/pengawas"
+                className="rounded-xl border-2 border-emerald-600 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 px-3.5 py-2 text-xs font-bold hover:bg-emerald-500/20 transition flex items-center gap-1.5 shadow-sm"
+              >
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                Dashboard Pengawas
+              </Link>
+            ) : null;
+          })()}
           <button onClick={signOut} className="rounded-xl border-2 border-border bg-card px-3.5 py-2 text-xs font-semibold hover:bg-muted transition">
             Keluar (Sign Out)
           </button>
@@ -2256,17 +2451,77 @@ function AdminDashboardPage() {
               <label className="block text-xs font-semibold">
                 Peran Akun
                 <select
-                  value={newRole}
-                  onChange={(e) => setNewRole(e.target.value as any)}
+                  value={newRoleCategory}
+                  onChange={(e) => setNewRoleCategory(e.target.value as any)}
                   className={input}
                 >
-                  <option value="guru">Guru Kelas</option>
-                  <option value="pegawai">Petugas Pengawas / Pegawai</option>
-                  <option value="admin">Administrator</option>
+                  <option value="guru_kelas">Guru Kelas</option>
+                  <option value="guru_bidang">Guru Bidang</option>
                 </select>
               </label>
 
-              {newRole === "guru" && (
+              {/* Checkbox: Tambah Role Pengawas */}
+              <label className="flex items-center gap-2.5 rounded-xl border-2 border-border bg-background p-3 text-xs font-semibold cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={newIsProctor}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setNewIsProctor(checked);
+                    if (!checked) setNewProctorScheduleIds([]);
+                  }}
+                  className="h-4 w-4 rounded accent-primary"
+                />
+                <div>
+                  <span className="block font-bold">Beri Peran Tambahan Sebagai Pengawas</span>
+                  <span className="text-[11px] font-normal text-muted-foreground">
+                    Guru ini juga akan dapat mengakses dashboard pengawas dan memonitor ujian di kelas lain.
+                  </span>
+                </div>
+              </label>
+
+              {/* Pemetaan Guru ke Kelas Lain Sebagai Pengawas */}
+              {newIsProctor && (
+                <div className="space-y-2 rounded-xl border-2 border-emerald-500/30 bg-emerald-500/5 p-3">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <span className="text-xs font-bold text-emerald-800 dark:text-emerald-300">
+                        Pilih Kelas Ujian yang Diawasi:
+                      </span>
+                      <p className="text-[11px] text-muted-foreground">
+                        Petakan guru ini ke jadwal kelas yang ada ujiannya.
+                      </p>
+                    </div>
+                  </div>
+
+                  {schedules.length === 0 ? (
+                    <p className="text-[11px] text-muted-foreground italic">
+                      Belum ada jadwal ujian aktif. Guru tetap dapat ditugaskan nanti lewat menu Jadwal.
+                    </p>
+                  ) : (
+                    <label className="block text-xs font-semibold">
+                      Dropdown Kelas Ujian
+                      <select
+                        value={newProctorScheduleIds[0] || ""}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setNewProctorScheduleIds(val ? [val] : []);
+                        }}
+                        className={input}
+                      >
+                        <option value="">-- Semua Kelas Ujian (Tanpa Batasan) --</option>
+                        {schedules.map((s: any) => (
+                          <option key={s.id} value={s.id}>
+                            Kelas {s.classes?.name} — {s.subjects?.name} (Ruang: {s.room || "Kelas"})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                </div>
+              )}
+
+              {newRoleCategory === "guru_kelas" && (
                 <label className="block text-xs font-semibold">
                   Ruang Kelas yang Diampu (Wali Kelas)
                   <select
@@ -2282,9 +2537,60 @@ function AdminDashboardPage() {
                     ))}
                   </select>
                   <span className="text-[11px] text-muted-foreground mt-1 block">
-                    Guru ini otomatis hanya akan mengakses soal dan rekap nilai di kelas ini saat login.
+                    Guru kelas hanya akan mengakses soal dan rekap nilai di kelas ini saat login.
                   </span>
                 </label>
+              )}
+
+              {newRoleCategory === "guru_bidang" && (
+                <div className="space-y-1.5 rounded-xl border border-border bg-background p-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold">Pemetaan Kelas yang Diampu:</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (newSubjectClassIds.length === classes.length) {
+                          setNewSubjectClassIds([]);
+                        } else {
+                          setNewSubjectClassIds(classes.map((c) => c.id));
+                        }
+                      }}
+                      className="text-[11px] font-bold text-primary hover:underline"
+                    >
+                      {newSubjectClassIds.length === classes.length ? "Batal Pilih Semua" : "Pilih Semua Kelas"}
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">
+                    Jika tidak ada yang dicentang, defaultnya guru bidang dapat mengampu <b>semua kelas</b>.
+                  </p>
+                  <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 pt-1 max-h-36 overflow-y-auto">
+                    {classes.map((c) => {
+                      const isChecked = newSubjectClassIds.includes(c.id);
+                      return (
+                        <label
+                          key={c.id}
+                          className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 text-xs font-semibold cursor-pointer transition ${
+                            isChecked ? "border-primary bg-primary/10 text-primary" : "border-border bg-card"
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={(e) => {
+                              if (e.target.checked) {
+                                setNewSubjectClassIds((prev) => [...prev, c.id]);
+                              } else {
+                                setNewSubjectClassIds((prev) => prev.filter((id) => id !== c.id));
+                              }
+                            }}
+                            className="h-3.5 w-3.5 rounded accent-primary"
+                          />
+                          <span>Kelas {c.name}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
               )}
 
               <button
@@ -2310,8 +2616,8 @@ function AdminDashboardPage() {
                 {[
                   { id: "all", label: "Semua Peran" },
                   { id: "admin", label: "Administrator" },
-                  { id: "guru", label: "Guru Kelas" },
-                  { id: "pegawai", label: "Pengawas / Pegawai" },
+                  { id: "guru_kelas", label: "Guru Kelas" },
+                  { id: "guru_bidang", label: "Guru Bidang" },
                 ].map((r) => (
                   <button
                     key={r.id}
@@ -2346,19 +2652,73 @@ function AdminDashboardPage() {
               <div className="grid gap-2 sm:grid-cols-2">
                 {filteredProfiles.map((p) => {
                   const taughtClass = classes.find((c) => c.homeroom_teacher_id === p.id);
+                  const isGuru = p.role === "guru";
+                  const teacherType = p.teacher_type || "kelas";
+
+                  // Ambil pemetaan kelas untuk guru bidang
+                  const mappedClasses = allTeacherClasses
+                    .filter((tc: any) => tc.teacher_id === p.id)
+                    .map((tc: any) => classes.find((c) => c.id === tc.class_id)?.name)
+                    .filter(Boolean);
+
+                  let roleBadge = p.role.toUpperCase();
+                  if (p.role === "admin") {
+                    roleBadge = "ADMIN";
+                  } else if (teacherType === "bidang") {
+                    roleBadge = "GURU BIDANG";
+                  } else {
+                    roleBadge = "GURU KELAS";
+                  }
+
                   return (
                     <div key={p.id} className="rounded-2xl border-2 border-border bg-card p-4 space-y-2 flex flex-col justify-between shadow-sm">
                       <div>
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-bold text-sm truncate">{p.full_name}</span>
-                          <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] font-bold text-secondary-foreground uppercase">
-                            {p.role}
-                          </span>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] font-bold text-secondary-foreground">
+                              {roleBadge}
+                            </span>
+                            {Boolean(p.is_proctor) && (
+                              <span className="rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 px-2 py-0.5 text-[10px] font-bold border border-emerald-500/30">
+                                + PENGAWAS
+                              </span>
+                            )}
+                          </div>
                         </div>
                         <p className="text-xs text-muted-foreground truncate">{p.email}</p>
-                        {p.role === "guru" && (
+
+                        {isGuru && teacherType === "kelas" && (
                           <p className="text-xs font-medium text-primary mt-1">
                             Guru: <b>{taughtClass ? `Kelas ${taughtClass.name}` : "Belum dipetakan ke kelas"}</b>
+                          </p>
+                        )}
+
+                        {isGuru && teacherType === "bidang" && (
+                          <p className="text-xs font-medium text-primary mt-1">
+                            Mengampu:{" "}
+                            <b>
+                              {mappedClasses.length > 0
+                                ? `Kelas ${mappedClasses.join(", ")}`
+                                : "Semua Kelas (Default)"}
+                            </b>
+                          </p>
+                        )}
+
+                        {Boolean(p.is_proctor) && (
+                          <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400 mt-1">
+                            Mengawasi:{" "}
+                            <b>
+                              {(() => {
+                                const assignedScheds = proctors
+                                  .filter((pr: any) => pr.proctor_id === p.id)
+                                  .map((pr: any) => pr.exam_schedules?.classes?.name)
+                                  .filter(Boolean);
+                                return assignedScheds.length > 0
+                                  ? `Kelas ${[...new Set(assignedScheds)].join(", ")}`
+                                  : "Semua Kelas Ujian";
+                              })()}
+                            </b>
                           </p>
                         )}
                       </div>
@@ -2390,7 +2750,7 @@ function AdminDashboardPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="w-full max-w-md rounded-3xl border-2 border-border bg-card p-6 shadow-pop space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between">
-              <h2 className="text-lg font-bold">Edit Akun & Pemetaan Ruang</h2>
+              <h2 className="text-lg font-bold">Edit Akun & Pemetaan Peran</h2>
               <button onClick={() => setEditingUser(null)} className="text-xs text-muted-foreground hover:text-foreground">
                 Tutup
               </button>
@@ -2411,19 +2771,80 @@ function AdminDashboardPage() {
               <label className="block text-xs font-semibold">
                 Peran Pengguna
                 <select
-                  value={editRole}
-                  onChange={(e) => setEditRole(e.target.value as any)}
+                  value={editRoleCategory}
+                  onChange={(e) => setEditRoleCategory(e.target.value as any)}
                   className={input}
                 >
-                  <option value="guru">Guru Kelas</option>
-                  <option value="pegawai">Petugas Pengawas / Pegawai</option>
-                  <option value="admin">Administrator</option>
+                  <option value="guru_kelas">Guru Kelas</option>
+                  <option value="guru_bidang">Guru Bidang</option>
+                  {editingUser.role === "admin" && <option value="admin">Administrator</option>}
                 </select>
               </label>
 
-              {editRole === "guru" && (
+              {/* Checkbox: Merangkap Pengawas */}
+              <label className="flex items-center gap-2.5 rounded-xl border-2 border-border bg-background p-3 text-xs font-semibold cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={editIsProctor}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setEditIsProctor(checked);
+                    if (!checked) setEditProctorScheduleIds([]);
+                  }}
+                  className="h-4 w-4 rounded accent-primary"
+                />
+                <div>
+                  <span className="block font-bold">Beri Peran Tambahan Sebagai Pengawas</span>
+                  <span className="text-[11px] font-normal text-muted-foreground">
+                    Memungkinkan guru ini membuka dashboard pengawas & mengawasi ujian di kelas lain.
+                  </span>
+                </div>
+              </label>
+
+              {/* Pemetaan Guru ke Kelas Lain Sebagai Pengawas (Edit) */}
+              {editIsProctor && (
+                <div className="space-y-2 rounded-xl border-2 border-emerald-500/30 bg-emerald-500/5 p-3">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <span className="text-xs font-bold text-emerald-800 dark:text-emerald-300">
+                        Pilih Kelas Ujian yang Diawasi:
+                      </span>
+                      <p className="text-[11px] text-muted-foreground">
+                        Petakan guru ini ke jadwal kelas yang ada ujiannya.
+                      </p>
+                    </div>
+                  </div>
+
+                  {schedules.length === 0 ? (
+                    <p className="text-[11px] text-muted-foreground italic">
+                      Belum ada jadwal ujian aktif. Guru tetap dapat ditugaskan nanti lewat menu Jadwal.
+                    </p>
+                  ) : (
+                    <label className="block text-xs font-semibold">
+                      Dropdown Kelas Ujian
+                      <select
+                        value={editProctorScheduleIds[0] || ""}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setEditProctorScheduleIds(val ? [val] : []);
+                        }}
+                        className={input}
+                      >
+                        <option value="">-- Semua Kelas Ujian (Tanpa Batasan) --</option>
+                        {schedules.map((s: any) => (
+                          <option key={s.id} value={s.id}>
+                            Kelas {s.classes?.name} — {s.subjects?.name} (Ruang: {s.room || "Kelas"})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                </div>
+              )}
+
+              {editRoleCategory === "guru_kelas" && (
                 <label className="block text-xs font-semibold">
-                  Ruang Kelas yang Diampu
+                  Ruang Kelas yang Diampu (Wali Kelas)
                   <select
                     value={editClassId}
                     onChange={(e) => setEditClassId(e.target.value)}
@@ -2437,6 +2858,57 @@ function AdminDashboardPage() {
                     ))}
                   </select>
                 </label>
+              )}
+
+              {editRoleCategory === "guru_bidang" && (
+                <div className="space-y-1.5 rounded-xl border border-border bg-background p-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold">Pemetaan Kelas yang Diampu:</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (editSubjectClassIds.length === classes.length) {
+                          setEditSubjectClassIds([]);
+                        } else {
+                          setEditSubjectClassIds(classes.map((c) => c.id));
+                        }
+                      }}
+                      className="text-[11px] font-bold text-primary hover:underline"
+                    >
+                      {editSubjectClassIds.length === classes.length ? "Batal Pilih Semua" : "Pilih Semua Kelas"}
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">
+                    Jika tidak ada yang dicentang, defaultnya guru bidang dapat mengampu <b>semua kelas</b>.
+                  </p>
+                  <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 pt-1 max-h-36 overflow-y-auto">
+                    {classes.map((c) => {
+                      const isChecked = editSubjectClassIds.includes(c.id);
+                      return (
+                        <label
+                          key={c.id}
+                          className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 text-xs font-semibold cursor-pointer transition ${
+                            isChecked ? "border-primary bg-primary/10 text-primary" : "border-border bg-card"
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={(e) => {
+                              if (e.target.checked) {
+                                setEditSubjectClassIds((prev) => [...prev, c.id]);
+                              } else {
+                                setEditSubjectClassIds((prev) => prev.filter((id) => id !== c.id));
+                              }
+                            }}
+                            className="h-3.5 w-3.5 rounded accent-primary"
+                          />
+                          <span>Kelas {c.name}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
               )}
 
               <label className="block text-xs font-semibold">

@@ -1,15 +1,21 @@
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { showSuccess, showError, showWarning } from "@/lib/swal";
 import { getSessionQuestionsReviewFn } from "@/lib/guru.functions";
 
 export const Route = createFileRoute("/_authenticated/guru_/nilai")({
   beforeLoad: async ({ context }: any) => {
-    // Pegawai / Pengawas tidak boleh mengakses rekap nilai guru
-    if (context.role === "pegawai") {
-      throw redirect({ to: "/pengawas" });
+    // Hanya akun dengan peran guru (role === "guru") yang boleh mengakses rekap nilai guru
+    if (context.role !== "guru") {
+      if (context.role === "admin") {
+        throw redirect({ to: "/admin" });
+      }
+      if (context.role === "pegawai" || Boolean(context.profile?.is_proctor)) {
+        throw redirect({ to: "/pengawas" });
+      }
+      throw redirect({ to: "/auth" });
     }
   },
   head: () => ({
@@ -27,7 +33,7 @@ const chip = (on: boolean) =>
   }`;
 
 function NilaiPage() {
-  const { user } = Route.useRouteContext() as { user: any };
+  const { user, profile } = Route.useRouteContext() as { user: any; profile: any };
   const qc = useQueryClient();
 
   // 1. Ambil daftar kelas untuk dropdown filter
@@ -39,9 +45,37 @@ function NilaiPage() {
     },
   });
 
-  // Filter kelas khusus guru ini jika ada pemetaan
-  const assignedClasses = allClasses.filter((c) => c.homeroom_teacher_id === user?.id);
-  const classes = assignedClasses.length > 0 ? assignedClasses : allClasses;
+  // Query kelas guru bidang jika teacher_type === 'bidang'
+  const { data: subjectTeacherClassRows = [] } = useQuery({
+    queryKey: ["guru-teacher-classes", user?.id],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("teacher_classes")
+        .select("class_id")
+        .eq("teacher_id", user?.id);
+      if (error) {
+        console.warn("Gagal load teacher_classes:", error);
+        return [];
+      }
+      return data || [];
+    },
+  });
+
+  const isSubjectTeacher = profile?.teacher_type === "bidang";
+  const assignedClasses = useMemo(() => {
+    if (isSubjectTeacher) {
+      if (subjectTeacherClassRows.length > 0) {
+        const allowedIds = new Set(subjectTeacherClassRows.map((r: any) => r.class_id));
+        return allClasses.filter((c: any) => allowedIds.has(c.id));
+      }
+      return allClasses; // Defaultnya semua kelas jika guru bidang belum dipetakan
+    }
+
+    const homeroomClasses = allClasses.filter((c: any) => c.homeroom_teacher_id === user?.id);
+    return homeroomClasses.length > 0 ? homeroomClasses : allClasses;
+  }, [allClasses, isSubjectTeacher, subjectTeacherClassRows, user?.id]);
+
+  const classes = assignedClasses;
 
   // Filter Kelas & Status
   const [selectedClassId, setSelectedClassId] = useState<string>("all");
