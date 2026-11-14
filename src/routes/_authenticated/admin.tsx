@@ -3140,8 +3140,8 @@ function AdminDashboardPage() {
                             {q.kind === "mc" ? (
                               <div
                                 className={`h-4 w-4 rounded border flex items-center justify-center font-bold text-[10px] shrink-0 ${isAnswer
-                                    ? "border-emerald-600 bg-emerald-600 text-white"
-                                    : "border-muted-foreground/40"
+                                  ? "border-emerald-600 bg-emerald-600 text-white"
+                                  : "border-muted-foreground/40"
                                   }`}
                               >
                                 {isAnswer ? "✓" : ""}
@@ -3357,14 +3357,14 @@ function AdminDashboardPage() {
                           type="button"
                           onClick={toggleAnswer}
                           className={`h-7 w-7 shrink-0 transition flex items-center justify-center font-bold text-xs ${newQKind === "mc"
-                              ? `rounded-lg border-2 ${isChecked
-                                ? "border-emerald-600 bg-emerald-600 text-white shadow-sm"
-                                : "border-muted-foreground/40 bg-card hover:border-primary"
-                              }`
-                              : `rounded-full border-2 ${isChecked
-                                ? "border-primary bg-primary text-primary-foreground shadow-sm"
-                                : "border-border bg-card hover:border-primary"
-                              }`
+                            ? `rounded-lg border-2 ${isChecked
+                              ? "border-emerald-600 bg-emerald-600 text-white shadow-sm"
+                              : "border-muted-foreground/40 bg-card hover:border-primary"
+                            }`
+                            : `rounded-full border-2 ${isChecked
+                              ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                              : "border-border bg-card hover:border-primary"
+                            }`
                             }`}
                           title={`Pilih sebagai kunci jawaban benar (${label})`}
                         >
@@ -3535,14 +3535,14 @@ function AdminDashboardPage() {
                           type="button"
                           onClick={toggleAnswer}
                           className={`h-7 w-7 shrink-0 transition flex items-center justify-center font-bold text-xs ${editQKind === "mc"
-                              ? `rounded-lg border-2 ${isChecked
-                                ? "border-emerald-600 bg-emerald-600 text-white shadow-sm"
-                                : "border-muted-foreground/40 bg-card hover:border-primary"
-                              }`
-                              : `rounded-full border-2 ${isChecked
-                                ? "border-primary bg-primary text-primary-foreground shadow-sm"
-                                : "border-border bg-card hover:border-primary"
-                              }`
+                            ? `rounded-lg border-2 ${isChecked
+                              ? "border-emerald-600 bg-emerald-600 text-white shadow-sm"
+                              : "border-muted-foreground/40 bg-card hover:border-primary"
+                            }`
+                            : `rounded-full border-2 ${isChecked
+                              ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                              : "border-border bg-card hover:border-primary"
+                            }`
                             }`}
                           title={`Pilih sebagai kunci jawaban benar (${label})`}
                         >
