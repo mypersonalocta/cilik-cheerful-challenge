@@ -20,7 +20,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { showConfirm, showSuccess } from "@/lib/swal";
+import { showConfirm, showSuccess, showWarning } from "@/lib/swal";
 import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/")({
@@ -307,7 +307,11 @@ function IndexExamPage() {
     try {
       const res = await studentLoginFn({ data: { nis, token: tokenInput } });
       if (!res.success) {
-        setLoginError(res.error || "Gagal masuk.");
+        if (res.inactiveStudent) {
+          showWarning("Tidak Dapat Mengikuti Ujian", "tidak bisa mengikuti ujian silahkan hubungi pengawas");
+        } else {
+          setLoginError(res.error || "Gagal masuk.");
+        }
         setLoginLoading(false);
         return;
       }

@@ -41,7 +41,7 @@ export async function loginStudentWithNisAndToken(
   nis: string,
   token: string,
   clientIp?: string
-): Promise<{ success: boolean; sessionToken?: string; error?: string }> {
+): Promise<{ success: boolean; sessionToken?: string; error?: string; inactiveStudent?: boolean }> {
   const admin = getSupabaseAdmin();
   const cleanNis = nis.trim();
   const cleanToken = token.trim().toUpperCase();
@@ -77,8 +77,16 @@ export async function loginStudentWithNisAndToken(
     .eq("nis", cleanNis)
     .single();
 
-  if (studentErr || !student || !student.is_active) {
-    return { success: false, error: "NIS tidak ditemukan atau status siswa tidak aktif." };
+  if (studentErr || !student) {
+    return { success: false, error: "NIS tidak ditemukan. Periksa kembali NIS Anda." };
+  }
+
+  if (!student.is_active) {
+    return {
+      success: false,
+      error: "kamu tidak bisa mengikuti ujian, silahkan hubungi pengawas",
+      inactiveStudent: true,
+    };
   }
 
   // 2. Cari jadwal ujian aktif untuk kelas siswa

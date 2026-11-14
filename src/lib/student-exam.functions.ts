@@ -25,7 +25,7 @@ export const studentLoginFn = createServerFn({ method: "POST" })
       });
       return { success: true };
     }
-    return { success: false, error: res.error };
+    return { success: false, error: res.error, inactiveStudent: res.inactiveStudent };
   });
 
 export const getStudentSessionFn = createServerFn({ method: "GET" }).handler(async () => {
