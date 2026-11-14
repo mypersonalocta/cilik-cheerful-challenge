@@ -446,7 +446,7 @@ function GuruPage() {
             <div className="space-y-2">
               <p className="text-sm text-muted-foreground">
                 {kind === "mc"
-                  ? "Pilih satu atau lebih kotak huruf (kotak hijau) sebagai kunci jawaban Multiple Choice:"
+                  ? "Pilih satu atau lebih kotak centang (✓) sebagai kunci jawaban Multiple Choice:"
                   : "Klik tombol lingkaran huruf untuk menentukan kunci jawaban yang benar:"}
               </p>
               {opts.map((opt, i) => {
@@ -466,29 +466,29 @@ function GuruPage() {
                     <button
                       type="button"
                       onClick={toggleAnswer}
-                      title={`Pilih ${String.fromCharCode(65 + i)} sebagai kunci jawaban benar`}
-                      className={`h-11 w-11 shrink-0 font-bold transition ${
-                        kind === "mc" ? "rounded-xl border-2" : "rounded-full border-2"
+                      title={kind === "mc" ? "Centang sebagai kunci jawaban benar" : `Pilih ${String.fromCharCode(65 + i)} sebagai kunci jawaban benar`}
+                      className={`h-11 w-11 shrink-0 font-bold transition flex items-center justify-center ${
+                        kind === "mc" ? "rounded-xl border-2 text-base" : "rounded-full border-2"
                       } ${
                         isSelected
                           ? "border-emerald-600 bg-emerald-600 text-white shadow-sm"
                           : "border-border bg-card hover:border-primary"
                       }`}
                     >
-                      {String.fromCharCode(65 + i)}
+                      {kind === "mc" ? (isSelected ? "✓" : "") : String.fromCharCode(65 + i)}
                     </button>
                     <input
                       value={opt}
                       required
                       onChange={(e) => setOpts(opts.map((v, j) => (j === i ? e.target.value : v)))}
-                      placeholder={`Pilihan ${String.fromCharCode(65 + i)}`}
+                      placeholder={kind === "mc" ? `Pilihan jawaban ${i + 1}` : `Pilihan ${String.fromCharCode(65 + i)}`}
                       className={`${input} mt-0`}
                     />
                     <ImageUploader
                       compact
                       value={qOptionImages[i]}
                       onChange={(url) => setQOptionImages(qOptionImages.map((img, j) => (j === i ? url : img)))}
-                      label={`Gambar Opsi ${String.fromCharCode(65 + i)}`}
+                      label={kind === "mc" ? `Gambar Opsi ${i + 1}` : `Gambar Opsi ${String.fromCharCode(65 + i)}`}
                     />
                   </div>
                 );
@@ -697,7 +697,7 @@ function GuruPage() {
                 <div className="space-y-2 pt-1 border-t">
                   <span className="text-xs font-bold block">
                     {editQKind === "mc"
-                      ? "Pilih satu atau lebih kotak huruf sebagai kunci jawaban Multiple Choice:"
+                      ? "Pilih satu atau lebih kotak centang (✓) sebagai kunci jawaban Multiple Choice:"
                       : "Klik huruf lingkaran untuk mengganti kunci jawaban yang benar:"}
                   </span>
                   {["A", "B", "C", "D"].map((label, idx) => {
@@ -723,16 +723,16 @@ function GuruPage() {
                         <button
                           type="button"
                           onClick={toggleAnswer}
-                          title={`Pilih ${label} sebagai kunci jawaban benar`}
-                          className={`h-9 w-9 shrink-0 font-bold text-xs transition ${
-                            editQKind === "mc" ? "rounded-xl border-2" : "rounded-full border-2"
+                          title={editQKind === "mc" ? "Centang sebagai kunci jawaban benar" : `Pilih ${label} sebagai kunci jawaban benar`}
+                          className={`h-9 w-9 shrink-0 font-bold text-xs transition flex items-center justify-center ${
+                            editQKind === "mc" ? "rounded-xl border-2 text-sm" : "rounded-full border-2"
                           } ${
                             isSelected
                               ? "border-emerald-600 bg-emerald-600 text-white shadow-sm"
                               : "border-border bg-card"
                           }`}
                         >
-                          {label}
+                          {editQKind === "mc" ? (isSelected ? "✓" : "") : label}
                         </button>
                         <input
                           type="text"
@@ -743,6 +743,7 @@ function GuruPage() {
                             updated[idx] = e.target.value;
                             setEditQOpts(updated);
                           }}
+                          placeholder={editQKind === "mc" ? `Pilihan jawaban ${idx + 1}` : `Pilihan ${label}`}
                           className={`${input} mt-0 py-2 text-xs`}
                         />
                         <ImageUploader
@@ -753,7 +754,7 @@ function GuruPage() {
                             updated[idx] = url;
                             setEditQOptionImages(updated);
                           }}
-                          label={`Gambar Opsi ${label}`}
+                          label={editQKind === "mc" ? `Gambar Opsi ${idx + 1}` : `Gambar Opsi ${label}`}
                         />
                       </div>
                     );

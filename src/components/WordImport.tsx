@@ -217,15 +217,15 @@ export function WordImport({
                         type="button"
                         onClick={toggleAnswer}
                         aria-label={`Soal ${i + 1}: jawaban benar ${letter(k)}`}
-                        className={`h-10 w-10 shrink-0 font-bold transition ${
-                          draftKind === "mc" ? "rounded-xl border-2" : "rounded-full border-2"
+                        className={`h-10 w-10 shrink-0 font-bold transition flex items-center justify-center ${
+                          draftKind === "mc" ? "rounded-xl border-2 text-base" : "rounded-full border-2 text-sm"
                         } ${
                           isChecked
                             ? "border-success bg-success text-primary-foreground"
                             : "border-border hover:border-primary"
                         }`}
                       >
-                        {letter(k)}
+                        {draftKind === "mc" ? (isChecked ? "✓" : "") : letter(k)}
                       </button>
                       <input value={o} onChange={(e) => update(i, { options: d.options.map((v, j) => (j === k ? e.target.value : v)) })} className={input} aria-label={`Soal ${i + 1} pilihan ${letter(k)}`} />
                       <ImageUploader

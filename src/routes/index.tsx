@@ -581,7 +581,7 @@ function IndexExamPage() {
 
               <div className="flex gap-3">
                 <button onClick={handleLogout} className={`${btn} border-2 border-border bg-card`}>
-                  Batal / Ganti Siswa
+                  Keluar
                 </button>
                 <button onClick={handleStartExam} className={`${btn} flex-1 bg-accent text-accent-foreground`}>
                   Saya Setuju & Mulai Ujian

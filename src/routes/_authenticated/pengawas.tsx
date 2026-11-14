@@ -98,6 +98,26 @@ function PengawasPage() {
     refetchInterval: 3000, // Polling setiap 3 detik untuk status realtime
   });
 
+  // 3. Ambil seluruh siswa di kelas jadwal tersebut (termasuk yang non-aktif)
+  const { data: classStudents = [], isLoading: loadingClassStudents } = useQuery({
+    queryKey: ["pengawas-class-students", currentSchedule?.class_id],
+    enabled: !!currentSchedule?.class_id,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("students")
+        .select("id, nis, name, class_id, is_active")
+        .eq("class_id", currentSchedule.class_id)
+        .order("name", { ascending: true });
+
+      if (error) {
+        console.error("Error loading class students:", error);
+        return [];
+      }
+      return data || [];
+    },
+    refetchInterval: 5000,
+  });
+
   // Generate / Rotasi Token Akses Sesi Ujian
   const handleRotateToken = async () => {
     if (!currentSchedule) return;
@@ -228,118 +248,180 @@ function PengawasPage() {
 
       {/* Indikator Status & Monitoring Siswa */}
       <section className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-xl font-bold">
-              Peserta Ujian ({sessions.length})
-            </h2>
-            <p className="text-xs text-muted-foreground">
-              Data terupdate otomatis secara realtime (setiap 3 detik).
-            </p>
-          </div>
-          {/* Legend Warna */}
-          <div className="flex flex-wrap items-center gap-3 text-xs font-semibold">
-            <span className="flex items-center gap-1.5">
-              <span className="h-3 w-3 rounded-full bg-emerald-500" />
-              Aktif / Normal
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="h-3 w-3 rounded-full bg-amber-400" />
-              Peringatan (Warning)
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="h-3 w-3 rounded-full bg-rose-500" />
-              Terkunci (Lock)
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="h-3 w-3 rounded-full bg-slate-400" />
-              Selesai
-            </span>
-          </div>
-        </div>
+        {(() => {
+          // Buat map session berdasarkan student_id
+          const sessionMap = new Map<string, any>();
+          sessions.forEach((s: any) => {
+            if (s.student_id) sessionMap.set(s.student_id, s);
+          });
 
-        {loadingSessions ? (
-          <p className="text-muted-foreground">Memuat peserta…</p>
-        ) : sessions.length === 0 ? (
-          <div className="rounded-2xl border-2 border-border bg-card p-6 text-center text-muted-foreground">
-            Belum ada siswa yang login masuk ke sesi ujian ini.
-          </div>
-        ) : (
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {sessions.map((sess: any) => {
-              const student = sess.students;
-              const isLocked = sess.status === "locked";
-              const isFinished = sess.status === "finished";
-              const isWarning = !isLocked && !isFinished && sess.violation_count > 0;
+          // Gabungkan daftar semua siswa kelas jadwal ini dengan data sesinya
+          // Jika classStudents ada, tampilkan semua siswa kelas tersebut. Jika ada sesi di luar classStudents, ikutkan juga.
+          const displayedStudentIds = new Set<string>();
+          const combinedList: Array<{
+            student: { id: string; nis: string; name: string };
+            session: any | null;
+          }> = [];
 
-              // Border & Background Berdasarkan Pelanggaran
-              let cardStyle = "border-emerald-500/40 bg-card";
-              let badgeColor = "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400";
-              let badgeText = "Aktif Mengerjakan";
+          classStudents.forEach((st: any) => {
+            displayedStudentIds.add(st.id);
+            combinedList.push({
+              student: st,
+              session: sessionMap.get(st.id) || null,
+            });
+          });
 
-              if (isLocked) {
-                cardStyle = "border-rose-500 bg-rose-500/5 ring-2 ring-rose-500/20";
-                badgeColor = "bg-rose-500 text-white font-bold animate-pulse";
-                badgeText = "TERKUNCI (LOCK)";
-              } else if (isWarning) {
-                cardStyle = "border-amber-400 bg-amber-400/5 ring-1 ring-amber-400/30";
-                badgeColor = "bg-amber-400 text-amber-950 font-bold";
-                badgeText = `Peringatan (${sess.violation_count}x)`;
-              } else if (isFinished) {
-                cardStyle = "border-border bg-muted/40 opacity-80";
-                badgeColor = "bg-slate-200 text-slate-700";
-                badgeText = "Sudah Selesai";
-              }
+          // Tambahkan sesi yang mungkin tidak ada di daftar classStudents (jaga-jaga)
+          sessions.forEach((s: any) => {
+            if (s.student_id && !displayedStudentIds.has(s.student_id)) {
+              displayedStudentIds.add(s.student_id);
+              combinedList.push({
+                student: s.students || { id: s.student_id, nis: "—", name: "Siswa" },
+                session: s,
+              });
+            }
+          });
 
-              return (
-                <div key={sess.id} className={`rounded-2xl border-2 p-4 shadow-sm transition space-y-3 ${cardStyle}`}>
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="truncate font-bold text-base">{student?.name || "Siswa"}</p>
-                      <p className="text-xs text-muted-foreground">NIS: {student?.nis || "—"}</p>
-                    </div>
-                    <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold ${badgeColor}`}>
-                      {badgeText}
-                    </span>
-                  </div>
+          const totalStudents = combinedList.length;
+          const activeCount = combinedList.filter((item) => item.session && item.session.status === "active").length;
+          const finishedCount = combinedList.filter((item) => item.session && item.session.status === "finished").length;
+          const lockedCount = combinedList.filter((item) => item.session && item.session.status === "locked").length;
+          const notStartedCount = combinedList.filter((item) => !item.session).length;
 
-                  {/* Jika Terkunci: Tampilkan Token Buka Kunci */}
-                  {isLocked && (
-                    <div className="rounded-xl border border-rose-300 bg-rose-100/50 p-2.5 dark:bg-rose-950/30">
-                      <p className="text-xs font-semibold text-rose-800 dark:text-rose-300 mb-1">
-                        Token Buka Kunci Siswa:
-                      </p>
-                      <div className="flex items-center justify-between">
-                        <span className="font-mono text-xl font-black tracking-widest text-rose-900 dark:text-rose-100">
-                          {sess.unlock_code || "—"}
-                        </span>
-                        <button
-                          onClick={() => handleDirectUnlock(sess.id, student?.name)}
-                          className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-700"
-                        >
-                          Buka Kunci Langsung
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Keterangan Skor jika Selesai */}
-                  {isFinished && (
-                    <div className="text-xs font-semibold text-muted-foreground flex justify-between">
-                      <span>Benar PG: {sess.mc_correct}/{sess.mc_total}</span>
-                      <span>Nilai: <b>{sess.final_score != null ? sess.final_score : "Menunggu Esai"}</b></span>
-                    </div>
-                  )}
-
-                  {/* Waktu update terakhir */}
-                  <div className="text-[11px] text-muted-foreground text-right pt-1 border-t">
-                    Aktivitas: {new Date(sess.last_seen_at).toLocaleTimeString("id-ID")}
-                  </div>
+          return (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-xl font-bold">
+                    Peserta Ujian ({totalStudents})
+                  </h2>
+                  <p className="text-xs text-muted-foreground">
+                    Aktif: <span className="font-semibold text-emerald-600">{activeCount}</span> · Selesai: <span className="font-semibold text-slate-600">{finishedCount}</span> · Belum Masuk: <span className="font-semibold text-muted-foreground">{notStartedCount}</span>{lockedCount > 0 ? ` · Terkunci: ${lockedCount}` : ""}
+                  </p>
                 </div>
-              );
-            })}
-          </div>
-        )}
+                {/* Legend Warna */}
+                <div className="flex flex-wrap items-center gap-3 text-xs font-semibold">
+                  <span className="flex items-center gap-1.5">
+                    <span className="h-3 w-3 rounded-full bg-border border border-muted-foreground/30" />
+                    Belum Masuk
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="h-3 w-3 rounded-full bg-emerald-500" />
+                    Aktif / Normal
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="h-3 w-3 rounded-full bg-amber-400" />
+                    Peringatan
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="h-3 w-3 rounded-full bg-rose-500" />
+                    Terkunci
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="h-3 w-3 rounded-full bg-slate-400" />
+                    Selesai
+                  </span>
+                </div>
+              </div>
+
+              {loadingSessions || loadingClassStudents ? (
+                <p className="text-muted-foreground">Memuat peserta…</p>
+              ) : combinedList.length === 0 ? (
+                <div className="rounded-2xl border-2 border-border bg-card p-6 text-center text-muted-foreground">
+                  Tidak ada data siswa untuk jadwal ujian ini.
+                </div>
+              ) : (
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {combinedList.map(({ student, session: sess }) => {
+                    const hasSession = !!sess;
+                    const isLocked = sess?.status === "locked";
+                    const isFinished = sess?.status === "finished";
+                    const isWarning = hasSession && !isLocked && !isFinished && (sess.violation_count > 0);
+
+                    // Tampilan default (Belum Masuk / Batal Keluar): border biasa, tidak hijau, tanpa status aktif
+                    let cardStyle = "border-border bg-card text-foreground";
+                    let badgeColor = "bg-muted text-muted-foreground";
+                    let badgeText = "Belum Masuk";
+
+                    if (!hasSession) {
+                      cardStyle = "border-border bg-card/60 opacity-90";
+                      badgeColor = "bg-muted text-muted-foreground font-normal";
+                      badgeText = student?.is_active === false ? "Non-Aktif" : "Belum Masuk";
+                    } else if (isLocked) {
+                      cardStyle = "border-rose-500 bg-rose-500/5 ring-2 ring-rose-500/20";
+                      badgeColor = "bg-rose-500 text-white font-bold animate-pulse";
+                      badgeText = "TERKUNCI (LOCK)";
+                    } else if (isWarning) {
+                      cardStyle = "border-amber-400 bg-amber-400/5 ring-1 ring-amber-400/30";
+                      badgeColor = "bg-amber-400 text-amber-950 font-bold";
+                      badgeText = `Peringatan (${sess.violation_count}x)`;
+                    } else if (isFinished) {
+                      cardStyle = "border-border bg-muted/40 opacity-80";
+                      badgeColor = "bg-slate-200 text-slate-700";
+                      badgeText = "Sudah Selesai";
+                    } else {
+                      // Status active
+                      cardStyle = "border-emerald-500/40 bg-card";
+                      badgeColor = "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400";
+                      badgeText = "Aktif Mengerjakan";
+                    }
+
+                    return (
+                      <div key={student.id} className={`rounded-2xl border-2 p-4 shadow-sm transition space-y-3 ${cardStyle}`}>
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="truncate font-bold text-base">{student?.name || "Siswa"}</p>
+                            <p className="text-xs text-muted-foreground">NIS: {student?.nis || "—"}</p>
+                          </div>
+                          <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold ${badgeColor}`}>
+                            {badgeText}
+                          </span>
+                        </div>
+
+                        {/* Jika Terkunci: Tampilkan Token Buka Kunci */}
+                        {isLocked && (
+                          <div className="rounded-xl border border-rose-300 bg-rose-100/50 p-2.5 dark:bg-rose-950/30">
+                            <p className="text-xs font-semibold text-rose-800 dark:text-rose-300 mb-1">
+                              Token Buka Kunci Siswa:
+                            </p>
+                            <div className="flex items-center justify-between">
+                              <span className="font-mono text-xl font-black tracking-widest text-rose-900 dark:text-rose-100">
+                                {sess.unlock_code || "—"}
+                              </span>
+                              <button
+                                onClick={() => handleDirectUnlock(sess.id, student?.name)}
+                                className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-700"
+                              >
+                                Buka Kunci Langsung
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Keterangan Skor jika Selesai */}
+                        {isFinished && (
+                          <div className="text-xs font-semibold text-muted-foreground flex justify-between">
+                            <span>Benar PG: {sess.mc_correct}/{sess.mc_total}</span>
+                            <span>Nilai: <b>{sess.final_score != null ? sess.final_score : "Menunggu Esai"}</b></span>
+                          </div>
+                        )}
+
+                        {/* Waktu update terakhir atau info status */}
+                        <div className="text-[11px] text-muted-foreground text-right pt-1 border-t">
+                          {sess?.last_seen_at ? (
+                            <>Aktivitas: {new Date(sess.last_seen_at).toLocaleTimeString("id-ID")}</>
+                          ) : (
+                            <span className="italic">Belum ada aktivitas</span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </>
+          );
+        })()}
       </section>
     </main>
   );

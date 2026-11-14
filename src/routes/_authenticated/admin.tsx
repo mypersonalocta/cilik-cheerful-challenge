@@ -2826,15 +2826,26 @@ function AdminDashboardPage() {
 
                     return (
                       <div key={label} className="flex items-center gap-2">
-                        <input
-                          type={newQKind === "mc" ? "checkbox" : "radio"}
-                          name="newCorrectAnswer"
-                          checked={isChecked}
-                          onChange={toggleAnswer}
-                          className="w-4 h-4 text-primary rounded cursor-pointer"
+                        <button
+                          type="button"
+                          onClick={toggleAnswer}
+                          className={`h-7 w-7 shrink-0 transition flex items-center justify-center font-bold text-xs ${
+                            newQKind === "mc"
+                              ? `rounded-lg border-2 ${
+                                  isChecked
+                                    ? "border-emerald-600 bg-emerald-600 text-white shadow-sm"
+                                    : "border-muted-foreground/40 bg-card hover:border-primary"
+                                }`
+                              : `rounded-full border-2 ${
+                                  isChecked
+                                    ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                                    : "border-border bg-card hover:border-primary"
+                                }`
+                          }`}
                           title={`Pilih sebagai kunci jawaban benar (${label})`}
-                        />
-                        <span className="font-bold text-xs w-4">{label}.</span>
+                        >
+                          {newQKind === "mc" ? (isChecked ? "✓" : "") : label}
+                        </button>
                         <input
                           type="text"
                           required
@@ -2844,7 +2855,7 @@ function AdminDashboardPage() {
                             updated[idx] = e.target.value;
                             setNewQOpts(updated);
                           }}
-                          placeholder={`Jawaban opsi ${label}`}
+                          placeholder={newQKind === "mc" ? `Pilihan jawaban ${idx + 1}` : `Jawaban opsi ${label}`}
                           className={input}
                         />
                         <ImageUploader
@@ -2855,7 +2866,7 @@ function AdminDashboardPage() {
                             updated[idx] = url;
                             setNewQOptionImages(updated);
                           }}
-                          label={`Gambar Opsi ${label}`}
+                          label={newQKind === "mc" ? `Gambar Opsi ${idx + 1}` : `Gambar Opsi ${label}`}
                         />
                       </div>
                     );
@@ -2996,15 +3007,26 @@ function AdminDashboardPage() {
 
                     return (
                       <div key={label} className="flex items-center gap-2">
-                        <input
-                          type={editQKind === "mc" ? "checkbox" : "radio"}
-                          name="editCorrectAnswer"
-                          checked={isChecked}
-                          onChange={toggleAnswer}
-                          className="w-4 h-4 text-primary rounded cursor-pointer"
+                        <button
+                          type="button"
+                          onClick={toggleAnswer}
+                          className={`h-7 w-7 shrink-0 transition flex items-center justify-center font-bold text-xs ${
+                            editQKind === "mc"
+                              ? `rounded-lg border-2 ${
+                                  isChecked
+                                    ? "border-emerald-600 bg-emerald-600 text-white shadow-sm"
+                                    : "border-muted-foreground/40 bg-card hover:border-primary"
+                                }`
+                              : `rounded-full border-2 ${
+                                  isChecked
+                                    ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                                    : "border-border bg-card hover:border-primary"
+                                }`
+                          }`}
                           title={`Pilih sebagai kunci jawaban benar (${label})`}
-                        />
-                        <span className="font-bold text-xs w-4">{label}.</span>
+                        >
+                          {editQKind === "mc" ? (isChecked ? "✓" : "") : label}
+                        </button>
                         <input
                           type="text"
                           required
@@ -3014,6 +3036,7 @@ function AdminDashboardPage() {
                             updated[idx] = e.target.value;
                             setEditQOpts(updated);
                           }}
+                          placeholder={editQKind === "mc" ? `Pilihan jawaban ${idx + 1}` : `Pilihan ${label}`}
                           className={input}
                         />
                         <ImageUploader
@@ -3024,7 +3047,7 @@ function AdminDashboardPage() {
                             updated[idx] = url;
                             setEditQOptionImages(updated);
                           }}
-                          label={`Gambar Opsi ${label}`}
+                          label={editQKind === "mc" ? `Gambar Opsi ${idx + 1}` : `Gambar Opsi ${label}`}
                         />
                       </div>
                     );

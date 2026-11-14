@@ -90,6 +90,11 @@ export const studentFinishFn = createServerFn({ method: "POST" }).handler(async 
 });
 
 export const studentLogoutFn = createServerFn({ method: "POST" }).handler(async () => {
+  const token = getCookie(STUDENT_COOKIE_NAME);
+  if (token) {
+    const { logoutStudentExamSession } = await import("@/server/student-exam.server");
+    await logoutStudentExamSession(token);
+  }
   deleteCookie(STUDENT_COOKIE_NAME, { path: "/" });
   return { success: true };
 });

@@ -558,3 +558,40 @@ export async function finishStudentExamSession(
   };
 }
 
+/**
+ * Siswa keluar / membatalkan sesi sebelum ujian selesai.
+ * Jika siswa belum menjawab apapun atau sesi belum selesai, hapus exam_sessions agar pengawas
+ * tidak melihat status siswa aktif/hijau (tampil netral tanpa status aktif).
+ */
+export async function logoutStudentExamSession(sessionToken: string): Promise<{ success: boolean }> {
+  try {
+    const admin = getSupabaseAdmin();
+    const secretHash = crypto.createHash("sha256").update(sessionToken).digest("hex");
+
+    const { data: secretRow } = await admin
+      .from("exam_session_secrets")
+      .select("session_id")
+      .eq("secret_hash", secretHash)
+      .maybeSingle();
+
+    if (!secretRow) return { success: true };
+
+    const { data: sess } = await admin
+      .from("exam_sessions")
+      .select("id, status, answers")
+      .eq("id", secretRow.session_id)
+      .maybeSingle();
+
+    if (sess) {
+      // Jika statusnya belum selesai, hapus sesi agar pengawas melihat siswa belum aktif/belum masuk
+      if (sess.status !== "finished") {
+        await admin.from("exam_sessions").delete().eq("id", sess.id);
+      }
+    }
+  } catch (err) {
+    console.error("Gagal logout student exam session:", err);
+  }
+
+  return { success: true };
+}
+
