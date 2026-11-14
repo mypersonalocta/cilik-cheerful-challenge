@@ -2,7 +2,7 @@ import { createFileRoute, Link, useNavigate, redirect } from "@tanstack/react-ro
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, useEffect } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { showSuccess, showError, showConfirm } from "@/lib/swal";
+import { showSuccess, showError, showConfirm, showWarning } from "@/lib/swal";
 
 export const Route = createFileRoute("/_authenticated/pengawas")({
   beforeLoad: async ({ context }: any) => {
@@ -61,10 +61,52 @@ function PengawasPage() {
     refetchInterval: 3000, // Sinkronisasi otomatis setiap 3 detik
   });
 
-  // Sinkronisasi realtime instan antara Pengawas dan Admin
+  // Query live profil pengawas saat ini untuk mendeteksi pencabutan peran pengawas secara realtime
+  const { data: liveProfile = profile } = useQuery({
+    queryKey: ["current-proctor-profile", user?.id],
+    queryFn: async () => {
+      const { data } = await supabase.from("profiles").select("*").eq("id", user?.id).maybeSingle();
+      return data || profile;
+    },
+    initialData: profile,
+    refetchInterval: 3000,
+  });
+
+  // Query penugasan di exam_proctors
+  const { data: proctorAssignments = [] } = useQuery({
+    queryKey: ["current-proctor-assignments", user?.id],
+    queryFn: async () => {
+      const { data } = await supabase.from("exam_proctors").select("schedule_id").eq("proctor_id", user?.id);
+      return data || [];
+    },
+    refetchInterval: 3000,
+  });
+
+  // Cek apakah masih memiliki hak akses sebagai pengawas
+  useEffect(() => {
+    // Role pegawai murni tetap pengawas
+    if (role === "pegawai") return;
+
+    const hasProctorPrivilege = Boolean(liveProfile?.is_proctor || proctorAssignments.length > 0);
+    if (!hasProctorPrivilege) {
+      const targetPath = role === "admin" ? "/admin" : "/guru";
+      const targetLabel = role === "admin" ? "Dashboard Administrator" : "Portal Guru";
+
+      showWarning(
+        "Tugas Pengawas Dicabut",
+        `Hak akses pengawas Anda telah dinonaktifkan oleh administrator. Mengalihkan ke ${targetLabel}...`
+      );
+
+      setTimeout(() => {
+        navigate({ to: targetPath as any, replace: true });
+      }, 1200);
+    }
+  }, [liveProfile?.is_proctor, proctorAssignments.length, role, navigate]);
+
+  // Sinkronisasi realtime instan antara Pengawas dan Admin (jadwal, profil, dan penugasan)
   useEffect(() => {
     const channel = supabase
-      .channel("pengawas-schedules-sync")
+      .channel(`pengawas-sync-${user?.id || "general"}`)
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "exam_schedules" },
@@ -72,12 +114,27 @@ function PengawasPage() {
           qc.invalidateQueries({ queryKey: ["pengawas-schedules"] });
         }
       )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "profiles", filter: `id=eq.${user?.id}` },
+        () => {
+          qc.invalidateQueries({ queryKey: ["current-proctor-profile", user?.id] });
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "exam_proctors", filter: `proctor_id=eq.${user?.id}` },
+        () => {
+          qc.invalidateQueries({ queryKey: ["current-proctor-assignments", user?.id] });
+          qc.invalidateQueries({ queryKey: ["current-proctor-profile", user?.id] });
+        }
+      )
       .subscribe();
 
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [qc]);
+  }, [qc, user?.id]);
 
   // Pilih jadwal pertama jika belum ada yang dipilih
   const currentSchedule = schedules.find((s: any) => s.id === selectedScheduleId) || schedules[0] || null;
