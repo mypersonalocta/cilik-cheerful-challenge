@@ -4,6 +4,7 @@ import { useState, useMemo } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { showSuccess, showError, showWarning } from "@/lib/swal";
 import { getSessionQuestionsReviewFn } from "@/lib/guru.functions";
+import { formatIdDateTime } from "@/lib/date-format";
 
 export const Route = createFileRoute("/_authenticated/guru_/nilai")({
   beforeLoad: async ({ context }: any) => {
@@ -132,7 +133,7 @@ function NilaiPage() {
         const sched = s.exam_schedules;
         const mcPercent = s.mc_total ? Math.round((s.mc_correct / s.mc_total) * 100) : 0;
         const statusPenilaian = s.final_score != null ? "Selesai Dinilai" : "Menunggu Penilaian Esai";
-        const waktu = s.finished_at ? new Date(s.finished_at).toLocaleString("id-ID") : "-";
+        const waktu = formatIdDateTime(s.finished_at);
 
         return {
           "No": idx + 1,
@@ -337,7 +338,7 @@ function SubmissionCard({ session, onSaved }: { session: any; onSaved: () => voi
           </p>
           {session.finished_at && (
             <p className="text-[11px] text-muted-foreground">
-              Diselesaikan: {new Date(session.finished_at).toLocaleString("id-ID")}
+              Diselesaikan: {formatIdDateTime(session.finished_at)}
             </p>
           )}
         </div>

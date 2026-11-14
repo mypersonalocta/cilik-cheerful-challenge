@@ -5,12 +5,14 @@ import { supabase } from "@/integrations/supabase/client";
 import { adminCreateUserFn, adminDeleteUserFn } from "@/lib/admin.functions";
 import { ImageUploader } from "@/components/ImageUploader";
 import { WordImport } from "@/components/WordImport";
+import { IndonesianDateTimePicker } from "@/components/IndonesianDateTimePicker";
 import {
   showSuccess,
   showError,
   showWarning,
   showDeleteConfirm,
 } from "@/lib/swal";
+import { formatIdDate, formatIdTime, formatIdDateTime, formatIdTimeRange } from "@/lib/date-format";
 
 export const Route = createFileRoute("/_authenticated/admin")({
   beforeLoad: async ({ context }: any) => {
@@ -62,8 +64,8 @@ function AdminDashboardPage() {
       showWarning(
         "Akses Berubah",
         "Peran Anda telah diperbarui menjadi " +
-          (currentAdminProfile.role === "guru" ? "Guru" : currentAdminProfile.role) +
-          ". Mengalihkan ke dashboard utama..."
+        (currentAdminProfile.role === "guru" ? "Guru" : currentAdminProfile.role) +
+        ". Mengalihkan ke dashboard utama..."
       );
       setTimeout(() => {
         navigate({ to: targetPath as any, replace: true });
@@ -809,7 +811,7 @@ function AdminDashboardPage() {
     if (roomConflict) {
       showError(
         "Bentrok Ruangan Ujian!",
-        `Ruangan "${schedRoom.trim()}" sudah digunakan untuk ujian ${roomConflict.subjects?.name || "mapel lain"} (Kelas ${roomConflict.classes?.name || ""}) pada ${new Date(roomConflict.starts_at).toLocaleString("id-ID")} s/d ${new Date(roomConflict.ends_at).toLocaleString("id-ID")}. Sistem menolak karena 2 mapel tidak boleh dijadwalkan di ruangan dan jam yang sama.`
+        `Ruangan "${schedRoom.trim()}" sudah digunakan untuk ujian ${roomConflict.subjects?.name || "mapel lain"} (Kelas ${roomConflict.classes?.name || ""}) pada ${formatIdTimeRange(roomConflict.starts_at, roomConflict.ends_at)}. Sistem menolak karena 2 mapel tidak boleh dijadwalkan di ruangan dan jam yang sama.`
       );
       return;
     }
@@ -895,7 +897,7 @@ function AdminDashboardPage() {
     if (roomConflict) {
       showError(
         "Bentrok Ruangan Ujian!",
-        `Ruangan "${editSchedRoom.trim()}" sudah digunakan untuk ujian ${roomConflict.subjects?.name || "mapel lain"} (Kelas ${roomConflict.classes?.name || ""}) pada ${new Date(roomConflict.starts_at).toLocaleString("id-ID")} s/d ${new Date(roomConflict.ends_at).toLocaleString("id-ID")}.`
+        `Ruangan "${editSchedRoom.trim()}" sudah digunakan untuk ujian ${roomConflict.subjects?.name || "mapel lain"} (Kelas ${roomConflict.classes?.name || ""}) pada ${formatIdTimeRange(roomConflict.starts_at, roomConflict.ends_at)}.`
       );
       return;
     }
@@ -1027,13 +1029,7 @@ function AdminDashboardPage() {
     const room = s.room || "-";
     let timeInfo = "";
     if (s.starts_at) {
-      const d = new Date(s.starts_at);
-      const dateStr = d.toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" });
-      const startTime = d.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
-      const endTime = s.ends_at
-        ? new Date(s.ends_at).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })
-        : "";
-      timeInfo = ` — ${dateStr}, ${startTime}${endTime ? ` - ${endTime}` : ""}`;
+      timeInfo = ` — ${formatIdTimeRange(s.starts_at, s.ends_at)}`;
     }
     return `${className} · ${subjectName} (${room})${timeInfo}`;
   };
@@ -1050,6 +1046,32 @@ function AdminDashboardPage() {
       showWarning("Pilihan Kurang", "Pilih jadwal ruangan dan petugas pengawas.");
       return;
     }
+
+    // Validasi bentrok waktu: 1 pengawas hanya bisa mengawasi 1 kelas dalam satu waktu
+    const targetSchedule = schedules.find((s: any) => s.id === assignScheduleId);
+    if (targetSchedule && targetSchedule.starts_at && targetSchedule.ends_at) {
+      const targetStart = new Date(targetSchedule.starts_at).getTime();
+      const targetEnd = new Date(targetSchedule.ends_at).getTime();
+
+      const existingAssignment = proctors.find((pr: any) => {
+        if (pr.proctor_id !== assignProctorId) return false;
+        if (!pr.exam_schedules?.starts_at || !pr.exam_schedules?.ends_at) return false;
+        const prStart = new Date(pr.exam_schedules.starts_at).getTime();
+        const prEnd = new Date(pr.exam_schedules.ends_at).getTime();
+        return targetStart < prEnd && targetEnd > prStart;
+      });
+
+      if (existingAssignment) {
+        const conflictClass = existingAssignment.exam_schedules?.classes?.name || "Kelas Lain";
+        const conflictSubject = existingAssignment.exam_schedules?.subjects?.name || "Ujian";
+        showError(
+          "Bentrok Jadwal Pengawas",
+          `Pengawas ini sudah dijadwalkan mengawasi Kelas ${conflictClass} (${conflictSubject}) pada jam yang sama. Pengawas hanya bisa mengawasi 1 kelas dalam satu waktu.`
+        );
+        return;
+      }
+    }
+
     setAssigning(true);
     // 1. Update profiles agar is_proctor = true
     await supabase.from("profiles").update({ is_proctor: true }).eq("id", assignProctorId);
@@ -1061,7 +1083,18 @@ function AdminDashboardPage() {
     });
     setAssigning(false);
     if (error) {
-      showError("Gagal Menugaskan Pengawas", error.message);
+      const isConflict =
+        error.message.includes("Bentrok Jadwal Pengawas") ||
+        error.message.includes("hanya bisa mengawasi 1 kelas");
+      const isDuplicate = error.message.includes("duplicate key") || error.message.includes("unique");
+
+      if (isConflict) {
+        showError("Bentrok Jadwal Pengawas", error.message);
+      } else if (isDuplicate) {
+        showError("Gagal Menugaskan Pengawas", "Pengawas sudah ditugaskan di kelas ini.");
+      } else {
+        showError("Gagal Menugaskan Pengawas", error.message);
+      }
     } else {
       showSuccess("Pengawas Ditugaskan", "Petugas berhasil ditugaskan ke jadwal ruangan!");
       setAssignScheduleId("");
@@ -1080,6 +1113,34 @@ function AdminDashboardPage() {
   const handleUpdateProctor = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingProctor) return;
+
+    // Validasi bentrok waktu: 1 pengawas hanya bisa mengawasi 1 kelas dalam satu waktu
+    const targetSchedule = schedules.find((s: any) => s.id === editAssignScheduleId);
+    if (targetSchedule && targetSchedule.starts_at && targetSchedule.ends_at) {
+      const targetStart = new Date(targetSchedule.starts_at).getTime();
+      const targetEnd = new Date(targetSchedule.ends_at).getTime();
+
+      const existingAssignment = proctors.find((pr: any) => {
+        if (pr.proctor_id !== editAssignProctorId) return false;
+        // Abaikan jadwal yang sedang diedit itu sendiri
+        if (pr.schedule_id === editingProctor.schedule_id) return false;
+        if (!pr.exam_schedules?.starts_at || !pr.exam_schedules?.ends_at) return false;
+        const prStart = new Date(pr.exam_schedules.starts_at).getTime();
+        const prEnd = new Date(pr.exam_schedules.ends_at).getTime();
+        return targetStart < prEnd && targetEnd > prStart;
+      });
+
+      if (existingAssignment) {
+        const conflictClass = existingAssignment.exam_schedules?.classes?.name || "Kelas Lain";
+        const conflictSubject = existingAssignment.exam_schedules?.subjects?.name || "Ujian";
+        showError(
+          "Bentrok Jadwal Pengawas",
+          `Pengawas ini sudah dijadwalkan mengawasi Kelas ${conflictClass} (${conflictSubject}) pada jam yang sama. Pengawas hanya bisa mengawasi 1 kelas dalam satu waktu.`
+        );
+        return;
+      }
+    }
+
     setUpdatingProctor(true);
 
     try {
@@ -1100,7 +1161,20 @@ function AdminDashboardPage() {
         proctor_id: editAssignProctorId,
       });
 
-      if (error) throw error;
+      if (error) {
+        const isConflict =
+          error.message.includes("Bentrok Jadwal Pengawas") ||
+          error.message.includes("hanya bisa mengawasi 1 kelas");
+        const isDuplicate = error.message.includes("duplicate key") || error.message.includes("unique");
+
+        if (isConflict) {
+          throw new Error(error.message);
+        } else if (isDuplicate) {
+          throw new Error("Pengawas sudah ditugaskan di kelas ini.");
+        }
+        throw error;
+      }
+
       showSuccess("Penugasan Diperbarui", "Data penugasan pengawas berhasil diubah!");
       setEditingProctor(null);
       qc.invalidateQueries({ queryKey: ["admin-proctors"] });
@@ -1526,27 +1600,19 @@ function AdminDashboardPage() {
                 </select>
               </label>
 
-              <label className="block text-xs font-semibold">
-                Waktu Mulai Ujian
-                <input
-                  type="datetime-local"
-                  required
-                  value={schedStartsAt}
-                  onChange={(e) => setSchedStartsAt(e.target.value)}
-                  className={input}
-                />
-              </label>
+              <IndonesianDateTimePicker
+                label="Waktu Mulai Ujian"
+                required
+                value={schedStartsAt}
+                onChange={setSchedStartsAt}
+              />
 
-              <label className="block text-xs font-semibold">
-                Waktu Berakhir Ujian
-                <input
-                  type="datetime-local"
-                  required
-                  value={schedEndsAt}
-                  onChange={(e) => setSchedEndsAt(e.target.value)}
-                  className={input}
-                />
-              </label>
+              <IndonesianDateTimePicker
+                label="Waktu Berakhir Ujian"
+                required
+                value={schedEndsAt}
+                onChange={setSchedEndsAt}
+              />
 
               <div className="grid grid-cols-2 gap-2">
                 <label className="block text-xs font-semibold">
@@ -1642,7 +1708,7 @@ function AdminDashboardPage() {
                         Ruang: <b>{s.room}</b> · Durasi: {s.duration_minutes} Menit
                       </p>
                       <p className="text-[11px] text-muted-foreground">
-                        {new Date(s.starts_at).toLocaleString("id-ID")} s/d {new Date(s.ends_at).toLocaleString("id-ID")}
+                        {formatIdTimeRange(s.starts_at, s.ends_at)}
                       </p>
                     </div>
 
@@ -1734,27 +1800,19 @@ function AdminDashboardPage() {
                 </select>
               </label>
 
-              <label className="block text-xs font-semibold">
-                Waktu Mulai
-                <input
-                  type="datetime-local"
-                  required
-                  value={editSchedStartsAt}
-                  onChange={(e) => setEditSchedStartsAt(e.target.value)}
-                  className={input}
-                />
-              </label>
+              <IndonesianDateTimePicker
+                label="Waktu Mulai"
+                required
+                value={editSchedStartsAt}
+                onChange={setEditSchedStartsAt}
+              />
 
-              <label className="block text-xs font-semibold">
-                Waktu Berakhir
-                <input
-                  type="datetime-local"
-                  required
-                  value={editSchedEndsAt}
-                  onChange={(e) => setEditSchedEndsAt(e.target.value)}
-                  className={input}
-                />
-              </label>
+              <IndonesianDateTimePicker
+                label="Waktu Berakhir"
+                required
+                value={editSchedEndsAt}
+                onChange={setEditSchedEndsAt}
+              />
 
               <div className="grid grid-cols-2 gap-2">
                 <label className="block text-xs font-semibold">
@@ -2311,7 +2369,7 @@ function AdminDashboardPage() {
                         <span className="text-xs text-muted-foreground">
                           Menjaga: <b>Kelas {pr.exam_schedules?.classes?.name}</b> · {pr.exam_schedules?.subjects?.name} (Ruang: {pr.exam_schedules?.room})
                           {pr.exam_schedules?.starts_at && (
-                            <> — {new Date(pr.exam_schedules.starts_at).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" })}, {new Date(pr.exam_schedules.starts_at).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })}{pr.exam_schedules?.ends_at ? ` - ${new Date(pr.exam_schedules.ends_at).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })}` : ""}</>
+                            <> — {formatIdTimeRange(pr.exam_schedules.starts_at, pr.exam_schedules.ends_at)}</>
                           )}
                         </span>
                       </div>
@@ -2569,9 +2627,8 @@ function AdminDashboardPage() {
                       return (
                         <label
                           key={c.id}
-                          className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 text-xs font-semibold cursor-pointer transition ${
-                            isChecked ? "border-primary bg-primary/10 text-primary" : "border-border bg-card"
-                          }`}
+                          className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 text-xs font-semibold cursor-pointer transition ${isChecked ? "border-primary bg-primary/10 text-primary" : "border-border bg-card"
+                            }`}
                         >
                           <input
                             type="checkbox"
@@ -2887,9 +2944,8 @@ function AdminDashboardPage() {
                       return (
                         <label
                           key={c.id}
-                          className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 text-xs font-semibold cursor-pointer transition ${
-                            isChecked ? "border-primary bg-primary/10 text-primary" : "border-border bg-card"
-                          }`}
+                          className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 text-xs font-semibold cursor-pointer transition ${isChecked ? "border-primary bg-primary/10 text-primary" : "border-border bg-card"
+                            }`}
                         >
                           <input
                             type="checkbox"
@@ -3034,10 +3090,10 @@ function AdminDashboardPage() {
                           {q.subjects?.name}
                         </span>
                         <span className={`text-[10px] px-2 py-0.5 rounded font-bold uppercase ${q.kind === "pg"
-                            ? "bg-blue-500/10 text-blue-600"
-                            : q.kind === "mc"
-                              ? "bg-emerald-500/10 text-emerald-600"
-                              : "bg-purple-500/10 text-purple-600"
+                          ? "bg-blue-500/10 text-blue-600"
+                          : q.kind === "mc"
+                            ? "bg-emerald-500/10 text-emerald-600"
+                            : "bg-purple-500/10 text-purple-600"
                           }`}>
                           {q.kind === "pg" ? "Pilihan Ganda" : q.kind === "mc" ? "Multiple Choice" : "Esai"}
                         </span>
@@ -3083,11 +3139,10 @@ function AdminDashboardPage() {
                           >
                             {q.kind === "mc" ? (
                               <div
-                                className={`h-4 w-4 rounded border flex items-center justify-center font-bold text-[10px] shrink-0 ${
-                                  isAnswer
+                                className={`h-4 w-4 rounded border flex items-center justify-center font-bold text-[10px] shrink-0 ${isAnswer
                                     ? "border-emerald-600 bg-emerald-600 text-white"
                                     : "border-muted-foreground/40"
-                                }`}
+                                  }`}
                               >
                                 {isAnswer ? "✓" : ""}
                               </div>
@@ -3301,19 +3356,16 @@ function AdminDashboardPage() {
                         <button
                           type="button"
                           onClick={toggleAnswer}
-                          className={`h-7 w-7 shrink-0 transition flex items-center justify-center font-bold text-xs ${
-                            newQKind === "mc"
-                              ? `rounded-lg border-2 ${
-                                  isChecked
-                                    ? "border-emerald-600 bg-emerald-600 text-white shadow-sm"
-                                    : "border-muted-foreground/40 bg-card hover:border-primary"
-                                }`
-                              : `rounded-full border-2 ${
-                                  isChecked
-                                    ? "border-primary bg-primary text-primary-foreground shadow-sm"
-                                    : "border-border bg-card hover:border-primary"
-                                }`
-                          }`}
+                          className={`h-7 w-7 shrink-0 transition flex items-center justify-center font-bold text-xs ${newQKind === "mc"
+                              ? `rounded-lg border-2 ${isChecked
+                                ? "border-emerald-600 bg-emerald-600 text-white shadow-sm"
+                                : "border-muted-foreground/40 bg-card hover:border-primary"
+                              }`
+                              : `rounded-full border-2 ${isChecked
+                                ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                                : "border-border bg-card hover:border-primary"
+                              }`
+                            }`}
                           title={`Pilih sebagai kunci jawaban benar (${label})`}
                         >
                           {newQKind === "mc" ? (isChecked ? "✓" : "") : label}
@@ -3482,19 +3534,16 @@ function AdminDashboardPage() {
                         <button
                           type="button"
                           onClick={toggleAnswer}
-                          className={`h-7 w-7 shrink-0 transition flex items-center justify-center font-bold text-xs ${
-                            editQKind === "mc"
-                              ? `rounded-lg border-2 ${
-                                  isChecked
-                                    ? "border-emerald-600 bg-emerald-600 text-white shadow-sm"
-                                    : "border-muted-foreground/40 bg-card hover:border-primary"
-                                }`
-                              : `rounded-full border-2 ${
-                                  isChecked
-                                    ? "border-primary bg-primary text-primary-foreground shadow-sm"
-                                    : "border-border bg-card hover:border-primary"
-                                }`
-                          }`}
+                          className={`h-7 w-7 shrink-0 transition flex items-center justify-center font-bold text-xs ${editQKind === "mc"
+                              ? `rounded-lg border-2 ${isChecked
+                                ? "border-emerald-600 bg-emerald-600 text-white shadow-sm"
+                                : "border-muted-foreground/40 bg-card hover:border-primary"
+                              }`
+                              : `rounded-full border-2 ${isChecked
+                                ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                                : "border-border bg-card hover:border-primary"
+                              }`
+                            }`}
                           title={`Pilih sebagai kunci jawaban benar (${label})`}
                         >
                           {editQKind === "mc" ? (isChecked ? "✓" : "") : label}

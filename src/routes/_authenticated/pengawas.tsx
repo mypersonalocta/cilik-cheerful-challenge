@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, useEffect } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { showSuccess, showError, showConfirm, showWarning } from "@/lib/swal";
+import { formatIdTimeRange, formatIdTimeSeconds } from "@/lib/date-format";
 
 export const Route = createFileRoute("/_authenticated/pengawas")({
   beforeLoad: async ({ context }: any) => {
@@ -288,6 +289,11 @@ function PengawasPage() {
                     <div className="text-xs font-normal opacity-80">
                       Ruang: {s.room || "Kelas"} ({s.duration_minutes}m)
                     </div>
+                    {s.starts_at && (
+                      <div className="text-[11px] font-normal opacity-75">
+                        {formatIdTimeRange(s.starts_at, s.ends_at)}
+                      </div>
+                    )}
                   </button>
                 );
               })}
@@ -490,7 +496,7 @@ function PengawasPage() {
                         {/* Waktu update terakhir atau info status */}
                         <div className="text-[11px] text-muted-foreground text-right pt-1 border-t">
                           {sess?.last_seen_at ? (
-                            <>Aktivitas: {new Date(sess.last_seen_at).toLocaleTimeString("id-ID")}</>
+                            <>Aktivitas: {formatIdTimeSeconds(sess.last_seen_at)}</>
                           ) : (
                             <span className="italic">Belum ada aktivitas</span>
                           )}
