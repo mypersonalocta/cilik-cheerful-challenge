@@ -353,7 +353,7 @@ function GuruPage() {
         </div>
       </header>
 
-      {/* Pemilihan Kelas (IV A-D, V A-D, VI A-D) */}
+      {/* Pemilihan Kelas (4 A-D, 5 A-D, 6 A-D) */}
       <section className="space-y-3 rounded-3xl border-2 border-border bg-card p-5 shadow-pop">
         <div className="flex items-center justify-between">
           <h2 className="font-bold text-lg">Pilih Kelas yang Diampu</h2>
@@ -605,11 +605,23 @@ function GuruPage() {
                             : "border-border bg-muted/20"
                         }`}
                       >
-                        <span className="shrink-0">{String.fromCharCode(65 + i)}.</span>
+                        {it.kind === "mc" ? (
+                          <div
+                            className={`h-4 w-4 rounded border flex items-center justify-center font-bold text-[10px] shrink-0 ${
+                              isCorrect
+                                ? "border-emerald-600 bg-emerald-600 text-white"
+                                : "border-muted-foreground/40"
+                            }`}
+                          >
+                            {isCorrect ? "✓" : ""}
+                          </div>
+                        ) : (
+                          <span className="shrink-0">{String.fromCharCode(65 + i)}.</span>
+                        )}
                         {optImg && (
                           <img
                             src={optImg}
-                            alt={`Opsi ${String.fromCharCode(65 + i)}`}
+                            alt="Lampiran Opsi"
                             className="h-10 w-10 object-contain rounded-lg border border-border bg-card p-0.5 shrink-0"
                           />
                         )}

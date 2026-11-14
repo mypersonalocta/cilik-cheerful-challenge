@@ -402,10 +402,20 @@ function AdminDashboardPage() {
 
   // Helper Pencocokan Nama Kelas untuk Bulk Import
   const findClassMatch = (classQuery: string) => {
-    const qNorm = classQuery.trim().toLowerCase().replace(/^kelas\s+/, "");
+    let qNorm = classQuery.trim().toLowerCase().replace(/^kelas\s+/, "");
+    // Konversi Romawi ke angka jika pengguna menginput format lama (IV, V, VI)
+    qNorm = qNorm
+      .replace(/^iv\s*/, "4 ")
+      .replace(/^vi\s*/, "6 ")
+      .replace(/^v\s*/, "5 ");
+
     // Cari exact match atau kemiripan nama
     const found = classes.find((c: any) => {
-      const cNorm = c.name.toLowerCase().trim().replace(/^kelas\s+/, "");
+      let cNorm = c.name.toLowerCase().trim().replace(/^kelas\s+/, "");
+      cNorm = cNorm
+        .replace(/^iv\s*/, "4 ")
+        .replace(/^vi\s*/, "6 ")
+        .replace(/^v\s*/, "5 ");
       return cNorm === qNorm || c.name.toLowerCase() === classQuery.trim().toLowerCase();
     });
     return found || null;
@@ -1866,7 +1876,7 @@ function AdminDashboardPage() {
                   <span>Import Siswa Sekaligus dari File .txt</span>
                 </h2>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  Format per baris: <code>nis,nama,kelas</code> (contoh: <code>1001,Budi Santoso,VI A</code>)
+                  Format per baris: <code>nis,nama,kelas</code> (contoh: <code>1001,Budi Santoso,6 A</code>)
                 </p>
               </div>
               <button
@@ -1911,7 +1921,7 @@ function AdminDashboardPage() {
                   rows={4}
                   value={bulkTxtContent}
                   onChange={(e) => handleBulkTextChange(e.target.value)}
-                  placeholder={`1001,Budi Santoso,IV C\n1002,Siti Aminah,Vi B\n1003,Ahmad Dahlan,V A`}
+                  placeholder={`1001,Budi Santoso,4 C\n1002,Siti Aminah,6 B\n1003,Ahmad Dahlan,5 A`}
                   className="w-full rounded-xl border-2 border-input bg-background p-3 text-xs font-mono outline-none focus:border-ring"
                 />
               </div>
@@ -2599,11 +2609,23 @@ function AdminDashboardPage() {
                               : "border-border"
                               }`}
                           >
-                            <span className="shrink-0">{String.fromCharCode(65 + optIdx)}.</span>
+                            {q.kind === "mc" ? (
+                              <div
+                                className={`h-4 w-4 rounded border flex items-center justify-center font-bold text-[10px] shrink-0 ${
+                                  isAnswer
+                                    ? "border-emerald-600 bg-emerald-600 text-white"
+                                    : "border-muted-foreground/40"
+                                }`}
+                              >
+                                {isAnswer ? "✓" : ""}
+                              </div>
+                            ) : (
+                              <span className="shrink-0">{String.fromCharCode(65 + optIdx)}.</span>
+                            )}
                             {optImg && (
                               <img
                                 src={optImg}
-                                alt={`Opsi ${String.fromCharCode(65 + optIdx)}`}
+                                alt="Lampiran Opsi"
                                 className="h-10 w-10 object-contain rounded-lg border border-border bg-card p-0.5 shrink-0"
                               />
                             )}

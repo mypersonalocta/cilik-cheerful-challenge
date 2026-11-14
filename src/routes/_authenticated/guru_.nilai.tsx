@@ -686,9 +686,21 @@ function FullHistoryViewer({
                     return (
                       <div
                         key={optIdx}
-                        className={`flex items-start gap-2 rounded-xl border px-3 py-2 ${optStyle}`}
+                        className={`flex items-start gap-2.5 rounded-xl border px-3 py-2 ${optStyle}`}
                       >
-                        <span className="font-bold shrink-0">{optLetter}.</span>
+                        {isMC ? (
+                          <div
+                            className={`h-5 w-5 rounded-md border-2 flex items-center justify-center font-bold text-xs shrink-0 mt-0.5 ${
+                              isSelectedByStudent
+                                ? "border-current bg-current/10"
+                                : "border-muted-foreground/40"
+                            }`}
+                          >
+                            {isSelectedByStudent ? "✓" : ""}
+                          </div>
+                        ) : (
+                          <span className="font-bold shrink-0">{optLetter}.</span>
+                        )}
                         <span className="flex-1 whitespace-pre-wrap">{optText}</span>
                         <div className="flex items-center gap-1 shrink-0 font-bold text-[10px]">
                           {isSelectedByStudent && (

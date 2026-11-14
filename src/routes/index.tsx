@@ -724,18 +724,17 @@ function IndexExamPage() {
                                   className={`${chip(isChecked)} flex flex-wrap items-center gap-3 text-left`}
                                 >
                                   <div
-                                    className={`h-6 w-6 rounded-md border-2 flex items-center justify-center font-bold text-xs ${isChecked
-                                        ? "border-primary bg-primary text-primary-foreground"
-                                        : "border-muted-foreground/40 bg-card"
+                                    className={`h-6 w-6 rounded-lg border-2 flex items-center justify-center font-bold text-sm shrink-0 transition ${isChecked
+                                        ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                                        : "border-muted-foreground/50 bg-background hover:border-primary"
                                       }`}
                                   >
                                     {isChecked ? "✓" : ""}
                                   </div>
-                                  <span className="font-bold">{String.fromCharCode(65 + optIdx)}.</span>
                                   {optImg && (
                                     <img
                                       src={optImg}
-                                      alt={`Pilihan ${String.fromCharCode(65 + optIdx)}`}
+                                      alt="Lampiran Opsi"
                                       className="h-16 w-16 sm:h-20 sm:w-20 object-contain rounded-xl border border-border bg-card p-1 shrink-0"
                                     />
                                   )}
@@ -1019,9 +1018,21 @@ function IndexExamPage() {
                                 return (
                                   <div
                                     key={optIdx}
-                                    className={`flex items-start gap-2 rounded-xl border px-3 py-2 ${optStyle}`}
+                                    className={`flex items-start gap-2.5 rounded-xl border px-3 py-2 ${optStyle}`}
                                   >
-                                    <span className="font-bold shrink-0">{optLetter}.</span>
+                                    {isMC ? (
+                                      <div
+                                        className={`h-5 w-5 rounded-md border-2 flex items-center justify-center font-bold text-xs shrink-0 mt-0.5 ${
+                                          isSelectedByStudent
+                                            ? "border-current bg-current/10"
+                                            : "border-muted-foreground/40"
+                                        }`}
+                                      >
+                                        {isSelectedByStudent ? "✓" : ""}
+                                      </div>
+                                    ) : (
+                                      <span className="font-bold shrink-0">{optLetter}.</span>
+                                    )}
                                     <span className="flex-1 whitespace-pre-wrap">{optText}</span>
                                     <div className="flex items-center gap-1 shrink-0 font-bold text-[10px]">
                                       {isSelectedByStudent && (
