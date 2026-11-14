@@ -353,7 +353,7 @@ function GuruPage() {
         </div>
       </header>
 
-      {/* Pemilihan Kelas (4 A-D, 5 A-D, 6 A-D) */}
+      {/* Pemilihan Kelas (4A-4D, 5A-5D, 6A-6D) */}
       <section className="space-y-3 rounded-3xl border-2 border-border bg-card p-5 shadow-pop">
         <div className="flex items-center justify-between">
           <h2 className="font-bold text-lg">Pilih Kelas yang Diampu</h2>

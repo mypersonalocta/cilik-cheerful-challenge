@@ -402,21 +402,21 @@ function AdminDashboardPage() {
 
   // Helper Pencocokan Nama Kelas untuk Bulk Import
   const findClassMatch = (classQuery: string) => {
-    let qNorm = classQuery.trim().toLowerCase().replace(/^kelas\s+/, "");
+    let qNorm = classQuery.trim().toLowerCase().replace(/^kelas\s*/, "").replace(/\s+/g, "");
     // Konversi Romawi ke angka jika pengguna menginput format lama (IV, V, VI)
     qNorm = qNorm
-      .replace(/^iv\s*/, "4 ")
-      .replace(/^vi\s*/, "6 ")
-      .replace(/^v\s*/, "5 ");
+      .replace(/^iv/, "4")
+      .replace(/^vi/, "6")
+      .replace(/^v/, "5");
 
     // Cari exact match atau kemiripan nama
     const found = classes.find((c: any) => {
-      let cNorm = c.name.toLowerCase().trim().replace(/^kelas\s+/, "");
+      let cNorm = c.name.toLowerCase().trim().replace(/^kelas\s*/, "").replace(/\s+/g, "");
       cNorm = cNorm
-        .replace(/^iv\s*/, "4 ")
-        .replace(/^vi\s*/, "6 ")
-        .replace(/^v\s*/, "5 ");
-      return cNorm === qNorm || c.name.toLowerCase() === classQuery.trim().toLowerCase();
+        .replace(/^iv/, "4")
+        .replace(/^vi/, "6")
+        .replace(/^v/, "5");
+      return cNorm === qNorm || c.name.toLowerCase().replace(/\s+/g, "") === qNorm;
     });
     return found || null;
   };
@@ -1876,7 +1876,7 @@ function AdminDashboardPage() {
                   <span>Import Siswa Sekaligus dari File .txt</span>
                 </h2>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  Format per baris: <code>nis,nama,kelas</code> (contoh: <code>1001,Budi Santoso,6 A</code>)
+                  Format per baris: <code>nis,nama,kelas</code> (contoh: <code>1001,Budi Santoso,6A</code>)
                 </p>
               </div>
               <button
@@ -1921,7 +1921,7 @@ function AdminDashboardPage() {
                   rows={4}
                   value={bulkTxtContent}
                   onChange={(e) => handleBulkTextChange(e.target.value)}
-                  placeholder={`1001,Budi Santoso,4 C\n1002,Siti Aminah,6 B\n1003,Ahmad Dahlan,5 A`}
+                  placeholder={`1001,Budi Santoso,4C\n1002,Siti Aminah,6B\n1003,Ahmad Dahlan,5A`}
                   className="w-full rounded-xl border-2 border-input bg-background p-3 text-xs font-mono outline-none focus:border-ring"
                 />
               </div>
