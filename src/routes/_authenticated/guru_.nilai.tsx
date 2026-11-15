@@ -5,6 +5,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { showSuccess, showError, showWarning } from "@/lib/swal";
 import { getSessionQuestionsReviewFn } from "@/lib/guru.functions";
 import { formatIdDateTime } from "@/lib/date-format";
+import { generateStudentReportHtml, printPdfDocument } from "@/lib/pdf-export";
 
 export const Route = createFileRoute("/_authenticated/guru_/nilai")({
   beforeLoad: async ({ context }: any) => {
@@ -180,6 +181,55 @@ function NilaiPage() {
     }
   };
 
+  // 4. Export Riwayat Pekerjaan Seluruh Siswa di Kelas Terpilih ke PDF
+  const [exportingPdfClass, setExportingPdfClass] = useState(false);
+  const handleExportClassPdf = async () => {
+    if (sessions.length === 0) {
+      showWarning("Data Kosong", "Tidak ada riwayat pekerjaan siswa pada kelas ini untuk diekspor ke PDF.");
+      return;
+    }
+
+    setExportingPdfClass(true);
+    try {
+      const activeClassName = classes.find((c) => c.id === selectedClassId)?.name || "Semua_Kelas";
+      let fullHtmlPages = "";
+
+      for (let i = 0; i < sessions.length; i++) {
+        const sess = sessions[i];
+        try {
+          const res = await getSessionQuestionsReviewFn({
+            data: { sessionId: sess.id },
+          });
+
+          const pageHtml = generateStudentReportHtml({
+            session: sess,
+            questions: res.questions || [],
+            answers: res.answers || sess.answers || {},
+            essayScores: res.essayScores || sess.essay_scores || {},
+          });
+
+          fullHtmlPages += pageHtml;
+        } catch (fetchErr) {
+          console.warn(`Gagal memuat detail pekerjaan siswa ${sess.students?.name}:`, fetchErr);
+        }
+      }
+
+      if (!fullHtmlPages) {
+        showError("Gagal Export PDF", "Tidak ada butir soal yang berhasil dimuat untuk diekspor.");
+        return;
+      }
+
+      printPdfDocument(
+        `Riwayat_Pekerjaan_Siswa_Kelas_${activeClassName}`,
+        fullHtmlPages
+      );
+    } catch (err: any) {
+      showError("Gagal Export PDF", err.message || "Terjadi kendala saat menyusun dokumen PDF.");
+    } finally {
+      setExportingPdfClass(false);
+    }
+  };
+
   return (
     <main className="mx-auto max-w-4xl space-y-6 px-4 py-6">
       {/* Header */}
@@ -193,12 +243,22 @@ function NilaiPage() {
             Periksa pekerjaan siswa, evaluasi jawaban salah/benar, nilai esai, dan export rekap ujian.
           </p>
         </div>
-        <button
-          onClick={handleExportExcel}
-          className="rounded-xl bg-emerald-600 px-4 py-2.5 font-bold text-white shadow-sm hover:bg-emerald-700 transition"
-        >
-          Export Excel (.xlsx)
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={handleExportClassPdf}
+            disabled={exportingPdfClass}
+            className="rounded-xl border-2 border-primary bg-primary/10 px-4 py-2.5 font-bold text-primary shadow-sm hover:bg-primary/20 transition disabled:opacity-60 flex items-center gap-1.5"
+            title="Download seluruh riwayat pekerjaan siswa kelas terpilih ke dalam format PDF"
+          >
+            <span>{exportingPdfClass ? "Menyusun PDF..." : "📄 Export PDF Kelas"}</span>
+          </button>
+          <button
+            onClick={handleExportExcel}
+            className="rounded-xl bg-emerald-600 px-4 py-2.5 font-bold text-white shadow-sm hover:bg-emerald-700 transition"
+          >
+            Export Excel (.xlsx)
+          </button>
+        </div>
       </div>
 
       {/* Filter Kelas & Status */}
@@ -376,6 +436,7 @@ function SubmissionCard({ session, onSaved }: { session: any; onSaved: () => voi
       {/* Tampilan Riwayat Pekerjaan Lengkap (Soal PG Benar/Salah & Esai) */}
       {showFullHistory && (
         <FullHistoryViewer
+          session={session}
           sessionId={session.id}
           fallbackAnswers={studentAnswers}
         />
@@ -455,9 +516,11 @@ function SubmissionCard({ session, onSaved }: { session: any; onSaved: () => voi
  * Menampilkan setiap butir soal, opsi yang dipilih siswa, kunci jawaban, dan status benar/salah
  */
 function FullHistoryViewer({
+  session,
   sessionId,
   fallbackAnswers,
 }: {
+  session?: any;
   sessionId: string;
   fallbackAnswers: Record<string, any>;
 }) {
@@ -470,6 +533,23 @@ function FullHistoryViewer({
       return res;
     },
   });
+
+  const handleDownloadSinglePdf = () => {
+    if (!data || !session) return;
+    const student = session.students;
+    const sched = session.exam_schedules;
+    const studentName = student?.name || "Siswa";
+    const subjectName = sched?.subjects?.name || "Ujian";
+
+    const html = generateStudentReportHtml({
+      session,
+      questions: data.questions || [],
+      answers: data.answers || fallbackAnswers || {},
+      essayScores: data.essayScores || session.essay_scores || {},
+    });
+
+    printPdfDocument(`Hasil_Ujian_${studentName}_${subjectName}`, html);
+  };
 
   if (isLoading) {
     return (
@@ -550,9 +630,19 @@ function FullHistoryViewer({
   return (
     <div className="rounded-2xl border-2 border-border bg-muted/30 p-4 space-y-4 transition">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
-        <h3 className="font-bold text-sm text-foreground flex items-center gap-2">
-          <span>📋 Riwayat Pengerjaan Siswa ({questions.length} Butir Soal)</span>
-        </h3>
+        <div className="flex items-center gap-3">
+          <h3 className="font-bold text-sm text-foreground flex items-center gap-2">
+            <span>📋 Riwayat Pengerjaan Siswa ({questions.length} Butir Soal)</span>
+          </h3>
+          <button
+            type="button"
+            onClick={handleDownloadSinglePdf}
+            className="rounded-lg border border-primary bg-primary/10 px-2.5 py-1 text-xs font-bold text-primary hover:bg-primary/20 transition flex items-center gap-1 shadow-xs cursor-pointer"
+            title="Download riwayat pekerjaan siswa ini dalam bentuk PDF"
+          >
+            <span>📥 Download PDF Siswa</span>
+          </button>
+        </div>
         <div className="flex items-center gap-2 text-xs">
           <span className="rounded-lg bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 px-2 py-0.5 font-bold">
             Benar: {totalBenar}
