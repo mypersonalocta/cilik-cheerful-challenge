@@ -30,8 +30,7 @@ export const Route = createFileRoute("/_authenticated/guru_/nilai")({
 });
 
 const chip = (on: boolean) =>
-  `rounded-xl border-2 px-3 py-2 text-sm font-semibold transition ${
-    on ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-border bg-card hover:border-primary"
+  `rounded-xl border-2 px-3 py-2 text-sm font-semibold transition ${on ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-border bg-card hover:border-primary"
   }`;
 
 function NilaiPage() {
@@ -250,7 +249,7 @@ function NilaiPage() {
             className="rounded-xl border-2 border-primary bg-primary/10 px-4 py-2.5 font-bold text-primary shadow-sm hover:bg-primary/20 transition disabled:opacity-60 flex items-center gap-1.5"
             title="Download seluruh riwayat pekerjaan siswa kelas terpilih ke dalam format PDF"
           >
-            <span>{exportingPdfClass ? "Menyusun PDF..." : "📄 Export PDF Kelas"}</span>
+            <span>{exportingPdfClass ? "Menyusun PDF..." : "Export PDF Kelas"}</span>
           </button>
           <button
             onClick={handleExportExcel}
@@ -422,13 +421,12 @@ function SubmissionCard({ session, onSaved }: { session: any; onSaved: () => voi
         <button
           type="button"
           onClick={() => setShowFullHistory(!showFullHistory)}
-          className={`flex items-center gap-1.5 rounded-xl border-2 px-3.5 py-1.5 text-xs font-bold transition shadow-sm ${
-            showFullHistory
+          className={`flex items-center gap-1.5 rounded-xl border-2 px-3.5 py-1.5 text-xs font-bold transition shadow-sm ${showFullHistory
               ? "border-primary bg-primary text-primary-foreground"
               : "border-border bg-background text-foreground hover:border-primary hover:bg-muted"
-          }`}
+            }`}
         >
-          <span>{showFullHistory ? "Tutup Riwayat Jawaban" : "🔍 Lihat Riwayat Pekerjaan Siswa"}</span>
+          <span>{showFullHistory ? "Tutup Riwayat Jawaban" : "Lihat Riwayat Pekerjaan Siswa"}</span>
           <span className="text-xs">{showFullHistory ? "▲" : "▼"}</span>
         </button>
       </div>
@@ -632,7 +630,7 @@ function FullHistoryViewer({
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
         <div className="flex items-center gap-3">
           <h3 className="font-bold text-sm text-foreground flex items-center gap-2">
-            <span>📋 Riwayat Pengerjaan Siswa ({questions.length} Butir Soal)</span>
+            <span>Riwayat Pengerjaan Siswa ({questions.length} Butir Soal)</span>
           </h3>
           <button
             type="button"
@@ -640,7 +638,7 @@ function FullHistoryViewer({
             className="rounded-lg border border-primary bg-primary/10 px-2.5 py-1 text-xs font-bold text-primary hover:bg-primary/20 transition flex items-center gap-1 shadow-xs cursor-pointer"
             title="Download riwayat pekerjaan siswa ini dalam bentuk PDF"
           >
-            <span>📥 Download PDF Siswa</span>
+            <span>Download PDF Siswa</span>
           </button>
         </div>
         <div className="flex items-center gap-2 text-xs">
@@ -720,17 +718,16 @@ function FullHistoryViewer({
           return (
             <div
               key={q.id}
-              className={`rounded-2xl border p-3.5 text-xs transition ${
-                isPG || isMC
+              className={`rounded-2xl border p-3.5 text-xs transition ${isPG || isMC
                   ? isCorrect
                     ? "border-emerald-500/50 bg-emerald-50/40 dark:bg-emerald-950/20"
                     : isPartial
-                    ? "border-sky-500/50 bg-sky-50/40 dark:bg-sky-950/20"
-                    : isWrong
-                    ? "border-red-500/50 bg-red-50/40 dark:bg-red-950/20"
-                    : "border-amber-500/50 bg-amber-50/40 dark:bg-amber-950/20"
+                      ? "border-sky-500/50 bg-sky-50/40 dark:bg-sky-950/20"
+                      : isWrong
+                        ? "border-red-500/50 bg-red-50/40 dark:bg-red-950/20"
+                        : "border-amber-500/50 bg-amber-50/40 dark:bg-amber-950/20"
                   : "border-border bg-card"
-              }`}
+                }`}
             >
               {/* Header Soal */}
               <div className="flex items-center justify-between gap-2 mb-2">
@@ -815,11 +812,10 @@ function FullHistoryViewer({
                       >
                         {isMC ? (
                           <div
-                            className={`h-5 w-5 rounded-md border-2 flex items-center justify-center font-bold text-xs shrink-0 mt-0.5 ${
-                              isSelectedByStudent
+                            className={`h-5 w-5 rounded-md border-2 flex items-center justify-center font-bold text-xs shrink-0 mt-0.5 ${isSelectedByStudent
                                 ? "border-current bg-current/10"
                                 : "border-muted-foreground/40"
-                            }`}
+                              }`}
                           >
                             {isSelectedByStudent ? "✓" : ""}
                           </div>
