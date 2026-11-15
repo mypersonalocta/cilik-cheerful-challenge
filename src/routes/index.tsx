@@ -386,15 +386,33 @@ function IndexExamPage() {
 
     const res = await studentFinishFn();
     if (res.success) {
-      // Perbarui sesi lokal dengan hasil pengerjaan terbaru
-      setSession((prev: any) => ({
-        ...prev,
-        status: "finished",
-        mc_correct: res.mcCorrect,
-        mc_total: res.mcTotal,
-        final_score: res.score,
-        finalScore: res.score,
-      }));
+      // Ambil kembali sesi lengkap terbaru dari server agar menyertakan kunci jawaban (answer & answers)
+      // untuk riwayat pengerjaan & koreksi soal
+      try {
+        const freshSessionRes = await getStudentSessionFn();
+        if (freshSessionRes?.sessionInfo) {
+          setSession(freshSessionRes.sessionInfo);
+          setAnswers(freshSessionRes.sessionInfo.answers || {});
+        } else {
+          setSession((prev: any) => ({
+            ...prev,
+            status: "finished",
+            mc_correct: res.mcCorrect,
+            mc_total: res.mcTotal,
+            final_score: res.score,
+            finalScore: res.score,
+          }));
+        }
+      } catch {
+        setSession((prev: any) => ({
+          ...prev,
+          status: "finished",
+          mc_correct: res.mcCorrect,
+          mc_total: res.mcTotal,
+          final_score: res.score,
+          finalScore: res.score,
+        }));
+      }
       setStep("finished");
     } else {
       isFinishingRef.current = false;
