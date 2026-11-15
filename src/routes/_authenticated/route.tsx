@@ -3,6 +3,7 @@ import { getCurrentUserRole } from "@/lib/role-redirect";
 import { useState, useEffect } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { showSuccess, showError } from "@/lib/swal";
+import { useSessionTimeout } from "@/hooks/use-session-timeout";
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
@@ -23,6 +24,9 @@ function AuthenticatedLayout() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Monitor idle activity: logout otomatis jika tidak ada aktivitas selama 1,5 jam
+  useSessionTimeout();
 
   // Periksa langsung ke database profiles saat layout di-mount di browser
   useEffect(() => {
