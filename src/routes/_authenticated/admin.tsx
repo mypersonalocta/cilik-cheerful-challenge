@@ -696,7 +696,7 @@ function AdminDashboardPage() {
   // ==========================================
   // 3. JADWAL UJIAN (CRUD + FILTER KELAS & MAPEL)
   // ==========================================
-  const { data: schedules = [], isLoading: loadingSchedules } = useQuery({
+  const { data: schedules = [], isLoading: loadingSchedules } = useQuery<any[]>({
     queryKey: ["admin-schedules"],
     queryFn: async () => {
       const { data, error } = await supabase
