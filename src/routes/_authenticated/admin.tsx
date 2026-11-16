@@ -495,8 +495,7 @@ function AdminDashboardPage() {
     if (!editingStudent) return;
     setUpdatingStudent(true);
 
-    const { error } = await supabase
-      .from("students")
+    const { error } = await (supabase.from("students") as any)
       .update({
         nis: editStudentNis.trim(),
         name: editStudentName.trim(),
