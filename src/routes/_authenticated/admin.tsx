@@ -79,7 +79,7 @@ function AdminDashboardPage() {
   // ==========================================
   // KELAS & MATA PELAJARAN (MASTER)
   // ==========================================
-  const { data: classes = [] } = useQuery({
+  const { data: classes = [] } = useQuery<any[]>({
     queryKey: ["classes"],
     queryFn: async () => {
       const { data } = await supabase.from("classes").select("*").order("grade").order("section");
@@ -87,7 +87,7 @@ function AdminDashboardPage() {
     },
   });
 
-  const { data: subjects = [] } = useQuery({
+  const { data: subjects = [] } = useQuery<any[]>({
     queryKey: ["subjects"],
     queryFn: async () => {
       const { data } = await supabase.from("subjects").select("*").order("sort_order");
@@ -98,7 +98,7 @@ function AdminDashboardPage() {
   // ==========================================
   // 1. MANAJEMEN PENGGUNA (STAF / GURU / PENGAWAS)
   // ==========================================
-  const { data: profiles = [], isLoading: loadingProfiles } = useQuery({
+  const { data: profiles = [], isLoading: loadingProfiles } = useQuery<any[]>({
     queryKey: ["admin-profiles"],
     queryFn: async () => {
       const { data, error } = await supabase.from("profiles").select("*").order("created_at", { ascending: false });
