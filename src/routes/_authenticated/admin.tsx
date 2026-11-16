@@ -197,6 +197,13 @@ function AdminDashboardPage() {
   const [newProctorScheduleIds, setNewProctorScheduleIds] = useState<string[]>([]);
   const [creatingUser, setCreatingUser] = useState(false);
 
+  // Inisialisasi default centang semua kelas untuk pemetaan kelas guru bidang
+  useEffect(() => {
+    if (classes.length > 0 && newSubjectClassIds.length === 0) {
+      setNewSubjectClassIds(classes.map((c) => c.id));
+    }
+  }, [classes]);
+
   // State Edit User
   const [editingUser, setEditingUser] = useState<any | null>(null);
   const [editFullName, setEditFullName] = useState("");
@@ -304,7 +311,7 @@ function AdminDashboardPage() {
         setNewRoleCategory("guru_kelas");
         setNewIsProctor(false);
         setNewAssignedClassId("");
-        setNewSubjectClassIds([]);
+        setNewSubjectClassIds(classes.map((c) => c.id));
         setNewProctorScheduleIds([]);
         qc.invalidateQueries({ queryKey: ["admin-profiles"] });
         qc.invalidateQueries({ queryKey: ["classes"] });
@@ -2618,7 +2625,13 @@ function AdminDashboardPage() {
                 Peran Akun
                 <select
                   value={newRoleCategory}
-                  onChange={(e) => setNewRoleCategory(e.target.value as any)}
+                  onChange={(e) => {
+                    const nextCategory = e.target.value as "guru_kelas" | "guru_bidang";
+                    setNewRoleCategory(nextCategory);
+                    if (nextCategory === "guru_bidang" && newSubjectClassIds.length === 0) {
+                      setNewSubjectClassIds(classes.map((c) => c.id));
+                    }
+                  }}
                   className={input}
                 >
                   <option value="guru_kelas">Guru Kelas</option>
