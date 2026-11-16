@@ -1565,7 +1565,7 @@ function AdminDashboardPage() {
       updatePayload.option_images = null;
     }
 
-    const { error } = await supabase.from("questions").update(updatePayload).eq("id", editingQuestion.id);
+    const { error } = await (supabase.from("questions") as any).update(updatePayload).eq("id", editingQuestion.id);
     setUpdatingQuestion(false);
 
     if (error) {
