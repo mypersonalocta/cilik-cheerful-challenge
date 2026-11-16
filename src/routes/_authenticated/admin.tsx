@@ -139,8 +139,7 @@ function AdminDashboardPage() {
   const essayEnabled = appSettings["essay_enabled"] !== false;
 
   const handleToggleEssay = async (enabled: boolean) => {
-    const { error } = await supabase
-      .from("app_settings")
+    const { error } = await (supabase.from("app_settings") as any)
       .upsert({ key: "essay_enabled", value: enabled, updated_at: new Date().toISOString() });
     if (error) {
       if (
