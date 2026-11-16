@@ -72,6 +72,7 @@ export const adminCreateUserFn = createServerFn({ method: "POST" })
             full_name: data.fullName.trim(),
             role: data.role,
             is_active: true,
+            must_change_password: true,
           });
           return { success: true, userId: newUser.user.id };
         }

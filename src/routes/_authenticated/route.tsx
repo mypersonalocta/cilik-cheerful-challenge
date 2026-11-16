@@ -125,9 +125,9 @@ function AuthenticatedLayout() {
             </div>
 
             <div className="text-center space-y-1">
-              <h2 className="text-2xl font-bold tracking-tight">Ganti Kata Sandi</h2>
+              <h2 className="text-2xl font-bold tracking-tight">Wajib Ganti Kata Sandi</h2>
               <p className="text-xs text-muted-foreground">
-                Halo <b>{profile?.full_name || user?.email}</b>, silakan buat kata sandi baru untuk menggantikan kata sandi bawaan sebelum melanjutkan.
+                Halo <b>{profile?.full_name || user?.email}</b>, demi keamanan akun Anda, silakan buat kata sandi baru untuk menggantikan kata sandi bawaan atau kata sandi yang telah direset oleh admin sebelum melanjutkan.
               </p>
             </div>
 
