@@ -14,7 +14,15 @@ export const SUBJECTS: { id: Subject; name: string; desc: string }[] = [
 
 export const EXAM_MINUTES = 20;
 
-export type Question = { id?: string; kind?: "pg" | "esai"; q: string; options: string[]; answer: number };
+export type Question = {
+  id?: string;
+  kind?: "pg" | "esai" | "mc" | "kategori";
+  q: string;
+  options: string[];
+  answer: number;
+  answers?: number[];
+  categories?: string[];
+};
 
 export const QUESTIONS: Record<Subject, Question[]> = {
   bindo: [

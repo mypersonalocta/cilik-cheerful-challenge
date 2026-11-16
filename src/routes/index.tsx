@@ -677,7 +677,11 @@ function IndexExamPage() {
                       const answered =
                         ans !== undefined &&
                         ans !== null &&
-                        (Array.isArray(ans) ? ans.length > 0 : String(ans).trim() !== "");
+                        (Array.isArray(ans)
+                          ? q.kind === "kategori"
+                            ? ans.some((x: any) => x !== null && x !== -1 && x !== undefined)
+                            : ans.length > 0
+                          : String(ans).trim() !== "");
                       return (
                         <button
                           key={q.id}
@@ -719,6 +723,75 @@ function IndexExamPage() {
                           placeholder="Tuliskan jawaban esai Anda di sini…"
                           className="w-full rounded-2xl border-2 border-input bg-background p-4 outline-none focus:border-ring text-base"
                         />
+                      ) : currentQuestion.kind === "kategori" ? (
+                        <div className="space-y-3">
+                          <p className="text-xs font-semibold text-muted-foreground bg-muted/40 p-2.5 rounded-xl border border-border">
+                            <b>Soal Kategori:</b> Pilihlah satu kategori yang tepat untuk setiap baris pernyataan di bawah ini.
+                          </p>
+                          <div className="overflow-x-auto rounded-2xl border-2 border-border bg-card shadow-sm">
+                            <table className="w-full border-collapse text-left text-sm">
+                              <thead>
+                                <tr className="border-b border-border bg-muted/60 text-xs font-bold text-foreground">
+                                  <th className="p-3 w-12 text-center">No.</th>
+                                  <th className="p-3">Pernyataan</th>
+                                  {(currentQuestion.categories || ["Benar", "Salah"]).map((cat: string, catIdx: number) => (
+                                    <th key={catIdx} className="p-3 text-center w-28 sm:w-32">
+                                      {cat}
+                                    </th>
+                                  ))}
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-border">
+                                {(currentQuestion.options || []).map((stmt: string, sIdx: number) => {
+                                  const currentChoices = Array.isArray(answers[currentQuestion.id])
+                                    ? (answers[currentQuestion.id] as number[])
+                                    : [];
+                                  const selectedCat = currentChoices[sIdx];
+                                  const cats = currentQuestion.categories || ["Benar", "Salah"];
+
+                                  return (
+                                    <tr key={sIdx} className="hover:bg-muted/20 transition">
+                                      <td className="p-3 text-center font-bold text-muted-foreground text-xs">
+                                        {sIdx + 1}.
+                                      </td>
+                                      <td className="p-3 font-medium text-foreground whitespace-pre-wrap">
+                                        {stmt}
+                                      </td>
+                                      {cats.map((cat: string, cIdx: number) => {
+                                        const isChosen = selectedCat === cIdx;
+                                        const handlePick = () => {
+                                          const next = [...currentChoices];
+                                          while (next.length < (currentQuestion.options?.length || 0)) {
+                                            next.push(-1);
+                                          }
+                                          next[sIdx] = cIdx;
+                                          handleSelectAnswer(currentQuestion.id, next);
+                                        };
+
+                                        return (
+                                          <td key={cIdx} className="p-3 text-center align-middle">
+                                            <button
+                                              type="button"
+                                              onClick={handlePick}
+                                              className={`mx-auto flex h-9 w-9 items-center justify-center rounded-xl border-2 transition font-bold text-xs ${
+                                                isChosen
+                                                  ? "border-primary bg-primary text-primary-foreground shadow-sm scale-105"
+                                                  : "border-muted-foreground/30 bg-background hover:border-primary/60 text-transparent hover:text-muted-foreground/40"
+                                              }`}
+                                              title={`Pilih ${cat} untuk pernyataan ${sIdx + 1}`}
+                                            >
+                                              {isChosen ? "✓" : "○"}
+                                            </button>
+                                          </td>
+                                        );
+                                      })}
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
                       ) : currentQuestion.kind === "mc" ? (
                         <div className="space-y-3">
                           <p className="text-xs font-semibold text-muted-foreground bg-muted/40 p-2.5 rounded-xl border border-border">
@@ -901,6 +974,7 @@ function IndexExamPage() {
                       const studentAns = answers[q.id];
                       const isPG = q.kind === "pg";
                       const isMC = q.kind === "mc";
+                      const isKategori = q.kind === "kategori";
                       const isEsai = q.kind === "esai";
 
                       let isAnswered = false;
@@ -911,6 +985,8 @@ function IndexExamPage() {
                       let mcEarnedFraction = 0;
                       let mcCorrectCount = 0;
                       let mcKeyCount = 0;
+                      let katCorrectCount = 0;
+                      let katTotalCount = 0;
 
                       if (isPG) {
                         isAnswered = studentAns !== undefined && studentAns !== null && studentAns !== "";
@@ -945,12 +1021,35 @@ function IndexExamPage() {
                           isWrong = isAnswered;
                           isBlank = !isAnswered;
                         }
+                      } else if (isKategori) {
+                        katTotalCount = Array.isArray(q.options) ? q.options.length : 0;
+                        const hasAns = Array.isArray(studentAns) && studentAns.some((x: any) => x !== null && x !== -1 && x !== undefined);
+                        isAnswered = hasAns;
+                        if (!hasAns) {
+                          isBlank = true;
+                        } else if (Array.isArray(q.answers)) {
+                          for (let i = 0; i < q.answers.length; i++) {
+                            const choice = studentAns[i];
+                            if (choice !== undefined && choice !== null && Number(choice) === Number(q.answers[i])) {
+                              katCorrectCount++;
+                            }
+                          }
+                          if (katCorrectCount === katTotalCount && katTotalCount > 0) {
+                            isCorrect = true;
+                          } else if (katCorrectCount > 0) {
+                            isPartial = true;
+                          } else {
+                            isWrong = true;
+                          }
+                        } else {
+                          isWrong = true;
+                        }
                       }
 
                       return (
                         <div
                           key={q.id}
-                          className={`rounded-2xl border p-4 text-xs transition ${isPG || isMC
+                          className={`rounded-2xl border p-4 text-xs transition ${isPG || isMC || isKategori
                               ? isCorrect
                                 ? "border-emerald-500/50 bg-emerald-50/40 dark:bg-emerald-950/20"
                                 : isPartial
@@ -965,7 +1064,7 @@ function IndexExamPage() {
                             <span className="font-bold text-foreground">
                               Nomor {idx + 1}{" "}
                               <span className="text-[10px] font-semibold uppercase text-muted-foreground">
-                                ({isPG ? "Pilihan Ganda" : isMC ? "Multiple Choice" : "Esai"})
+                                ({isPG ? "Pilihan Ganda" : isMC ? "Multiple Choice" : isKategori ? "Kategori" : "Esai"})
                               </span>
                             </span>
                             <div>
@@ -984,6 +1083,30 @@ function IndexExamPage() {
                                   {isWrong && (
                                     <span className="inline-flex items-center gap-1 rounded-md bg-red-600 px-2 py-0.5 font-bold text-white text-[11px]">
                                       ✕ Salah
+                                    </span>
+                                  )}
+                                  {isBlank && (
+                                    <span className="inline-flex items-center gap-1 rounded-md bg-amber-500 px-2 py-0.5 font-bold text-white text-[11px]">
+                                      — Tidak Dijawab
+                                    </span>
+                                  )}
+                                </>
+                              )}
+                              {isKategori && (
+                                <>
+                                  {isCorrect && (
+                                    <span className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2 py-0.5 font-bold text-white text-[11px]">
+                                      ✓ Benar ({katCorrectCount}/{katTotalCount} baris)
+                                    </span>
+                                  )}
+                                  {isPartial && (
+                                    <span className="inline-flex items-center gap-1 rounded-md bg-sky-600 px-2 py-0.5 font-bold text-white text-[11px]">
+                                      ◑ Sebagian Benar ({katCorrectCount}/{katTotalCount} baris)
+                                    </span>
+                                  )}
+                                  {isWrong && (
+                                    <span className="inline-flex items-center gap-1 rounded-md bg-red-600 px-2 py-0.5 font-bold text-white text-[11px]">
+                                      ✕ Salah ({katCorrectCount}/{katTotalCount} baris)
                                     </span>
                                   )}
                                   {isBlank && (
@@ -1070,6 +1193,55 @@ function IndexExamPage() {
                                   </div>
                                 );
                               })}
+                            </div>
+                          )}
+
+                          {/* Tampilan Soal Kategori Review */}
+                          {isKategori && Array.isArray(q.options) && (
+                            <div className="mt-3 overflow-x-auto rounded-xl border border-border">
+                              <table className="w-full border-collapse text-left text-xs">
+                                <thead>
+                                  <tr className="border-b border-border bg-muted/50 font-bold">
+                                    <th className="p-2 w-8 text-center">No</th>
+                                    <th className="p-2">Pernyataan</th>
+                                    <th className="p-2 text-center w-28">Pilihan Anda</th>
+                                    <th className="p-2 text-center w-28">Kunci Benar</th>
+                                    <th className="p-2 text-center w-20">Status</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-border">
+                                  {q.options.map((stmt: string, sIdx: number) => {
+                                    const cats = q.categories || ["Benar", "Salah"];
+                                    const studentChoiceIdx = Array.isArray(studentAns) ? studentAns[sIdx] : -1;
+                                    const keyChoiceIdx = Array.isArray(q.answers) ? q.answers[sIdx] : -1;
+                                    const studentChoiceText = studentChoiceIdx >= 0 && studentChoiceIdx < cats.length ? cats[studentChoiceIdx] : "—";
+                                    const keyChoiceText = keyChoiceIdx >= 0 && keyChoiceIdx < cats.length ? cats[keyChoiceIdx] : "—";
+                                    const isRowCorrect = studentChoiceIdx !== -1 && studentChoiceIdx === keyChoiceIdx;
+
+                                    return (
+                                      <tr key={sIdx} className={isRowCorrect ? "bg-emerald-50/40 dark:bg-emerald-950/20" : studentChoiceIdx === -1 ? "" : "bg-red-50/40 dark:bg-red-950/20"}>
+                                        <td className="p-2 text-center text-muted-foreground">{sIdx + 1}</td>
+                                        <td className="p-2 font-medium">{stmt}</td>
+                                        <td className={`p-2 text-center font-bold ${studentChoiceIdx === -1 ? "text-muted-foreground" : isRowCorrect ? "text-emerald-700 dark:text-emerald-300" : "text-red-600 dark:text-red-400"}`}>
+                                          {studentChoiceText}
+                                        </td>
+                                        <td className="p-2 text-center font-bold text-emerald-700 dark:text-emerald-300">
+                                          {keyChoiceText}
+                                        </td>
+                                        <td className="p-2 text-center">
+                                          {studentChoiceIdx === -1 ? (
+                                            <span className="text-amber-600 font-bold text-[10px]">Kosong</span>
+                                          ) : isRowCorrect ? (
+                                            <span className="text-emerald-600 font-bold text-[11px]">✓</span>
+                                          ) : (
+                                            <span className="text-red-600 font-bold text-[11px]">✕</span>
+                                          )}
+                                        </td>
+                                      </tr>
+                                    );
+                                  })}
+                                </tbody>
+                              </table>
                             </div>
                           )}
 

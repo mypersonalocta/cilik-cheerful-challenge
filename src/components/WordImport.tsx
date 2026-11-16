@@ -14,12 +14,14 @@ export function WordImport({
   className,
   subjectId,
   subjectName,
+  essayEnabled = true,
   onSaved,
 }: {
   classId: string;
   className: string;
   subjectId: string;
   subjectName: string;
+  essayEnabled?: boolean;
   onSaved: () => void;
 }) {
   const extract = useServerFn(extractQuestionsFromWord);
@@ -149,10 +151,12 @@ export function WordImport({
           Soal akan disimpan ke <b>{className} · {subjectName}</b>. Unggah file Word (.docx) atau PDF (.pdf) untuk mengekstrak soal dan kunci jawaban secara otomatis.
         </p>
       </div>
-      <div className="grid grid-cols-3 gap-2">
+      <div className={`grid gap-2 ${essayEnabled ? "grid-cols-3" : "grid-cols-2"}`}>
         <button type="button" disabled={!!busy} onClick={() => setKind("pg")} className={chip(kind === "pg")}>Pilihan Ganda</button>
         <button type="button" disabled={!!busy} onClick={() => setKind("mc")} className={chip(kind === "mc")}>Pilihan Ganda Kompleks</button>
-        <button type="button" disabled={!!busy} onClick={() => setKind("esai")} className={chip(kind === "esai")}>Esai</button>
+        {essayEnabled && (
+          <button type="button" disabled={!!busy} onClick={() => setKind("esai")} className={chip(kind === "esai")}>Esai</button>
+        )}
       </div>
       <input ref={fileRef} type="file" accept=".docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" className="hidden" onChange={(e) => onFile(e.target.files?.[0])} />
       <button type="button" disabled={!!busy} onClick={() => fileRef.current?.click()}

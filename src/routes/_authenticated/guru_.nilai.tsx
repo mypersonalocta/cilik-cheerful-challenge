@@ -622,6 +622,29 @@ function FullHistoryViewer({
       } else {
         totalSalah++;
       }
+    } else if (q.kind === "kategori") {
+      const studentAns = answers[q.id];
+      const hasAns = Array.isArray(studentAns) && studentAns.some((x: any) => x !== null && x !== -1 && x !== undefined);
+      if (!hasAns) {
+        totalKosong++;
+      } else if (Array.isArray(q.answers) && q.answers.length > 0) {
+        let correctCount = 0;
+        for (let i = 0; i < q.answers.length; i++) {
+          const choice = studentAns[i];
+          if (choice !== undefined && choice !== null && Number(choice) === Number(q.answers[i])) {
+            correctCount++;
+          }
+        }
+        if (correctCount === q.answers.length) {
+          totalBenar++;
+        } else if (correctCount > 0) {
+          totalParsial++;
+        } else {
+          totalSalah++;
+        }
+      } else {
+        totalSalah++;
+      }
     }
   });
 
@@ -666,6 +689,7 @@ function FullHistoryViewer({
           const studentAns = answers[q.id];
           const isPG = q.kind === "pg";
           const isMC = q.kind === "mc";
+          const isKategori = q.kind === "kategori";
           const isEsai = q.kind === "esai";
 
           let isAnswered = false;
@@ -676,6 +700,8 @@ function FullHistoryViewer({
           let mcEarnedFraction = 0;
           let mcCorrectCount = 0;
           let mcKeyCount = 0;
+          let katCorrectCount = 0;
+          let katTotalCount = 0;
 
           if (isPG) {
             isAnswered = studentAns !== undefined && studentAns !== null && studentAns !== "";
@@ -713,12 +739,35 @@ function FullHistoryViewer({
               isWrong = isAnswered;
               isBlank = !isAnswered;
             }
+          } else if (isKategori) {
+            katTotalCount = Array.isArray(q.options) ? q.options.length : 0;
+            const hasAns = Array.isArray(studentAns) && studentAns.some((x: any) => x !== null && x !== -1 && x !== undefined);
+            isAnswered = hasAns;
+            if (!hasAns) {
+              isBlank = true;
+            } else if (Array.isArray(q.answers)) {
+              for (let i = 0; i < q.answers.length; i++) {
+                const choice = studentAns[i];
+                if (choice !== undefined && choice !== null && Number(choice) === Number(q.answers[i])) {
+                  katCorrectCount++;
+                }
+              }
+              if (katCorrectCount === katTotalCount && katTotalCount > 0) {
+                isCorrect = true;
+              } else if (katCorrectCount > 0) {
+                isPartial = true;
+              } else {
+                isWrong = true;
+              }
+            } else {
+              isWrong = true;
+            }
           }
 
           return (
             <div
               key={q.id}
-              className={`rounded-2xl border p-3.5 text-xs transition ${isPG || isMC
+              className={`rounded-2xl border p-3.5 text-xs transition ${isPG || isMC || isKategori
                   ? isCorrect
                     ? "border-emerald-500/50 bg-emerald-50/40 dark:bg-emerald-950/20"
                     : isPartial
@@ -734,7 +783,7 @@ function FullHistoryViewer({
                 <span className="font-bold text-foreground">
                   Nomor {idx + 1}{" "}
                   <span className="text-[10px] font-semibold uppercase text-muted-foreground">
-                    ({isPG ? "Pilihan Ganda" : isMC ? "Multiple Choice" : "Esai"})
+                    ({isPG ? "Pilihan Ganda" : isMC ? "Multiple Choice" : isKategori ? "Kategori" : "Esai"})
                   </span>
                 </span>
                 <div>
@@ -753,6 +802,30 @@ function FullHistoryViewer({
                       {isWrong && (
                         <span className="inline-flex items-center gap-1 rounded-md bg-red-600 px-2 py-0.5 font-bold text-white text-[11px]">
                           ✕ Jawaban Salah
+                        </span>
+                      )}
+                      {isBlank && (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-amber-500 px-2 py-0.5 font-bold text-white text-[11px]">
+                          — Tidak Dijawab
+                        </span>
+                      )}
+                    </>
+                  )}
+                  {isKategori && (
+                    <>
+                      {isCorrect && (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2 py-0.5 font-bold text-white text-[11px]">
+                          ✓ Jawaban Benar ({katCorrectCount}/{katTotalCount} baris)
+                        </span>
+                      )}
+                      {isPartial && (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-sky-600 px-2 py-0.5 font-bold text-white text-[11px]">
+                          ◑ Poin Parsial ({katCorrectCount}/{katTotalCount} baris)
+                        </span>
+                      )}
+                      {isWrong && (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-red-600 px-2 py-0.5 font-bold text-white text-[11px]">
+                          ✕ Jawaban Salah ({katCorrectCount}/{katTotalCount} baris)
                         </span>
                       )}
                       {isBlank && (
@@ -838,6 +911,55 @@ function FullHistoryViewer({
                       </div>
                     );
                   })}
+                </div>
+              )}
+
+              {/* Tampilan Soal Kategori Review */}
+              {isKategori && Array.isArray(q.options) && (
+                <div className="mt-3 overflow-x-auto rounded-xl border border-border">
+                  <table className="w-full border-collapse text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-border bg-muted/50 font-bold">
+                        <th className="p-2 w-8 text-center">No</th>
+                        <th className="p-2">Pernyataan</th>
+                        <th className="p-2 text-center w-28">Pilihan Siswa</th>
+                        <th className="p-2 text-center w-28">Kunci Benar</th>
+                        <th className="p-2 text-center w-20">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {q.options.map((stmt: string, sIdx: number) => {
+                        const cats = q.categories || ["Benar", "Salah"];
+                        const studentChoiceIdx = Array.isArray(studentAns) ? studentAns[sIdx] : -1;
+                        const keyChoiceIdx = Array.isArray(q.answers) ? q.answers[sIdx] : -1;
+                        const studentChoiceText = studentChoiceIdx >= 0 && studentChoiceIdx < cats.length ? cats[studentChoiceIdx] : "—";
+                        const keyChoiceText = keyChoiceIdx >= 0 && keyChoiceIdx < cats.length ? cats[keyChoiceIdx] : "—";
+                        const isRowCorrect = studentChoiceIdx !== -1 && studentChoiceIdx === keyChoiceIdx;
+
+                        return (
+                          <tr key={sIdx} className={isRowCorrect ? "bg-emerald-50/40 dark:bg-emerald-950/20" : studentChoiceIdx === -1 ? "" : "bg-red-50/40 dark:bg-red-950/20"}>
+                            <td className="p-2 text-center text-muted-foreground">{sIdx + 1}</td>
+                            <td className="p-2 font-medium">{stmt}</td>
+                            <td className={`p-2 text-center font-bold ${studentChoiceIdx === -1 ? "text-muted-foreground" : isRowCorrect ? "text-emerald-700 dark:text-emerald-300" : "text-red-600 dark:text-red-400"}`}>
+                              {studentChoiceText}
+                            </td>
+                            <td className="p-2 text-center font-bold text-emerald-700 dark:text-emerald-300">
+                              {keyChoiceText}
+                            </td>
+                            <td className="p-2 text-center">
+                              {studentChoiceIdx === -1 ? (
+                                <span className="text-amber-600 font-bold text-[10px]">Kosong</span>
+                              ) : isRowCorrect ? (
+                                <span className="text-emerald-600 font-bold text-[11px]">✓ Benar</span>
+                              ) : (
+                                <span className="text-red-600 font-bold text-[11px]">✕ Salah</span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
                 </div>
               )}
 

@@ -23,9 +23,10 @@ export interface StudentExamSessionInfo {
   finalScore?: number | null;
   questions: {
     id: string;
-    kind: "pg" | "esai" | "mc";
+    kind: "pg" | "esai" | "mc" | "kategori";
     question: string;
     options: string[] | null;
+    categories?: string[] | null;
     image_url?: string | null;
     option_images?: (string | null)[] | null;
     answer?: number;
@@ -214,9 +215,10 @@ export async function getStudentExamData(
   const questionIds = sess.question_ids || [];
   let questions: {
     id: string;
-    kind: "pg" | "esai" | "mc";
+    kind: "pg" | "esai" | "mc" | "kategori";
     question: string;
     options: string[] | null;
+    categories?: string[] | null;
     image_url?: string | null;
     option_images?: (string | null)[] | null;
     answer?: number;
@@ -229,8 +231,8 @@ export async function getStudentExamData(
     // Jika sesi SUDAH selesai, sertakan kolom answer & answers agar siswa dapat melihat kunci jawaban & koreksi pekerjaan
     // Jika sesi BELUM selesai, kolom answer/answers TIDAK pernah diambil demi keamanan ujian
     const selectColumns = isFinished
-      ? "id, kind, question, options, answer, answers, image_url, option_images"
-      : "id, kind, question, options, image_url, option_images";
+      ? "id, kind, question, options, categories, answer, answers, image_url, option_images"
+      : "id, kind, question, options, categories, image_url, option_images";
 
     const { data: rawQuestions } = await admin
       .from("questions")
@@ -314,12 +316,17 @@ export async function saveStudentAnswer(
     return { success: false, error: "Soal tidak terdaftar pada sesi ujian ini." };
   }
 
-  // Sanitasi jawaban: jika teks esai, batasi maksimal 5000 karakter. Jika array angka (MC), sanitasi angka valid
+  // Sanitasi jawaban: jika teks esai, batasi maksimal 5000 karakter. Jika array angka (MC atau Kategori), sanitasi angka valid
   let sanitizedAnswer: any = answer;
   if (typeof answer === "string") {
     sanitizedAnswer = answer.slice(0, 5000);
   } else if (Array.isArray(answer)) {
-    sanitizedAnswer = answer.map((n) => Number(n)).filter((n) => Number.isInteger(n) && n >= 0);
+    // Array pilihan MC atau array indeks kategori tiap baris pernyataan (nilai -1 menandakan baris belum dipilih)
+    sanitizedAnswer = answer.map((n) => {
+      if (n === null || n === undefined || Number.isNaN(Number(n))) return -1;
+      const num = Number(n);
+      return Number.isInteger(num) ? num : -1;
+    });
   }
 
   const currentAnswers = (sess.answers as Record<string, any>) || {};
@@ -535,6 +542,21 @@ export async function finishStudentExamSession(
 
         const netPicks = Math.max(0, correctPicks - wrongPicks);
         const earned = netPicks / keySet.size;
+        mcCorrect += earned;
+      }
+    } else if (q.kind === "kategori") {
+      mcTotal += 1;
+      const ans = studentAnswers[q.id];
+      // q.answers adalah array indeks kategori benar per baris pernyataan [0, 1, 0]
+      if (Array.isArray(q.answers) && q.answers.length > 0) {
+        let correctStatements = 0;
+        for (let i = 0; i < q.answers.length; i++) {
+          const studentChoice = Array.isArray(ans) ? ans[i] : (ans && typeof ans === "object" ? ans[i] : undefined);
+          if (studentChoice !== undefined && studentChoice !== null && Number(studentChoice) === Number(q.answers[i])) {
+            correctStatements += 1;
+          }
+        }
+        const earned = correctStatements / q.answers.length;
         mcCorrect += earned;
       }
     } else if (q.kind === "esai") {

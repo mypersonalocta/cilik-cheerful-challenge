@@ -4,7 +4,14 @@ import { htmlToMarkedText, isDraftReady, normalizeQuestions } from "./import-soa
 describe("normalizeQuestions", () => {
   it("keeps the answer key found in the file", () => {
     const out = normalizeQuestions([{ question: " 2+2? ", options: ["3", "4", "5"], answer: 1 }], "pg");
-    expect(out).toEqual([{ question: "2+2?", options: ["3", "4", "5"], answer: 1 }]);
+    expect(out).toEqual([{
+      question: "2+2?",
+      options: ["3", "4", "5"],
+      answer: 1,
+      answers: null,
+      image_url: null,
+      option_images: null,
+    }]);
   });
 
   it("leaves the answer empty when the file has no valid key", () => {
@@ -24,7 +31,14 @@ describe("normalizeQuestions", () => {
 
   it("essay files never carry options or answers", () => {
     const out = normalizeQuestions([{ question: "Jelaskan!", options: ["x"], answer: 0 }], "esai");
-    expect(out).toEqual([{ question: "Jelaskan!", options: [], answer: null }]);
+    expect(out).toEqual([{
+      question: "Jelaskan!",
+      options: [],
+      answer: null,
+      answers: null,
+      image_url: null,
+      option_images: null,
+    }]);
   });
 });
 

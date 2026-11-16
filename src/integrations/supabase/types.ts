@@ -9,6 +9,23 @@ export type Json =
 export interface Database {
   public: {
     Tables: {
+      app_settings: {
+        Row: {
+          key: string
+          value: any
+          updated_at: string
+        }
+        Insert: {
+          key: string
+          value: any
+          updated_at?: string
+        }
+        Update: {
+          key?: string
+          value?: any
+          updated_at?: string
+        }
+      }
       profiles: {
         Row: {
           id: string
@@ -112,10 +129,14 @@ export interface Database {
           id: string
           class_id: string
           subject_id: string
-          kind: "pg" | "esai"
+          kind: "pg" | "esai" | "mc" | "kategori"
           question: string
           options: string[] | null
           answer: number | null
+          answers: number[] | null
+          categories: string[] | null
+          image_url: string | null
+          option_images: (string | null)[] | null
           created_by: string | null
           created_at: string
         }
@@ -123,10 +144,14 @@ export interface Database {
           id?: string
           class_id: string
           subject_id: string
-          kind?: "pg" | "esai"
+          kind?: "pg" | "esai" | "mc" | "kategori"
           question: string
           options?: string[] | null
           answer?: number | null
+          answers?: number[] | null
+          categories?: string[] | null
+          image_url?: string | null
+          option_images?: (string | null)[] | null
           created_by?: string | null
           created_at?: string
         }
@@ -134,10 +159,14 @@ export interface Database {
           id?: string
           class_id?: string
           subject_id?: string
-          kind?: "pg" | "esai"
+          kind?: "pg" | "esai" | "mc" | "kategori"
           question?: string
           options?: string[] | null
           answer?: number | null
+          answers?: number[] | null
+          categories?: string[] | null
+          image_url?: string | null
+          option_images?: (string | null)[] | null
           created_by?: string | null
           created_at?: string
         }

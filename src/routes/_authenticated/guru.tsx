@@ -191,27 +191,55 @@ function GuruPage() {
     ) || null;
   }, [teacherSchedules, activeClass, activeSubject]);
 
+  // Pengaturan Global Aplikasi
+  const { data: appSettings = {} } = useQuery({
+    queryKey: ["app_settings"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("app_settings").select("*");
+      if (error) {
+        console.warn("app_settings query error:", error);
+        return { essay_enabled: true };
+      }
+      const map: Record<string, any> = {};
+      (data || []).forEach((row: any) => {
+        map[row.key] = row.value;
+      });
+      return map;
+    },
+  });
+  const essayEnabled = appSettings.essay_enabled !== false;
+
   // Form State Tambah Manual
-  const [kind, setKind] = useState<"pg" | "esai" | "mc">("pg");
+  const [kind, setKind] = useState<"pg" | "esai" | "mc" | "kategori">("pg");
   const [qText, setQText] = useState("");
   const [opts, setOpts] = useState(["", "", "", ""]);
   const [answer, setAnswer] = useState(0);
   const [answers, setAnswers] = useState<number[]>([0]);
+  const [qCategories, setQCategories] = useState<string[]>(["Benar", "Salah"]);
+  const [qStatements, setQStatements] = useState<string[]>([
+    "Gaya dapat mengubah bentuk benda.",
+    "Gaya dapat mengubah arah gerak benda.",
+    "Gaya tidak dapat membuat benda diam menjadi bergerak."
+  ]);
+  const [qCategoryAnswers, setQCategoryAnswers] = useState<number[]>([0, 0, 1]);
   const [qImageUrl, setQImageUrl] = useState<string | null>(null);
   const [qOptionImages, setQOptionImages] = useState<(string | null)[]>([null, null, null, null]);
   const [saving, setSaving] = useState(false);
 
   // Filter & Search Soal
-  const [filterKind, setFilterKind] = useState<"all" | "pg" | "esai" | "mc">("all");
+  const [filterKind, setFilterKind] = useState<"all" | "pg" | "esai" | "mc" | "kategori">("all");
   const [searchQuestion, setSearchQuestion] = useState("");
 
   // Edit Soal State
   const [editingQuestion, setEditingQuestion] = useState<any | null>(null);
-  const [editQKind, setEditQKind] = useState<"pg" | "esai" | "mc">("pg");
+  const [editQKind, setEditQKind] = useState<"pg" | "esai" | "mc" | "kategori">("pg");
   const [editQText, setEditQText] = useState("");
   const [editQOpts, setEditQOpts] = useState<string[]>(["", "", "", ""]);
   const [editQAnswer, setEditQAnswer] = useState(0);
   const [editQAnswers, setEditQAnswers] = useState<number[]>([0]);
+  const [editQCategories, setEditQCategories] = useState<string[]>(["Benar", "Salah"]);
+  const [editQStatements, setEditQStatements] = useState<string[]>(["", "", ""]);
+  const [editQCategoryAnswers, setEditQCategoryAnswers] = useState<number[]>([0, 0, 0]);
   const [editQImageUrl, setEditQImageUrl] = useState<string | null>(null);
   const [editQOptionImages, setEditQOptionImages] = useState<(string | null)[]>([null, null, null, null]);
   const [updatingQuestion, setUpdatingQuestion] = useState(false);
@@ -259,6 +287,16 @@ function GuruPage() {
       showWarning("Kunci Jawaban Kosong", "Pilih minimal satu kunci jawaban yang benar untuk Multiple Choice.");
       return;
     }
+    if (kind === "kategori") {
+      if (qStatements.some((s) => !s.trim())) {
+        showWarning("Pernyataan Belum Lengkap", "Harap isi semua teks baris pernyataan.");
+        return;
+      }
+      if (qStatements.length < 2) {
+        showWarning("Pernyataan Kurang", "Minimal masukkan 2 pernyataan untuk soal kategori.");
+        return;
+      }
+    }
 
     setSaving(true);
     const insertPayload: any =
@@ -282,6 +320,18 @@ function GuruPage() {
             options: opts.map((o) => o.trim()),
             answer: null,
             answers: [...answers].sort((a, b) => a - b),
+            created_by: user?.id,
+          }
+        : kind === "kategori"
+        ? {
+            class_id: activeClass.id,
+            subject_id: activeSubject.id,
+            kind: "kategori" as const,
+            question: qText.trim(),
+            options: qStatements.map((s) => s.trim()),
+            categories: qCategories,
+            answers: qStatements.map((_, i) => (qCategoryAnswers[i] ?? 0)),
+            answer: null,
             created_by: user?.id,
           }
         : {
@@ -310,13 +360,14 @@ function GuruPage() {
       const isColumnErr =
         error.message.includes("image_url") ||
         error.message.includes("option_images") ||
+        error.message.includes("categories") ||
         error.message.includes("schema cache") ||
         (error.message.includes("column") && error.message.includes("does not exist"));
 
       if (isColumnErr) {
         showError(
           "Perlu Migrasi Database",
-          "Kolom gambar belum ada di database Supabase Anda. Silakan buka Supabase SQL Editor dan jalankan skrip supabase/TAMBAH_KOLOM_GAMBAR_SOAL.sql."
+          "Kolom database belum diperbarui. Pastikan skrip migrasi soal kategori sudah dijalankan."
         );
       } else {
         showError("Gagal Menyimpan Soal", error.message || "Pastikan Anda memiliki hak akses.");
@@ -329,6 +380,8 @@ function GuruPage() {
     setOpts(["", "", "", ""]);
     setAnswer(0);
     setAnswers([0]);
+    setQStatements(["", "", ""]);
+    setQCategoryAnswers([0, 0, 0]);
     setQImageUrl(null);
     setQOptionImages([null, null, null, null]);
     qc.invalidateQueries({ queryKey });
@@ -342,6 +395,13 @@ function GuruPage() {
     setEditQOpts(Array.isArray(q.options) && q.options.length >= 4 ? q.options : ["", "", "", ""]);
     setEditQAnswer(typeof q.answer === "number" ? q.answer : 0);
     setEditQAnswers(Array.isArray(q.answers) && q.answers.length > 0 ? q.answers : [0]);
+    setEditQCategories(Array.isArray(q.categories) && q.categories.length >= 2 ? q.categories : ["Benar", "Salah"]);
+    setEditQStatements(Array.isArray(q.options) && q.options.length > 0 ? q.options : ["", "", ""]);
+    setEditQCategoryAnswers(
+      Array.isArray(q.answers) && q.answers.length > 0
+        ? q.answers
+        : (q.options || []).map(() => 0)
+    );
     setEditQImageUrl(q.image_url || null);
     setEditQOptionImages(
       Array.isArray(q.option_images) && q.option_images.length >= 4
@@ -367,6 +427,16 @@ function GuruPage() {
       showWarning("Kunci Jawaban Kosong", "Pilih minimal satu kunci jawaban yang benar untuk Multiple Choice.");
       return;
     }
+    if (editQKind === "kategori") {
+      if (editQStatements.some((s) => !s.trim())) {
+        showWarning("Pernyataan Belum Lengkap", "Harap isi semua teks baris pernyataan.");
+        return;
+      }
+      if (editQStatements.length < 2) {
+        showWarning("Pernyataan Kurang", "Minimal masukkan 2 pernyataan untuk soal kategori.");
+        return;
+      }
+    }
 
     setUpdatingQuestion(true);
     const updatePayload: any =
@@ -375,6 +445,7 @@ function GuruPage() {
             kind: "pg" as const,
             question: editQText.trim(),
             options: editQOpts.map((o) => o.trim()),
+            categories: null,
             answer: editQAnswer,
             answers: null,
           }
@@ -383,13 +454,24 @@ function GuruPage() {
             kind: "mc" as const,
             question: editQText.trim(),
             options: editQOpts.map((o) => o.trim()),
+            categories: null,
             answer: null,
             answers: [...editQAnswers].sort((a, b) => a - b),
+          }
+        : editQKind === "kategori"
+        ? {
+            kind: "kategori" as const,
+            question: editQText.trim(),
+            options: editQStatements.map((s) => s.trim()),
+            categories: editQCategories,
+            answers: editQStatements.map((_, i) => (editQCategoryAnswers[i] ?? 0)),
+            answer: null,
           }
         : {
             kind: "esai" as const,
             question: editQText.trim(),
             options: null,
+            categories: null,
             answer: null,
             answers: null,
           };
@@ -564,6 +646,7 @@ function GuruPage() {
           className={activeClass.name}
           subjectId={activeSubject.id}
           subjectName={activeSubject.name}
+          essayEnabled={essayEnabled}
           onSaved={() => qc.invalidateQueries({ queryKey })}
         />
       )}
@@ -575,26 +658,31 @@ function GuruPage() {
             Tambah Soal Manual · {activeSubject.name} (Kelas {activeClass.name})
           </h2>
 
-          <div className="grid grid-cols-3 gap-2">
+          <div className="flex flex-wrap gap-2">
             <button type="button" onClick={() => setKind("pg")} className={chip(kind === "pg")}>
               Pilihan Ganda
             </button>
             <button type="button" onClick={() => setKind("mc")} className={chip(kind === "mc")}>
               Pilihan Ganda Kompleks
             </button>
-            <button type="button" onClick={() => setKind("esai")} className={chip(kind === "esai")}>
-              Esai / Uraian
+            <button type="button" onClick={() => setKind("kategori")} className={chip(kind === "kategori")}>
+              Kategori (Benar/Salah)
             </button>
+            {essayEnabled && (
+              <button type="button" onClick={() => setKind("esai")} className={chip(kind === "esai")}>
+                Esai / Uraian
+              </button>
+            )}
           </div>
 
           <label className="block font-semibold">
-            Teks Pertanyaan
+            Teks Pertanyaan / Narasi
             <textarea
               rows={3}
               required
               value={qText}
               onChange={(e) => setQText(e.target.value)}
-              placeholder="Tulis pertanyaan soal di sini..."
+              placeholder="Tulis pertanyaan atau teks narasi soal di sini..."
               className={input}
             />
           </label>
@@ -605,7 +693,95 @@ function GuruPage() {
             label="Gambar Lampiran Soal"
           />
 
-          {kind === "esai" ? (
+          {kind === "kategori" ? (
+            <div className="space-y-3 pt-2 border-t">
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-bold">
+                  Tabel Pernyataan & Kunci Kategori:
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQStatements((prev) => [...prev, ""]);
+                    setQCategoryAnswers((prev) => [...prev, 0]);
+                  }}
+                  className="rounded-xl bg-primary/10 text-primary px-3 py-1.5 text-xs font-bold hover:bg-primary/20 transition"
+                >
+                  + Tambah Baris Pernyataan
+                </button>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Tuliskan pernyataan pada setiap baris dan tentukan pilihan kategori yang benar (Benar atau Salah).
+              </p>
+
+              <div className="space-y-2.5">
+                {qStatements.map((stmt, sIdx) => {
+                  const curAns = qCategoryAnswers[sIdx] ?? 0;
+                  return (
+                    <div key={sIdx} className="rounded-2xl border border-border p-3.5 space-y-2 bg-muted/20">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-xs text-foreground">
+                          Pernyataan {sIdx + 1}
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-1.5">
+                            {qCategories.map((cat, cIdx) => {
+                              const isSelected = curAns === cIdx;
+                              return (
+                                <button
+                                  key={cIdx}
+                                  type="button"
+                                  onClick={() => {
+                                    const updated = [...qCategoryAnswers];
+                                    updated[sIdx] = cIdx;
+                                    setQCategoryAnswers(updated);
+                                  }}
+                                  className={`rounded-xl px-3 py-1 text-xs font-bold border-2 transition ${
+                                    isSelected
+                                      ? "border-emerald-600 bg-emerald-600 text-white shadow-sm"
+                                      : "border-border bg-card text-foreground hover:border-primary/50"
+                                  }`}
+                                >
+                                  {cat} {isSelected && "✓"}
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          {qStatements.length > 2 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setQStatements((prev) => prev.filter((_, i) => i !== sIdx));
+                                setQCategoryAnswers((prev) => prev.filter((_, i) => i !== sIdx));
+                              }}
+                              className="text-destructive hover:bg-destructive/10 rounded-lg p-1.5 text-xs font-bold transition"
+                              title="Hapus baris ini"
+                            >
+                              ✕
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <textarea
+                        rows={2}
+                        required
+                        value={stmt}
+                        onChange={(e) => {
+                          const updated = [...qStatements];
+                          updated[sIdx] = e.target.value;
+                          setQStatements(updated);
+                        }}
+                        placeholder={`Tuliskan pernyataan ${sIdx + 1} di sini...`}
+                        className={input}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ) : kind === "esai" ? (
             <p className="text-sm text-muted-foreground bg-muted p-3.5 rounded-2xl">
               Jawaban esai siswa diperiksa dan dinilai melalui menu <b>Rekap Nilai</b>.
             </p>
@@ -692,6 +868,7 @@ function GuruPage() {
             <option value="all">Semua Jenis</option>
             <option value="pg">Pilihan Ganda</option>
             <option value="mc">Pilihan Ganda Kompleks</option>
+            <option value="kategori">Kategori (Benar / Salah)</option>
             <option value="esai">Esai</option>
           </select>
 
@@ -723,9 +900,11 @@ function GuruPage() {
                         ? "bg-blue-500/10 text-blue-600"
                         : it.kind === "mc"
                         ? "bg-emerald-500/10 text-emerald-600"
+                        : it.kind === "kategori"
+                        ? "bg-amber-500/10 text-amber-700 dark:text-amber-300"
                         : "bg-purple-500/10 text-purple-600"
                     }`}>
-                      {it.kind === "pg" ? "Pilihan Ganda" : it.kind === "mc" ? "Multiple Choice" : "Esai"}
+                      {it.kind === "pg" ? "Pilihan Ganda" : it.kind === "mc" ? "Multiple Choice" : it.kind === "kategori" ? "Kategori (Benar/Salah)" : "Esai"}
                     </span>
                   </div>
                   <p className="font-semibold text-base">
@@ -754,6 +933,47 @@ function GuruPage() {
                   </button>
                 </div>
               </div>
+
+              {it.kind === "kategori" && Array.isArray(it.options) && (
+                <div className="pt-2 text-xs overflow-x-auto">
+                  <table className="w-full border-collapse border border-border text-left rounded-xl overflow-hidden">
+                    <thead>
+                      <tr className="bg-muted/50 border-b border-border">
+                        <th className="p-2 w-10 text-center font-bold">No</th>
+                        <th className="p-2 font-bold">Pernyataan</th>
+                        {(it.categories || ["Benar", "Salah"]).map((cat: string, cIdx: number) => (
+                          <th key={cIdx} className="p-2 text-center font-bold w-24">{cat}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {it.options.map((stmt: string, sIdx: number) => {
+                        const correctCatIdx = Array.isArray(it.answers) ? it.answers[sIdx] : null;
+                        return (
+                          <tr key={sIdx} className="border-b border-border/60 hover:bg-muted/20">
+                            <td className="p-2 text-center text-muted-foreground font-semibold">{sIdx + 1}</td>
+                            <td className="p-2 font-medium">{stmt}</td>
+                            {(it.categories || ["Benar", "Salah"]).map((cat: string, cIdx: number) => {
+                              const isKey = correctCatIdx === cIdx;
+                              return (
+                                <td key={cIdx} className="p-2 text-center">
+                                  {isKey ? (
+                                    <span className="inline-flex items-center justify-center h-6 w-6 rounded-md bg-emerald-600 text-white text-xs font-bold shadow-sm">
+                                      ✓
+                                    </span>
+                                  ) : (
+                                    <span className="text-muted-foreground/30 font-bold">—</span>
+                                  )}
+                                </td>
+                              );
+                            })}
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
 
               {(it.kind === "pg" || it.kind === "mc") && it.options && (
                 <ul className="grid gap-1.5 text-sm sm:grid-cols-2 pt-1">
@@ -819,7 +1039,7 @@ function GuruPage() {
             </div>
 
             <form onSubmit={handleUpdateQuestion} className="space-y-4">
-              <div className="grid grid-cols-3 gap-2">
+              <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
                   onClick={() => setEditQKind("pg")}
@@ -836,15 +1056,24 @@ function GuruPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setEditQKind("esai")}
-                  className={chip(editQKind === "esai")}
+                  onClick={() => setEditQKind("kategori")}
+                  className={chip(editQKind === "kategori")}
                 >
-                  Esai / Uraian
+                  Kategori (Benar/Salah)
                 </button>
+                {(essayEnabled || editingQuestion?.kind === "esai") && (
+                  <button
+                    type="button"
+                    onClick={() => setEditQKind("esai")}
+                    className={chip(editQKind === "esai")}
+                  >
+                    Esai / Uraian
+                  </button>
+                )}
               </div>
 
               <label className="block text-xs font-semibold">
-                Teks Pertanyaan
+                Teks Pertanyaan / Narasi
                 <textarea
                   rows={3}
                   required
@@ -859,6 +1088,97 @@ function GuruPage() {
                 onChange={setEditQImageUrl}
                 label="Gambar Lampiran Soal"
               />
+
+              {editQKind === "kategori" && (
+                <div className="space-y-3 pt-2 border-t">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold">
+                      Tabel Pernyataan & Kunci Kategori:
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditQStatements((prev) => [...prev, ""]);
+                        setEditQCategoryAnswers((prev) => [...prev, 0]);
+                      }}
+                      className="rounded-lg bg-primary/10 text-primary px-2.5 py-1 text-xs font-bold hover:bg-primary/20 transition"
+                    >
+                      + Tambah Baris
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">
+                    Tuliskan pernyataan pada setiap baris dan pilih kunci jawaban kategori yang benar (Benar atau Salah).
+                  </p>
+
+                  <div className="space-y-2">
+                    {editQStatements.map((stmt, sIdx) => {
+                      const curAns = editQCategoryAnswers[sIdx] ?? 0;
+                      return (
+                        <div key={sIdx} className="rounded-xl border border-border p-3 space-y-2 bg-muted/20">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-xs text-foreground">
+                              Pernyataan {sIdx + 1}
+                            </span>
+                            <div className="flex items-center gap-2">
+                              {/* Pilihan Kunci Kategori */}
+                              <div className="flex items-center gap-1">
+                                {editQCategories.map((cat, cIdx) => {
+                                  const isSelected = curAns === cIdx;
+                                  return (
+                                    <button
+                                      key={cIdx}
+                                      type="button"
+                                      onClick={() => {
+                                        const updated = [...editQCategoryAnswers];
+                                        updated[sIdx] = cIdx;
+                                        setEditQCategoryAnswers(updated);
+                                      }}
+                                      className={`rounded-lg px-2.5 py-1 text-xs font-bold border transition ${
+                                        isSelected
+                                          ? "border-emerald-600 bg-emerald-600 text-white shadow-sm"
+                                          : "border-border bg-card text-foreground hover:border-primary/50"
+                                      }`}
+                                    >
+                                      {cat} {isSelected && "✓"}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+
+                              {editQStatements.length > 2 && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditQStatements((prev) => prev.filter((_, i) => i !== sIdx));
+                                    setEditQCategoryAnswers((prev) => prev.filter((_, i) => i !== sIdx));
+                                  }}
+                                  className="text-destructive hover:bg-destructive/10 rounded-md p-1 text-xs font-bold"
+                                  title="Hapus baris ini"
+                                >
+                                  ✕
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          <textarea
+                            rows={2}
+                            required
+                            value={stmt}
+                            onChange={(e) => {
+                              const updated = [...editQStatements];
+                              updated[sIdx] = e.target.value;
+                              setEditQStatements(updated);
+                            }}
+                            placeholder={`Tuliskan pernyataan ${sIdx + 1} di sini...`}
+                            className={input}
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {(editQKind === "pg" || editQKind === "mc") && (
                 <div className="space-y-2 pt-1 border-t">

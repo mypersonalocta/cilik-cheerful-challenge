@@ -38,6 +38,7 @@ export function generateStudentReportHtml(data: StudentReviewData): string {
       const studentAns = answers[q.id];
       const isPG = q.kind === "pg";
       const isMC = q.kind === "mc";
+      const isKategori = q.kind === "kategori";
       const isEsai = q.kind === "esai";
 
       let badgeHtml = "";
@@ -104,6 +105,44 @@ export function generateStudentReportHtml(data: StudentReviewData): string {
           cardBorderColor = "#ef4444";
           cardBg = "#fef2f2";
         }
+      } else if (isKategori) {
+        const totalKat = Array.isArray(q.options) ? q.options.length : 0;
+        const hasAns = Array.isArray(studentAns) && studentAns.some((x: any) => x !== null && x !== -1 && x !== undefined);
+        if (!hasAns) {
+          totalKosong++;
+          badgeHtml = '<span class="badge badge-amber">— Tidak Dijawab</span>';
+          cardBorderColor = "#f59e0b";
+          cardBg = "#fffbeb";
+        } else if (Array.isArray(q.answers) && q.answers.length > 0) {
+          let correctCount = 0;
+          for (let i = 0; i < q.answers.length; i++) {
+            const choice = studentAns[i];
+            if (choice !== undefined && choice !== null && Number(choice) === Number(q.answers[i])) {
+              correctCount++;
+            }
+          }
+          if (correctCount === totalKat && totalKat > 0) {
+            totalBenar++;
+            badgeHtml = `<span class="badge badge-green">✓ Benar (${correctCount}/${totalKat})</span>`;
+            cardBorderColor = "#10b981";
+            cardBg = "#f0fdf4";
+          } else if (correctCount > 0) {
+            totalParsial++;
+            badgeHtml = `<span class="badge badge-blue">◑ Sebagian Benar (${correctCount}/${totalKat})</span>`;
+            cardBorderColor = "#3b82f6";
+            cardBg = "#eff6ff";
+          } else {
+            totalSalah++;
+            badgeHtml = `<span class="badge badge-red">✕ Salah (${correctCount}/${totalKat})</span>`;
+            cardBorderColor = "#ef4444";
+            cardBg = "#fef2f2";
+          }
+        } else {
+          totalSalah++;
+          badgeHtml = '<span class="badge badge-red">✕ Salah</span>';
+          cardBorderColor = "#ef4444";
+          cardBg = "#fef2f2";
+        }
       } else if (isEsai) {
         const score = essayScores[q.id];
         badgeHtml = `<span class="badge badge-gray">${score != null ? `Nilai: ${score}/100` : "Menunggu Penilaian"}</span>`;
@@ -143,6 +182,46 @@ export function generateStudentReportHtml(data: StudentReviewData): string {
               .join("")}
           </div>
         `;
+      } else if (isKategori && Array.isArray(q.options)) {
+        const cats = q.categories || ["Benar", "Salah"];
+        optionsHtml = `
+          <div style="margin-top: 8px; overflow-x: auto;">
+            <table style="width: 100%; border-collapse: collapse; font-size: 11px; border: 1px solid #cbd5e1;">
+              <thead>
+                <tr style="background-color: #f1f5f9; border-bottom: 1px solid #cbd5e1; text-align: left;">
+                  <th style="padding: 6px; width: 28px; text-align: center;">No</th>
+                  <th style="padding: 6px;">Pernyataan</th>
+                  <th style="padding: 6px; text-align: center; width: 90px;">Pilihan Siswa</th>
+                  <th style="padding: 6px; text-align: center; width: 90px;">Kunci Benar</th>
+                  <th style="padding: 6px; text-align: center; width: 60px;">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${q.options
+                  .map((stmt: string, sIdx: number) => {
+                    const studentChoiceIdx = Array.isArray(studentAns) ? studentAns[sIdx] : -1;
+                    const keyChoiceIdx = Array.isArray(q.answers) ? q.answers[sIdx] : -1;
+                    const studentChoiceText = studentChoiceIdx >= 0 && studentChoiceIdx < cats.length ? cats[studentChoiceIdx] : "—";
+                    const keyChoiceText = keyChoiceIdx >= 0 && keyChoiceIdx < cats.length ? cats[keyChoiceIdx] : "—";
+                    const isRowCorrect = studentChoiceIdx !== -1 && studentChoiceIdx === keyChoiceIdx;
+                    const rowBg = isRowCorrect ? "#f0fdf4" : studentChoiceIdx === -1 ? "#ffffff" : "#fef2f2";
+                    const statusText = studentChoiceIdx === -1 ? '<span style="color:#f59e0b;font-weight:bold;">Kosong</span>' : isRowCorrect ? '<span style="color:#10b981;font-weight:bold;">✓ Benar</span>' : '<span style="color:#ef4444;font-weight:bold;">✕ Salah</span>';
+
+                    return `
+                      <tr style="background-color: ${rowBg}; border-bottom: 1px solid #e2e8f0;">
+                        <td style="padding: 6px; text-align: center; color: #64748b;">${sIdx + 1}</td>
+                        <td style="padding: 6px;">${escapeHtml(stmt)}</td>
+                        <td style="padding: 6px; text-align: center; font-weight: bold;">${escapeHtml(studentChoiceText)}</td>
+                        <td style="padding: 6px; text-align: center; font-weight: bold; color: #166534;">${escapeHtml(keyChoiceText)}</td>
+                        <td style="padding: 6px; text-align: center;">${statusText}</td>
+                      </tr>
+                    `;
+                  })
+                  .join("")}
+              </tbody>
+            </table>
+          </div>
+        `;
       } else if (isEsai) {
         optionsHtml = `
           <div class="essay-box">
@@ -159,7 +238,7 @@ export function generateStudentReportHtml(data: StudentReviewData): string {
       return `
         <div class="question-card" style="border-left-color: ${cardBorderColor}; background-color: ${cardBg};">
           <div class="question-header">
-            <span class="q-num">Nomor ${idx + 1} (${isPG ? "Pilihan Ganda" : isMC ? "Multiple Choice" : "Esai"})</span>
+            <span class="q-num">Nomor ${idx + 1} (${isPG ? "Pilihan Ganda" : isMC ? "Multiple Choice" : isKategori ? "Kategori" : "Esai"})</span>
             ${badgeHtml}
           </div>
           <div class="question-text">${escapeHtml(q.question)}</div>
