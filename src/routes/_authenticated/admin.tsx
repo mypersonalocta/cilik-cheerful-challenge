@@ -1114,10 +1114,10 @@ function AdminDashboardPage() {
 
     setAssigning(true);
     // 1. Update profiles agar is_proctor = true
-    await supabase.from("profiles").update({ is_proctor: true }).eq("id", assignProctorId);
+    await (supabase.from("profiles") as any).update({ is_proctor: true }).eq("id", assignProctorId);
 
     // 2. Insert ke exam_proctors
-    const { error } = await supabase.from("exam_proctors").insert({
+    const { error } = await (supabase.from("exam_proctors") as any).insert({
       schedule_id: assignScheduleId,
       proctor_id: assignProctorId,
     });
