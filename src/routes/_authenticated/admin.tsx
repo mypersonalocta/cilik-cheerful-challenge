@@ -460,7 +460,7 @@ function AdminDashboardPage() {
     }
 
     setSavingStudent(true);
-    const { error } = await supabase.from("students").upsert(
+    const { error } = await (supabase.from("students") as any).upsert(
       {
         nis: trimmedNis,
         name: trimmedName,
