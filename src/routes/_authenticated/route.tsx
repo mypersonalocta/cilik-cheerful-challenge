@@ -44,9 +44,7 @@ function AuthenticatedLayout() {
 
         if (prof) {
           setProfile(prof);
-          if (prof.must_change_password) {
-            setMustChange(true);
-          }
+          setMustChange(Boolean(prof.must_change_password));
         }
       } catch (e) {
         console.error("Gagal memeriksa status profil:", e);
@@ -85,22 +83,28 @@ function AuthenticatedLayout() {
         throw authError;
       }
 
-      // 2. Tandai must_change_password = false di profiles
-      const { error: profileError } = await supabase
-        .from("profiles")
-        .update({ must_change_password: false })
-        .eq("id", user.id);
+      // 2. Tandai must_change_password = false di profiles via RPC
+      const { error: rpcError } = await supabase.rpc("complete_forced_password_change");
 
-      if (profileError) {
-        console.warn("Gagal update flag profil:", profileError);
+      if (rpcError) {
+        console.warn("RPC complete_forced_password_change gagal, mencoba update langsung:", rpcError);
+        // Fallback update tabel profiles
+        const { error: profileError } = await supabase
+          .from("profiles")
+          .update({ must_change_password: false })
+          .eq("id", user.id);
+        if (profileError) {
+          console.error("Gagal update flag profil:", profileError);
+        }
       }
+
+      setMustChange(false);
+      setProfile((prev: any) => ({ ...prev, must_change_password: false }));
 
       await showSuccess(
         "Sandi Diperbarui",
         "Kata sandi baru berhasil disimpan."
       );
-
-      setMustChange(false);
     } catch (err: any) {
       console.error("Gagal ubah sandi:", err);
       setErrorMsg(err.message || "Gagal mengubah kata sandi. Silakan coba lagi.");
