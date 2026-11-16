@@ -4,7 +4,17 @@ import { showWarning } from "@/lib/swal";
 
 // 1.5 jam (1 jam 30 menit) dalam milidetik = 90 menit * 60 detik * 1000 ms = 5.400.000 ms
 export const DEFAULT_IDLE_TIMEOUT_MS = 90 * 60 * 1000;
-const LAST_ACTIVITY_KEY = "app_last_active_timestamp";
+export const LAST_ACTIVITY_KEY = "app_last_active_timestamp";
+
+/**
+ * Reset timestamp aktivitas terakhir ke waktu saat ini.
+ * Dipanggil saat pengguna baru saja login agar tidak terkena timeout dari sesi lama.
+ */
+export function resetLastActivityTimestamp() {
+  if (typeof window !== "undefined") {
+    localStorage.setItem(LAST_ACTIVITY_KEY, Date.now().toString());
+  }
+}
 
 /**
  * Hook untuk memonitor aktivitas pengguna.
@@ -50,16 +60,24 @@ export function useSessionTimeout(options?: {
   useEffect(() => {
     if (!enabled || typeof window === "undefined") return;
 
-    // Inisialisasi last activity jika belum ada
-    if (!localStorage.getItem(LAST_ACTIVITY_KEY)) {
-      updateActivity();
-    }
+    // Saat layout baru dimount pertama kali, selalu set aktivitas ke saat ini
+    // untuk memastikan user yang baru login tidak memicu timeout dari sisa timestamp sebelumnya
+    updateActivity();
 
     const checkTimeout = () => {
       const lastActiveStr = localStorage.getItem(LAST_ACTIVITY_KEY);
-      const lastActive = lastActiveStr ? parseInt(lastActiveStr, 10) : Date.now();
-      const elapsed = Date.now() - lastActive;
+      if (!lastActiveStr) {
+        updateActivity();
+        return;
+      }
 
+      const lastActive = parseInt(lastActiveStr, 10);
+      if (isNaN(lastActive)) {
+        updateActivity();
+        return;
+      }
+
+      const elapsed = Date.now() - lastActive;
       if (elapsed >= timeoutMs) {
         handleLogout();
       }
@@ -102,9 +120,6 @@ export function useSessionTimeout(options?: {
     };
     document.addEventListener("visibilitychange", onVisibilityChange);
 
-    // Jalankan pengecekan langsung saat hook pertama kali terpasang
-    checkTimeout();
-
     return () => {
       if (throttleTimer) clearTimeout(throttleTimer);
       clearInterval(intervalId);
@@ -115,4 +130,3 @@ export function useSessionTimeout(options?: {
     };
   }, [enabled, timeoutMs, handleLogout, updateActivity]);
 }
-

@@ -2,6 +2,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { getCurrentUserRole, getRedirectPathByRole } from "@/lib/role-redirect";
+import { resetLastActivityTimestamp } from "@/hooks/use-session-timeout";
 
 export const Route = createFileRoute("/auth")({
   ssr: false,
@@ -60,6 +61,7 @@ function AuthPage() {
         console.error("Login error:", error);
         setMsg(`Gagal masuk: ${error.message}`);
       } else if (data.session) {
+        resetLastActivityTimestamp();
         await redirectUser();
       }
     } else {
