@@ -877,7 +877,7 @@ function AdminDashboardPage() {
 
     const generatedToken = Math.random().toString(36).substring(2, 8).toUpperCase();
 
-    const { error } = await supabase.from("exam_schedules").insert({
+    const { error } = await (supabase.from("exam_schedules") as any).insert({
       class_id: schedClassId,
       subject_id: schedSubjectId,
       starts_at: new Date(schedStartsAt).toISOString(),
