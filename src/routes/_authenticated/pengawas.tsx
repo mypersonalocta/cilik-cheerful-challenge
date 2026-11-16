@@ -138,13 +138,14 @@ function PengawasPage() {
   }, [qc, user?.id]);
 
   // Pilih jadwal pertama jika belum ada yang dipilih
-  const currentSchedule = schedules.find((s: any) => s.id === selectedScheduleId) || schedules[0] || null;
+  const currentSchedule: any = schedules.find((s: any) => s.id === selectedScheduleId) || schedules[0] || null;
 
   // 2. Monitoring siswa secara Realtime pada jadwal yang dipilih
   const { data: sessions = [], isLoading: loadingSessions } = useQuery({
     queryKey: ["pengawas-sessions", currentSchedule?.id],
     enabled: !!currentSchedule?.id,
     queryFn: async () => {
+      if (!currentSchedule?.id) return [];
       const { data, error } = await supabase
         .from("exam_sessions")
         .select(`
@@ -169,6 +170,7 @@ function PengawasPage() {
     queryKey: ["pengawas-class-students", currentSchedule?.class_id],
     enabled: !!currentSchedule?.class_id,
     queryFn: async () => {
+      if (!currentSchedule?.class_id) return [];
       const { data, error } = await supabase
         .from("students")
         .select("id, nis, name, class_id, is_active")
@@ -190,7 +192,7 @@ function PengawasPage() {
     setRotating(true);
     setActionMsg(null);
     try {
-      const { data, error } = await supabase.rpc("rotate_access_token", {
+      const { data, error } = await (supabase.rpc as any)("rotate_access_token", {
         p_schedule: currentSchedule.id,
       });
       if (error) throw error;
