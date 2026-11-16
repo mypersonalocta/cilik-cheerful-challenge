@@ -53,7 +53,7 @@ function IndexExamPage() {
 
   // State Soal & Pengerjaan
   const [currentIdx, setCurrentIdx] = useState(0);
-  const [answers, setAnswers] = useState<Record<string, number | string>>({});
+  const [answers, setAnswers] = useState<Record<string, number | string | number[]>>({});
   const [savingAnswer, setSavingAnswer] = useState(false);
   const [timeLeftSeconds, setTimeLeftSeconds] = useState<number | null>(null);
 
