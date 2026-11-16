@@ -1219,10 +1219,10 @@ function IndexExamPage() {
                                 <tbody className="divide-y divide-border">
                                   {q.options.map((stmt: string, sIdx: number) => {
                                     const cats = q.categories || ["Benar", "Salah"];
-                                    const studentChoiceIdx = Array.isArray(studentAns) ? studentAns[sIdx] : -1;
-                                    const keyChoiceIdx = Array.isArray(q.answers) ? q.answers[sIdx] : -1;
-                                    const studentChoiceText = studentChoiceIdx >= 0 && studentChoiceIdx < cats.length ? cats[studentChoiceIdx] : "—";
-                                    const keyChoiceText = keyChoiceIdx >= 0 && keyChoiceIdx < cats.length ? cats[keyChoiceIdx] : "—";
+                                    const studentChoiceIdx = Array.isArray(studentAns) && typeof studentAns[sIdx] === "number" ? studentAns[sIdx] : -1;
+                                    const keyChoiceIdx = Array.isArray(q.answers) && typeof q.answers[sIdx] === "number" ? q.answers[sIdx] : -1;
+                                    const studentChoiceText = studentChoiceIdx !== undefined && studentChoiceIdx >= 0 && studentChoiceIdx < cats.length ? cats[studentChoiceIdx] : "—";
+                                    const keyChoiceText = keyChoiceIdx !== undefined && keyChoiceIdx >= 0 && keyChoiceIdx < cats.length ? cats[keyChoiceIdx] : "—";
                                     const isRowCorrect = studentChoiceIdx !== -1 && studentChoiceIdx === keyChoiceIdx;
 
                                     return (
