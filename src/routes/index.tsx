@@ -999,9 +999,10 @@ function IndexExamPage() {
                         isWrong = isAnswered && q.answer !== undefined && Number(studentAns) !== Number(q.answer);
                         isBlank = !isAnswered;
                       } else if (isMC) {
-                        isAnswered = Array.isArray(studentAns) && studentAns.length > 0;
+                        const ansList = Array.isArray(studentAns) ? studentAns : [];
+                        isAnswered = ansList.length > 0;
                         if (isAnswered && Array.isArray(q.answers) && q.answers.length > 0) {
-                          const studentSet = new Set(studentAns.map((n: any) => Number(n)));
+                          const studentSet = new Set(ansList.map((n: any) => Number(n)));
                           const keySet = new Set(q.answers.map((n: any) => Number(n)));
                           mcKeyCount = keySet.size;
 
@@ -1028,13 +1029,14 @@ function IndexExamPage() {
                         }
                       } else if (isKategori) {
                         katTotalCount = Array.isArray(q.options) ? q.options.length : 0;
-                        const hasAns = Array.isArray(studentAns) && studentAns.some((x: any) => x !== null && x !== -1 && x !== undefined);
+                        const ansList = Array.isArray(studentAns) ? studentAns : [];
+                        const hasAns = ansList.some((x: any) => x !== null && x !== -1 && x !== undefined);
                         isAnswered = hasAns;
                         if (!hasAns) {
                           isBlank = true;
                         } else if (Array.isArray(q.answers)) {
                           for (let i = 0; i < q.answers.length; i++) {
-                            const choice = studentAns[i];
+                            const choice = ansList[i];
                             if (choice !== undefined && choice !== null && Number(choice) === Number(q.answers[i])) {
                               katCorrectCount++;
                             }
