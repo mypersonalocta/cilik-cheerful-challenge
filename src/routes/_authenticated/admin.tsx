@@ -246,7 +246,7 @@ function AdminDashboardPage() {
       const finalRole = editRoleCategory === "admin" ? "admin" : "guru";
       const teacherType = editRoleCategory === "admin" ? null : editRoleCategory === "guru_bidang" ? "bidang" : "kelas";
 
-      const { error: rpcErr } = await supabase.rpc("admin_update_user", {
+      const { error: rpcErr } = await (supabase.rpc as any)("admin_update_user", {
         p_user_id: editingUser.id,
         p_full_name: editFullName.trim(),
         p_role: finalRole,
@@ -283,7 +283,7 @@ function AdminDashboardPage() {
       const finalRole = "guru";
       const teacherType = newRoleCategory === "guru_bidang" ? "bidang" : "kelas";
 
-      const { error: rpcErr } = await supabase.rpc("admin_create_user", {
+      const { error: rpcErr } = await (supabase.rpc as any)("admin_create_user", {
         p_email: newEmail.trim(),
         p_password: newPassword,
         p_full_name: newFullName.trim(),
@@ -326,7 +326,7 @@ function AdminDashboardPage() {
     if (!confirmed) return;
 
     try {
-      const { error: rpcErr } = await supabase.rpc("admin_delete_user", { p_user_id: id });
+      const { error: rpcErr } = await (supabase.rpc as any)("admin_delete_user", { p_user_id: id });
       if (!rpcErr) {
         showSuccess("Akun Dihapus", `Pengguna ${name} berhasil dihapus.`);
         qc.invalidateQueries({ queryKey: ["admin-profiles"] });
@@ -774,7 +774,7 @@ function AdminDashboardPage() {
   const handleAdminRotateToken = async (scheduleId: string, label: string) => {
     setRotatingTokenId(scheduleId);
     try {
-      const { data, error } = await supabase.rpc("rotate_access_token", {
+      const { data, error } = await (supabase.rpc as any)("rotate_access_token", {
         p_schedule: scheduleId,
       });
       if (error) throw error;
