@@ -195,6 +195,7 @@ function NilaiPage() {
 
       for (let i = 0; i < sessions.length; i++) {
         const sess = sessions[i];
+        if (!sess) continue;
         try {
           const res = await getSessionQuestionsReviewFn({
             data: { sessionId: sess.id },
