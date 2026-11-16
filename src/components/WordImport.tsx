@@ -145,7 +145,7 @@ export function WordImport({
     if (error) {
       console.error(error);
       if (error.message.includes("image_url") || error.message.includes("schema cache")) {
-        setErr("Kolom gambar belum ada di database Supabase. Silakan jalankan file supabase/TAMBAH_KOLOM_GAMBAR_SOAL.sql di Supabase SQL Editor.");
+        setErr("Kolom gambar belum ada di database Supabase. Silakan jalankan 'npm run db:migrate' di terminal server.");
       } else {
         setErr("Gagal menyimpan soal. Pastikan akun Anda memiliki izin.");
       }

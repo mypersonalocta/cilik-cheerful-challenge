@@ -507,7 +507,7 @@ function GuruPage() {
       if (isColumnErr) {
         showError(
           "Perlu Migrasi Database",
-          "Kolom gambar belum ada di database Supabase Anda. Silakan buka Supabase SQL Editor dan jalankan skrip supabase/TAMBAH_KOLOM_GAMBAR_SOAL.sql."
+          "Kolom gambar belum ada di database Supabase Anda. Silakan jalankan 'npm run db:migrate' di terminal server."
         );
       } else {
         showError("Gagal Memperbarui Soal", error.message);

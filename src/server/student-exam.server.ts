@@ -353,7 +353,6 @@ export async function recordStudentViolationAndLock(
   locked: boolean;
   isWarning: boolean;
   violationCount: number;
-  unlockCode?: string;
   error?: string;
 }> {
   const admin = getSupabaseAdmin();
@@ -426,7 +425,6 @@ export async function recordStudentViolationAndLock(
     locked: true,
     isWarning: false,
     violationCount: newCount,
-    unlockCode: code,
   };
 }
 

@@ -15,15 +15,20 @@ export function getSupabaseAdmin() {
   if (_adminClient) return _adminClient;
 
   const supabaseUrl = process.env["SUPABASE_URL"] || process.env["VITE_SUPABASE_URL"];
-  // Gunakan SUPABASE_SERVICE_ROLE_KEY jika ada, jika belum ada fallback ke PUBLISHABLE_KEY agar siswa tetap bisa login
-  const key =
-    process.env["SUPABASE_SERVICE_ROLE_KEY"] ||
-    process.env["SUPABASE_PUBLISHABLE_KEY"] ||
-    process.env["VITE_SUPABASE_PUBLISHABLE_KEY"];
+  const serviceKey = process.env["SUPABASE_SERVICE_ROLE_KEY"];
+  const pubKey = process.env["SUPABASE_PUBLISHABLE_KEY"] || process.env["VITE_SUPABASE_PUBLISHABLE_KEY"];
+
+  if (!serviceKey && pubKey) {
+    console.warn(
+      "[Security Notice] SUPABASE_SERVICE_ROLE_KEY belum diatur. Menggunakan PUBLISHABLE_KEY sebagai fallback; operasi yang membutuhkan bypass RLS mungkin terbatas."
+    );
+  }
+
+  const key = serviceKey || pubKey;
 
   if (!supabaseUrl || !key) {
     throw new Error(
-      "SUPABASE_URL dan SUPABASE_PUBLISHABLE_KEY wajib diatur di file .env untuk operasi ujian siswa."
+      "SUPABASE_URL dan SUPABASE_SERVICE_ROLE_KEY (atau SUPABASE_PUBLISHABLE_KEY) wajib diatur di file .env."
     );
   }
 

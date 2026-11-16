@@ -19,7 +19,6 @@ const input = "mt-1 w-full rounded-xl border-2 border-input bg-background px-4 p
 
 function AuthPage() {
   const navigate = useNavigate();
-  const [mode, setMode] = useState<"in" | "up">("in");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
@@ -55,36 +54,13 @@ function AuthPage() {
     e.preventDefault();
     setBusy(true);
     setMsg(null);
-    if (mode === "in") {
-      const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
-      if (error) {
-        console.error("Login error:", error);
-        setMsg(`Gagal masuk: ${error.message}`);
-      } else if (data.session) {
-        resetLastActivityTimestamp();
-        await redirectUser();
-      }
-    } else {
-      const { data, error } = await supabase.auth.signUp({
-        email: email.trim(),
-        password,
-        options: {
-          emailRedirectTo: typeof window !== "undefined" ? window.location.origin + "/auth" : undefined,
-          data: {
-            full_name: email.split("@")[0],
-            role: "guru",
-          },
-        },
-      });
-      if (error) {
-        console.error("Sign up error:", error);
-        setMsg(`Gagal mendaftar: ${error.message}`);
-      } else if (data.session) {
-        await redirectUser();
-      } else {
-        setMsg("Pendaftaran berhasil! Silakan masuk dengan email dan kata sandi Anda.");
-        setMode("in");
-      }
+    const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+    if (error) {
+      console.error("Login error:", error);
+      setMsg(`Gagal masuk: ${error.message}`);
+    } else if (data.session) {
+      resetLastActivityTimestamp();
+      await redirectUser();
     }
     setBusy(false);
   };
@@ -93,19 +69,19 @@ function AuthPage() {
     <main className="flex min-h-screen items-center justify-center px-4 py-10">
       <div className="w-full max-w-md rounded-3xl border-2 border-border bg-card p-6 shadow-pop">
         <Link to="/" className="text-sm font-semibold text-primary">← Kembali ke Halaman Ujian</Link>
-        <h1 className="mt-3 text-3xl font-bold">{mode === "in" ? "Login Staf & Guru" : "Daftar Akun Guru"}</h1>
+        <h1 className="mt-3 text-3xl font-bold">Login Staf & Guru</h1>
         <p className="text-muted-foreground text-sm mb-5">Masuk menggunakan email dan kata sandi akun sekolah Anda.</p>
         <form onSubmit={submit} className="space-y-4">
           <label className="block font-semibold text-sm">Email<input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} className={input} placeholder="nama@sekolah.id" /></label>
           <label className="block font-semibold text-sm">Kata Sandi<input type="password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} className={input} /></label>
           {msg && <p className="rounded-xl bg-muted p-3 text-sm text-destructive font-semibold">{msg}</p>}
           <button disabled={busy} className="w-full rounded-2xl bg-primary px-6 py-3 font-bold text-primary-foreground shadow-pop disabled:opacity-50">
-            {mode === "in" ? "Masuk" : "Daftar"}
+            {busy ? "Memproses..." : "Masuk"}
           </button>
         </form>
-        <button onClick={() => setMode(mode === "in" ? "up" : "in")} className="mt-4 w-full text-sm font-semibold text-primary">
-          {mode === "in" ? "Belum punya akun? Daftar di sini" : "Sudah punya akun? Masuk"}
-        </button>
+        <div className="mt-6 rounded-2xl border border-border bg-muted/50 p-4 text-xs text-muted-foreground text-center">
+          Akun Staf, Guru, dan Pengawas dikelola langsung oleh Administrator. Hubungi pihak sekolah jika belum memiliki akun.
+        </div>
       </div>
     </main>
   );

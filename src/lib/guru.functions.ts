@@ -64,7 +64,7 @@ export const getSessionQuestionsReviewFn = createServerFn({ method: "POST" })
     // 2. Ambil seluruh soal terkait menggunakan admin client (melewati batasan RLS guru lain)
     const { data: questions, error: qErr } = await admin
       .from("questions")
-      .select("id, kind, question, options, answer, answers, image_url")
+      .select("id, kind, question, options, categories, answer, answers, image_url, option_images")
       .in("id", questionIds);
 
     if (qErr) {

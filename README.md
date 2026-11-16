@@ -56,8 +56,6 @@ npm install
      ```bash
      npx supabase db push
      ```
-   - **Atau manual sekali saja**:
-     Salin isi `supabase/SETUP_DATABASE_LENGKAP.sql` ke SQL Editor Supabase lalu klik **Run**.
 5. Aktifkan Supabase Realtime (Wajib untuk fitur Auto-Unlock & Sync Token):
    - Buka menu **Database -> Replication**.
    - Pada tabel `exam_sessions` dan `exam_schedules`, pastikan toggle **Source** diaktifkan (Realtime ON).

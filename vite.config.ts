@@ -20,8 +20,8 @@ export default defineConfig(({ command }) => ({
       server: { entry: "server" },
       importProtection: {
         behavior: "error",
-        // Everything under src/server/ is server-only (secrets, service role key).
-        client: { files: ["**/server/**"], specifiers: ["server-only"] },
+        // Everything under src/server/ and any *.server.* files are server-only (secrets, service role key).
+        client: { files: ["**/server/**", "**/*.server.*"], specifiers: ["server-only"] },
       },
     }),
     ...(command === "build" ? [nitro()] : []),

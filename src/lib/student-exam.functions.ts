@@ -17,10 +17,12 @@ export const studentLoginFn = createServerFn({ method: "POST" })
     const { loginStudentWithNisAndToken } = await import("@/server/student-exam.server");
     const res = await loginStudentWithNisAndToken(data.nis, data.token);
     if (res.success && res.sessionToken) {
+      const isProd = process.env["NODE_ENV"] === "production";
       setCookie(STUDENT_COOKIE_NAME, res.sessionToken, {
         path: "/",
         httpOnly: true,
         sameSite: "lax",
+        secure: isProd,
         maxAge: 60 * 60 * 6, // 6 jam
       });
       return { success: true };
