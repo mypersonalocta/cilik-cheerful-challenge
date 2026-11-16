@@ -40,12 +40,52 @@ describe("normalizeQuestions", () => {
       option_images: null,
     }]);
   });
+
+  it("normalizes category (true/false matrix) questions with default categories", () => {
+    const out = normalizeQuestions(
+      [
+        {
+          question: "Perhatikan pernyataan gaya!",
+          options: ["Pernyataan 1", "Pernyataan 2"],
+          answers: [0, 1],
+        },
+      ],
+      "kategori"
+    );
+    expect(out).toEqual([
+      {
+        question: "Perhatikan pernyataan gaya!",
+        options: ["Pernyataan 1", "Pernyataan 2"],
+        categories: ["Benar", "Salah"],
+        answer: null,
+        answers: [0, 1],
+        image_url: null,
+        option_images: null,
+      },
+    ]);
+  });
 });
 
 describe("isDraftReady", () => {
   it("multiple-choice needs an answer key before saving", () => {
     expect(isDraftReady({ question: "Q", options: ["a", "b"], answer: null }, "pg")).toBe(false);
     expect(isDraftReady({ question: "Q", options: ["a", "b"], answer: 0 }, "pg")).toBe(true);
+  });
+
+  it("category question needs at least 2 statements and answers for all statements", () => {
+    expect(
+      isDraftReady(
+        { question: "Q", options: ["P1"], categories: ["Benar", "Salah"], answer: null, answers: [0] },
+        "kategori"
+      )
+    ).toBe(false);
+
+    expect(
+      isDraftReady(
+        { question: "Q", options: ["P1", "P2"], categories: ["Benar", "Salah"], answer: null, answers: [0, 1] },
+        "kategori"
+      )
+    ).toBe(true);
   });
 });
 

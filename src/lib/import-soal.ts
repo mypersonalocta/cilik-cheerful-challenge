@@ -1,11 +1,12 @@
 // Client-safe helpers for turning AI-extracted questions from a Word file into
 // clean drafts the teacher reviews before saving.
 
-export type ImportKind = "pg" | "esai" | "mc";
+export type ImportKind = "pg" | "esai" | "mc" | "kategori";
 
 export type RawQuestion = {
   question: string;
   options: string[];
+  categories?: string[] | null;
   answer: number | null;
   answers?: number[] | null;
   image_url?: string | null;
@@ -15,6 +16,7 @@ export type RawQuestion = {
 export type DraftQuestion = {
   question: string;
   options: string[];
+  categories?: string[] | null;
   answer: number | null;
   answers?: number[] | null;
   image_url?: string | null;
@@ -35,6 +37,32 @@ export function normalizeQuestions(raw: RawQuestion[], kind: ImportKind): DraftQ
     if (!question) continue;
     if (kind === "esai") {
       out.push({ question, options: [], answer: null, answers: null, image_url: r.image_url || null, option_images: null });
+      continue;
+    }
+
+    if (kind === "kategori") {
+      const cats = Array.isArray(r.categories) && r.categories.length >= 2 ? r.categories : ["Benar", "Salah"];
+      const statements = (r.options ?? []).map((o) => (o ?? "").trim()).filter(Boolean);
+      if (statements.length < 2) continue;
+
+      const rawAnswers = Array.isArray(r.answers) ? r.answers : [];
+      const catAnswers = statements.map((_, idx) => {
+        const ans = rawAnswers[idx];
+        if (typeof ans === "number" && Number.isInteger(ans) && ans >= 0 && ans < cats.length) {
+          return ans;
+        }
+        return 0; // Default ke kategori 0 (misal Benar) jika tidak tertera
+      });
+
+      out.push({
+        question,
+        options: statements,
+        categories: cats,
+        answer: null,
+        answers: catAnswers,
+        image_url: r.image_url || null,
+        option_images: null,
+      });
       continue;
     }
     const options = (r.options ?? []).map((o) => (o ?? "").trim()).filter(Boolean).slice(0, MAX_OPTIONS);
@@ -81,6 +109,15 @@ export function normalizeQuestions(raw: RawQuestion[], kind: ImportKind): DraftQ
 export function isDraftReady(d: DraftQuestion, kind: ImportKind): boolean {
   if (!d.question.trim()) return false;
   if (kind === "esai") return true;
+  if (kind === "kategori") {
+    return (
+      d.options.length >= 2 &&
+      d.options.every((o) => o.trim()) &&
+      Array.isArray(d.answers) &&
+      d.answers.length === d.options.length &&
+      d.answers.every((ans) => typeof ans === "number" && ans >= 0)
+    );
+  }
   if (kind === "mc") {
     return (
       d.options.length >= 2 &&

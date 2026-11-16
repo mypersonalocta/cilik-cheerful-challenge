@@ -13,6 +13,7 @@ const schema = z.object({
     z.object({
       question: z.string(),
       options: z.array(z.string()),
+      categories: z.array(z.string()).nullable().optional(),
       answer: z.number().nullable().optional(),
       answers: z.array(z.number()).nullable().optional(),
     }),
@@ -45,6 +46,16 @@ Aturan:
 - "answer": selalu null.
 - Jangan mengubah substansi pertanyaan.
 - Abaikan judul lembar ujian, identitas sekolah, petunjuk umum, dan kop surat.`;
+
+const KATEGORI_RULES = `Kamu adalah asisten pengajar yang mengekstrak soal ujian sekolah dari teks dokumen Word atau PDF.
+Tugas: Ekstrak SEMUA soal tipe Kategori / Matriks Benar-Salah (tabel pernyataan vs pilihan Benar/Salah atau kategori lainnya) dari dokumen guru.
+Aturan:
+- "question": teks narasi/pengantar soal atau instruksi soal (contoh: "Perhatikan pernyataan berikut tentang pengaruh gaya terhadap benda!"), tanpa nomor soal utama di depannya.
+- "options": array teks baris-baris pernyataan yang akan dikategorikan (contoh: ["Gaya dapat mengubah bentuk benda.", "Gaya dapat mengubah arah gerak benda.", "Gaya tidak dapat membuat benda diam menjadi bergerak."]).
+- "categories": array nama kategori kolom (biasanya ["Benar", "Salah"]). Jika dokumen menggunakan kategori lain seperti ["Sesuai", "Tidak Sesuai"] atau ["Fakta", "Opini"], gunakan nama tersebut.
+- "answers": array indeks kategori (angka mulai 0) yang merupakan kunci jawaban benar untuk SETIAP baris pernyataan. Indeks 0 merujuk ke kategori pertama (misal Benar), indeks 1 merujuk ke kategori kedua (misal Salah). Contoh: jika pernyataan 1 Benar, pernyataan 2 Benar, pernyataan 3 Salah, maka answers = [0, 0, 1]. Jika kunci tidak tertulis di dokumen, default-kan [0, 0, ...].
+- Jangan mengubah redaksi pertanyaan atau substansi materi.
+- Abaikan judul lembar ujian, identitas sekolah, petunjuk umum pengerjaan, dan kop surat.`;
 
 function getAiModel(): { model: LanguageModel; error: string | null } {
   // 1. Dukungan Google Gemini API (menggunakan OpenAI-compatible endpoint Google)
@@ -94,6 +105,7 @@ export async function runExtraction(text: string, kind: ImportKind): Promise<Imp
     let systemPrompt = PG_RULES;
     if (kind === "esai") systemPrompt = ESAI_RULES;
     else if (kind === "mc") systemPrompt = MC_RULES;
+    else if (kind === "kategori") systemPrompt = KATEGORI_RULES;
 
     const result = await generateText({
       model,
@@ -113,6 +125,8 @@ export async function runExtraction(text: string, kind: ImportKind): Promise<Imp
             ? "Tidak ditemukan soal pilihan ganda di file ini."
             : kind === "mc"
             ? "Tidak ditemukan soal multiple choice (PG kompleks) di file ini."
+            : kind === "kategori"
+            ? "Tidak ditemukan soal kategori (Benar/Salah) di file ini."
             : "Tidak ditemukan soal esai di file ini.",
       };
     }

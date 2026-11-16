@@ -109,8 +109,20 @@ export function WordImport({
               kind: "mc" as const,
               question: d.question.trim(),
               options: d.options.map((o) => o.trim()),
+              categories: null,
               answer: null,
               answers: d.answers || [],
+            }
+          : draftKind === "kategori"
+          ? {
+              class_id: classId,
+              subject_id: subjectId,
+              kind: "kategori" as const,
+              question: d.question.trim(),
+              options: d.options.map((o) => o.trim()),
+              categories: d.categories || ["Benar", "Salah"],
+              answers: d.options.map((_, idx) => (Array.isArray(d.answers) ? d.answers[idx] ?? 0 : 0)),
+              answer: null,
             }
           : {
               class_id: classId,
@@ -118,6 +130,7 @@ export function WordImport({
               kind: "esai" as const,
               question: d.question.trim(),
               options: null,
+              categories: null,
               answer: null,
               answers: null,
             };
@@ -151,9 +164,10 @@ export function WordImport({
           Soal akan disimpan ke <b>{className} · {subjectName}</b>. Unggah file Word (.docx) atau PDF (.pdf) untuk mengekstrak soal dan kunci jawaban secara otomatis.
         </p>
       </div>
-      <div className={`grid gap-2 ${essayEnabled ? "grid-cols-3" : "grid-cols-2"}`}>
+      <div className="flex flex-wrap gap-2">
         <button type="button" disabled={!!busy} onClick={() => setKind("pg")} className={chip(kind === "pg")}>Pilihan Ganda</button>
         <button type="button" disabled={!!busy} onClick={() => setKind("mc")} className={chip(kind === "mc")}>Pilihan Ganda Kompleks</button>
+        <button type="button" disabled={!!busy} onClick={() => setKind("kategori")} className={chip(kind === "kategori")}>Kategori (Benar/Salah)</button>
         {essayEnabled && (
           <button type="button" disabled={!!busy} onClick={() => setKind("esai")} className={chip(kind === "esai")}>Esai</button>
         )}
@@ -189,7 +203,7 @@ export function WordImport({
                   <p className="font-bold">
                     Soal {i + 1}{" "}
                     <span className="text-xs uppercase text-muted-foreground">
-                      ({draftKind === "pg" ? "Pilihan Ganda" : draftKind === "mc" ? "Multiple Choice" : "Esai"})
+                      ({draftKind === "pg" ? "Pilihan Ganda" : draftKind === "mc" ? "Multiple Choice" : draftKind === "kategori" ? "Kategori (Benar/Salah)" : "Esai"})
                     </span>
                   </p>
                   <button type="button" onClick={() => setDrafts(drafts.filter((_, j) => j !== i))} className="text-sm font-semibold text-destructive">Hapus</button>
@@ -200,6 +214,99 @@ export function WordImport({
                   onChange={(url) => update(i, { image_url: url })}
                   label="Gambar Soal (Opsional)"
                 />
+
+                {draftKind === "kategori" && (
+                  <div className="space-y-2.5 pt-1 border-t">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-foreground">
+                        Pernyataan & Kunci Kategori:
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nextOpts = [...d.options, ""];
+                          const nextAns = [...(d.answers || []), 0];
+                          update(i, { options: nextOpts, answers: nextAns });
+                        }}
+                        className="rounded-lg bg-primary/10 text-primary px-2.5 py-1 text-xs font-bold hover:bg-primary/20 transition"
+                      >
+                        + Tambah Baris
+                      </button>
+                    </div>
+
+                    <div className="space-y-2">
+                      {d.options.map((stmt, sIdx) => {
+                        const cats = d.categories || ["Benar", "Salah"];
+                        const curCatAns = Array.isArray(d.answers) ? d.answers[sIdx] ?? 0 : 0;
+
+                        return (
+                          <div key={sIdx} className="rounded-xl border border-border p-3 space-y-2 bg-muted/20">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-bold text-xs text-foreground">
+                                Pernyataan {sIdx + 1}
+                              </span>
+                              <div className="flex items-center gap-2">
+                                <div className="flex items-center gap-1">
+                                  {cats.map((cat, cIdx) => {
+                                    const isSelected = curCatAns === cIdx;
+                                    const handleSelect = () => {
+                                      const next = [...(d.answers || [])];
+                                      while (next.length < d.options.length) next.push(0);
+                                      next[sIdx] = cIdx;
+                                      update(i, { answers: next });
+                                    };
+
+                                    return (
+                                      <button
+                                        key={cIdx}
+                                        type="button"
+                                        onClick={handleSelect}
+                                        className={`rounded-lg px-2.5 py-1 text-xs font-bold border transition ${
+                                          isSelected
+                                            ? "border-emerald-600 bg-emerald-600 text-white shadow-sm"
+                                            : "border-border bg-card text-foreground hover:border-primary/50"
+                                        }`}
+                                      >
+                                        {cat} {isSelected && "✓"}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+
+                                {d.options.length > 2 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const nextOpts = d.options.filter((_, idx) => idx !== sIdx);
+                                      const nextAns = (d.answers || []).filter((_, idx) => idx !== sIdx);
+                                      update(i, { options: nextOpts, answers: nextAns });
+                                    }}
+                                    className="text-destructive hover:bg-destructive/10 rounded-md p-1 text-xs font-bold"
+                                    title="Hapus baris pernyataan ini"
+                                  >
+                                    ✕
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+
+                            <textarea
+                              rows={2}
+                              value={stmt}
+                              onChange={(e) => {
+                                const nextOpts = d.options.map((v, idx) => (idx === sIdx ? e.target.value : v));
+                                update(i, { options: nextOpts });
+                              }}
+                              placeholder={`Tuliskan pernyataan ${sIdx + 1}...`}
+                              className={input}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
                 {(draftKind === "pg" || draftKind === "mc") && d.options.map((o, k) => {
                   const optImages = d.option_images || [];
                   const isChecked = draftKind === "pg" ? d.answer === k : currentAnswers.includes(k);
