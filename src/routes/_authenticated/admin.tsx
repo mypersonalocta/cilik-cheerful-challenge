@@ -1000,7 +1000,7 @@ function AdminDashboardPage() {
   // ==========================================
   // 4. PENUGASAN PENGAWAS (CRUD + FILTER KELAS)
   // ==========================================
-  const { data: proctors = [] } = useQuery({
+  const { data: proctors = [] } = useQuery<any[]>({
     queryKey: ["admin-proctors"],
     queryFn: async () => {
       const { data, error } = await supabase
