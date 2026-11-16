@@ -143,7 +143,18 @@ function AdminDashboardPage() {
       .from("app_settings")
       .upsert({ key: "essay_enabled", value: enabled, updated_at: new Date().toISOString() });
     if (error) {
-      showError("Gagal Mengubah Pengaturan", error.message);
+      if (
+        error.message.includes("app_settings") ||
+        error.message.includes("schema cache") ||
+        error.message.includes("does not exist")
+      ) {
+        showError(
+          "Tabel Belum Dibuat di Supabase",
+          "Tabel app_settings belum dibuat di database Supabase. Silakan jalankan skrip migrasi terbaru di Supabase SQL Editor."
+        );
+      } else {
+        showError("Gagal Mengubah Pengaturan", error.message);
+      }
     } else {
       refetchSettings();
       showSuccess(
