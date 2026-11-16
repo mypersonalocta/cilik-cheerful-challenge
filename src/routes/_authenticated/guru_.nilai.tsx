@@ -369,7 +369,7 @@ function SubmissionCard({ session, onSaved }: { session: any; onSaved: () => voi
 
     setSaving(true);
     try {
-      const { error } = await supabase.rpc("grade_session", {
+      const { error } = await (supabase.rpc as any)("grade_session", {
         p_session: session.id,
         p_scores: numericScores,
       });
