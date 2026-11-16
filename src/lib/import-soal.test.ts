@@ -93,4 +93,40 @@ describe("htmlToMarkedText", () => {
   it("keeps bold marks so a bolded correct answer can be detected", () => {
     expect(htmlToMarkedText("<p>B. <strong>Jakarta</strong></p><img src='x'>")).toBe("B. **Jakarta**");
   });
+
+  it("converts img tags with data-img-id or img_ src to [GAMBAR: id] when preserveImages is true", () => {
+    expect(
+      htmlToMarkedText("<p>Perhatikan gambar berikut:</p><img data-img-id='img_1' src='img_1'><p>A. Apel</p>", true)
+    ).toBe("Perhatikan gambar berikut:\n[GAMBAR: img_1]\nA. Apel");
+  });
+});
+
+describe("normalizeQuestions with imageMap", () => {
+  it("maps image_ref to image_url from imageMap", () => {
+    const raw: any[] = [
+      {
+        question: "Perhatikan gambar berikut:",
+        options: ["Pilihan A", "Pilihan B"],
+        answer: 0,
+        image_ref: "img_1",
+      },
+    ];
+    const imageMap = { img_1: "https://example.com/storage/img_1.png" };
+    const out = normalizeQuestions(raw, "pg", imageMap);
+    expect(out[0]?.image_url).toBe("https://example.com/storage/img_1.png");
+  });
+
+  it("extracts inline [GAMBAR: id] tag and clears it from question text", () => {
+    const raw: any[] = [
+      {
+        question: "Perhatikan gambar di bawah!\n[GAMBAR: img_2]\nBerapa jumlah sudut bangun tersebut?",
+        options: ["3 sudut", "4 sudut"],
+        answer: 1,
+      },
+    ];
+    const imageMap = { img_2: "data:image/webp;base64,sampledata" };
+    const out = normalizeQuestions(raw, "pg", imageMap);
+    expect(out[0]?.image_url).toBe("data:image/webp;base64,sampledata");
+    expect(out[0]?.question).toBe("Perhatikan gambar di bawah!\nBerapa jumlah sudut bangun tersebut?");
+  });
 });

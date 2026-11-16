@@ -16,6 +16,7 @@ const schema = z.object({
       categories: z.array(z.string()).nullable().optional(),
       answer: z.number().nullable().optional(),
       answers: z.array(z.number()).nullable().optional(),
+      image_ref: z.string().nullable().optional(),
     }),
   ),
 });
@@ -23,37 +24,41 @@ const schema = z.object({
 const PG_RULES = `Kamu adalah asisten pengajar yang mengekstrak soal ujian sekolah dari teks dokumen Word atau PDF.
 Tugas: Ekstrak SEMUA soal pilihan ganda (jawaban tunggal) dari dokumen guru berikut, berapa pun formatnya.
 Aturan:
-- "question": teks pertanyaan saja, tanpa nomor soal di depannya.
+- "question": teks pertanyaan saja, tanpa nomor soal di depannya dan TANPA tag [GAMBAR: id] di dalam redaksi teks pertanyaan.
 - "options": daftar pilihan jawaban sesuai urutan di file (bisa A-C, A-D, atau A-E), tanpa huruf opsi "A." / "a)" di depannya.
 - "answer": indeks (angka mulai 0, di mana A=0, B=1, C=2, dst) dari jawaban benar HANYA jika file secara eksplisit menuliskan kunci jawaban (mis. "Kunci Jawaban: 1. B", "Jawaban: C", tanda checklist/bintang, atau teks tebal/garis bawah). Jika tidak ada kunci untuk soal itu, isi null. Jangan menebak jawaban!
+- "image_ref": jika pada butir soal terdapat tag/tanda lampiran gambar seperti [GAMBAR: img_1] atau [GAMBAR: id], ambil dan isi id tersebut (misal "img_1"). Jika tidak ada gambar pada soal, isi null.
 - Jangan mengubah redaksi pertanyaan atau substansi materi.
 - Abaikan judul lembar ujian, identitas sekolah, petunjuk umum pengerjaan, dan kop surat.`;
 
 const MC_RULES = `Kamu adalah asisten pengajar yang mengekstrak soal ujian sekolah dari teks dokumen Word atau PDF.
 Tugas: Ekstrak SEMUA soal Multiple Choice / Pilihan Ganda Kompleks (di mana jawaban benar bisa LEBIH DARI SATU) dari dokumen guru.
 Aturan:
-- "question": teks pertanyaan saja, tanpa nomor soal di depannya.
+- "question": teks pertanyaan saja, tanpa nomor soal di depannya dan TANPA tag [GAMBAR: id] di dalam redaksi teks pertanyaan.
 - "options": daftar pilihan jawaban sesuai urutan di file (A, B, C, D, dst), tanpa huruf opsi di depannya.
 - "answers": array indeks angka (mulai 0, di mana A=0, B=1, C=2, dst) dari SEMUA jawaban benar yang tertera di dokumen (misal kunci jawaban: "A dan C" -> [0, 2], atau beberapa opsi bertanda centang/tebal). Jika kunci tidak tertera, isi array kosong [].
+- "image_ref": jika pada butir soal terdapat tag/tanda lampiran gambar seperti [GAMBAR: img_1] atau [GAMBAR: id], ambil dan isi id tersebut (misal "img_1"). Jika tidak ada gambar pada soal, isi null.
 - Jangan mengubah redaksi pertanyaan atau substansi materi.
 - Abaikan judul lembar ujian, identitas sekolah, petunjuk umum pengerjaan, dan kop surat.`;
 
 const ESAI_RULES = `Kamu adalah asisten pengajar yang mengekstrak soal ujian sekolah dari teks dokumen Word atau PDF.
 Tugas: Ekstrak SEMUA soal esai/uraian/isian dari dokumen guru berikut, berapa pun formatnya.
 Aturan:
-- "question": teks pertanyaan saja, tanpa nomor soal di depannya.
+- "question": teks pertanyaan saja, tanpa nomor soal di depannya dan TANPA tag [GAMBAR: id] di dalam redaksi teks pertanyaan.
 - "options": selalu array kosong [].
 - "answer": selalu null.
+- "image_ref": jika pada butir soal terdapat tag/tanda lampiran gambar seperti [GAMBAR: img_1] atau [GAMBAR: id], ambil dan isi id tersebut (misal "img_1"). Jika tidak ada gambar pada soal, isi null.
 - Jangan mengubah substansi pertanyaan.
 - Abaikan judul lembar ujian, identitas sekolah, petunjuk umum, dan kop surat.`;
 
 const KATEGORI_RULES = `Kamu adalah asisten pengajar yang mengekstrak soal ujian sekolah dari teks dokumen Word atau PDF.
 Tugas: Ekstrak SEMUA soal tipe Kategori / Matriks Benar-Salah (tabel pernyataan vs pilihan Benar/Salah atau kategori lainnya) dari dokumen guru.
 Aturan:
-- "question": teks narasi/pengantar soal atau instruksi soal (contoh: "Perhatikan pernyataan berikut tentang pengaruh gaya terhadap benda!"), tanpa nomor soal utama di depannya.
+- "question": teks narasi/pengantar soal atau instruksi soal (contoh: "Perhatikan pernyataan berikut tentang pengaruh gaya terhadap benda!"), tanpa nomor soal utama di depannya dan TANPA tag [GAMBAR: id] di dalam redaksi teks.
 - "options": array teks baris-baris pernyataan yang akan dikategorikan (contoh: ["Gaya dapat mengubah bentuk benda.", "Gaya dapat mengubah arah gerak benda.", "Gaya tidak dapat membuat benda diam menjadi bergerak."]).
 - "categories": array nama kategori kolom (biasanya ["Benar", "Salah"]). Jika dokumen menggunakan kategori lain seperti ["Sesuai", "Tidak Sesuai"] atau ["Fakta", "Opini"], gunakan nama tersebut.
 - "answers": array indeks kategori (angka mulai 0) yang merupakan kunci jawaban benar untuk SETIAP baris pernyataan. Indeks 0 merujuk ke kategori pertama (misal Benar), indeks 1 merujuk ke kategori kedua (misal Salah). Contoh: jika pernyataan 1 Benar, pernyataan 2 Benar, pernyataan 3 Salah, maka answers = [0, 0, 1]. Jika kunci tidak tertulis di dokumen, default-kan [0, 0, ...].
+- "image_ref": jika pada butir soal terdapat tag/tanda lampiran gambar seperti [GAMBAR: img_1] atau [GAMBAR: id], ambil dan isi id tersebut (misal "img_1"). Jika tidak ada gambar pada soal, isi null.
 - Jangan mengubah redaksi pertanyaan atau substansi materi.
 - Abaikan judul lembar ujian, identitas sekolah, petunjuk umum pengerjaan, dan kop surat.`;
 
@@ -95,7 +100,11 @@ function getAiModel(): { model: LanguageModel; error: string | null } {
   };
 }
 
-export async function runExtraction(text: string, kind: ImportKind): Promise<ImportResult> {
+export async function runExtraction(
+  text: string,
+  kind: ImportKind,
+  imageMap?: Record<string, string>,
+): Promise<ImportResult> {
   const { model, error } = getAiModel();
   if (error || !model) {
     return { questions: [], error };
@@ -115,7 +124,7 @@ export async function runExtraction(text: string, kind: ImportKind): Promise<Imp
     });
 
     const parsedQuestions = result.output.questions;
-    const questions = normalizeQuestions(parsedQuestions, kind);
+    const questions = normalizeQuestions(parsedQuestions, kind, imageMap);
 
     if (questions.length === 0) {
       return {

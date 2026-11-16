@@ -3,7 +3,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
 import { extractQuestionsFromWord } from "@/lib/import-soal.functions";
 import { htmlToMarkedText, isDraftReady, MAX_DOC_CHARS, type DraftQuestion, type ImportKind } from "@/lib/import-soal";
-import { ImageUploader } from "@/components/ImageUploader";
+import { ImageUploader, processImageFile } from "@/components/ImageUploader";
 
 const input = "w-full rounded-xl border-2 border-input bg-background px-3 py-2 outline-none focus:border-ring";
 const chip = (on: boolean) => `rounded-xl border-2 px-3 py-2 text-sm font-semibold ${on ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card"}`;
@@ -48,15 +48,44 @@ export function WordImport({
     setBusy("read");
     try {
       let text = "";
+      const imageMap: Record<string, string> = {};
+
       if (isDocx) {
         const mammoth = await import("mammoth");
-        const { value: html } = await mammoth.convertToHtml({ arrayBuffer: await file.arrayBuffer() });
-        text = htmlToMarkedText(html);
+        let imgCounter = 0;
+        const { value: html } = await mammoth.convertToHtml(
+          { arrayBuffer: await file.arrayBuffer() },
+          {
+            convertImage: mammoth.images.imgElement(async (image: any) => {
+              imgCounter++;
+              const imgId = `img_${imgCounter}`;
+              try {
+                const buffer = await image.read();
+                const contentType = image.contentType || "image/png";
+                const ext = contentType.split("/")[1] || "png";
+                const imgBlob = new Blob([buffer], { type: contentType });
+                const imgFile = new File([imgBlob], `word_img_${Date.now()}_${imgCounter}.${ext}`, {
+                  type: contentType,
+                });
+                const publicOrDataUrl = await processImageFile(imgFile);
+                imageMap[imgId] = publicOrDataUrl;
+                return {
+                  src: imgId,
+                  "data-img-id": imgId,
+                };
+              } catch (imgErr) {
+                console.warn(`Gagal memproses gambar ke-${imgCounter} dari Word:`, imgErr);
+                return { src: imgId, "data-img-id": imgId };
+              }
+            }),
+          }
+        );
+        text = htmlToMarkedText(html, true);
       } else if (isPdf) {
         const { extractText } = await import("unpdf");
         const arrayBuffer = await file.arrayBuffer();
         const pdfData = await extractText(new Uint8Array(arrayBuffer), { mergePages: true });
-        text = typeof pdfData.text === "string" ? pdfData.text : (Array.isArray(pdfData.text) ? pdfData.text.join("\n") : "");
+        text = typeof pdfData.text === "string" ? pdfData.text : (Array.isArray(pdfData.text) ? (pdfData.text as string[]).join("\n") : "");
       }
       text = text.trim();
       if (!text) {
@@ -67,7 +96,7 @@ export function WordImport({
         setErr("Dokumen terlalu panjang. Bagi menjadi beberapa file yang lebih kecil.");
         return;
       }
-      const res = await extract({ data: { text, kind } });
+      const res = await extract({ data: { text, kind, imageMap } });
       if (res.error) { setErr(res.error); return; }
       setDraftKind(kind);
       setDrafts(res.questions);
@@ -140,7 +169,7 @@ export function WordImport({
       }
       return row;
     });
-    const { error } = await supabase.from("questions").insert(rows);
+    const { error } = await (supabase.from("questions") as any).insert(rows);
     setBusy(null);
     if (error) {
       console.error(error);

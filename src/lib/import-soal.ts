@@ -6,11 +6,12 @@ export type ImportKind = "pg" | "esai" | "mc" | "kategori";
 export type RawQuestion = {
   question: string;
   options: string[];
-  categories?: string[] | null;
-  answer: number | null;
-  answers?: number[] | null;
-  image_url?: string | null;
-  option_images?: (string | null)[] | null;
+  categories?: string[] | null | undefined;
+  answer?: number | null | undefined;
+  answers?: number[] | null | undefined;
+  image_url?: string | null | undefined;
+  image_ref?: string | null | undefined;
+  option_images?: (string | null)[] | null | undefined;
 };
 
 export type DraftQuestion = {
@@ -30,13 +31,35 @@ export const MAX_DOC_CHARS = 120_000;
 
 /** Clean AI output: trim text, drop empty items, keep 2–6 options for PG & MC, and
  *  set the answer/answers to null when the file had no valid answer key for it. */
-export function normalizeQuestions(raw: RawQuestion[], kind: ImportKind): DraftQuestion[] {
+export function normalizeQuestions(
+  raw: RawQuestion[],
+  kind: ImportKind,
+  imageMap?: Record<string, string>,
+): DraftQuestion[] {
   const out: DraftQuestion[] = [];
   for (const r of raw ?? []) {
-    const question = (r?.question ?? "").trim();
+    let question = (r?.question ?? "").trim();
     if (!question) continue;
+
+    // Bersihkan tag [GAMBAR: ...] jika masih tersisa di teks pertanyaan
+    let resolvedImage: string | null = r.image_url || null;
+    if (r.image_ref && imageMap && imageMap[r.image_ref]) {
+      resolvedImage = imageMap[r.image_ref];
+    }
+    const tagMatch = question.match(/\[GAMBAR:\s*([^\]]+)\]/i);
+    if (tagMatch) {
+      const ref = tagMatch[1]?.trim();
+      if (ref && imageMap && imageMap[ref]) {
+        resolvedImage = imageMap[ref];
+      }
+      question = question
+        .replace(/\[GAMBAR:\s*[^\]]+\]/gi, "")
+        .replace(/\n\s*\n+/g, "\n")
+        .trim();
+    }
+
     if (kind === "esai") {
-      out.push({ question, options: [], answer: null, answers: null, image_url: r.image_url || null, option_images: null });
+      out.push({ question, options: [], answer: null, answers: null, image_url: resolvedImage, option_images: null });
       continue;
     }
 
@@ -60,7 +83,7 @@ export function normalizeQuestions(raw: RawQuestion[], kind: ImportKind): DraftQ
         categories: cats,
         answer: null,
         answers: catAnswers,
-        image_url: r.image_url || null,
+        image_url: resolvedImage,
         option_images: null,
       });
       continue;
@@ -84,7 +107,7 @@ export function normalizeQuestions(raw: RawQuestion[], kind: ImportKind): DraftQ
         options,
         answer: null,
         answers: uniqueSorted.length > 0 ? uniqueSorted : null,
-        image_url: r.image_url || null,
+        image_url: resolvedImage,
         option_images: Array.isArray(r.option_images) ? r.option_images : null,
       });
       continue;
@@ -98,7 +121,7 @@ export function normalizeQuestions(raw: RawQuestion[], kind: ImportKind): DraftQ
       options,
       answer,
       answers: null,
-      image_url: r.image_url || null,
+      image_url: resolvedImage,
       option_images: Array.isArray(r.option_images) ? r.option_images : null,
     });
   }
@@ -131,10 +154,22 @@ export function isDraftReady(d: DraftQuestion, kind: ImportKind): boolean {
 }
 
 /** Reduce Word HTML to compact text that keeps list numbering and bold/underline marks
- *  (teachers often mark the correct answer that way). Images are dropped. */
-export function htmlToMarkedText(html: string): string {
-  return html
-    .replace(/<img[^>]*>/gi, "")
+ *  (teachers often mark the correct answer that way).
+ *  If preserveImages is true, <img data-img-id="..."> will be converted to [GAMBAR: id]. */
+export function htmlToMarkedText(html: string, preserveImages = false): string {
+  let processed = html;
+  if (preserveImages) {
+    // Tangkap data-img-id atau id atau alt
+    processed = processed.replace(/<img[^>]*data-img-id=["']([^"']+)["'][^>]*>/gi, "\n[GAMBAR: $1]\n");
+    // Tangkap jika ada src="img_..."
+    processed = processed.replace(/<img[^>]*src=["'](img_[^"']+)["'][^>]*>/gi, "\n[GAMBAR: $1]\n");
+    // Hapus sisa tag img lain yang tidak memiliki id
+    processed = processed.replace(/<img[^>]*>/gi, "");
+  } else {
+    processed = processed.replace(/<img[^>]*>/gi, "");
+  }
+
+  return processed
     .replace(/<(strong|b)>/gi, "**").replace(/<\/(strong|b)>/gi, "**")
     .replace(/<u>/gi, "__").replace(/<\/u>/gi, "__")
     .replace(/<li>/gi, "\n- ")
