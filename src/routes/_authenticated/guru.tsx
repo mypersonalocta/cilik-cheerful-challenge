@@ -152,7 +152,7 @@ function GuruPage() {
     },
   });
 
-  // 3. Ambil jadwal ujian yang dibuat admin untuk kelas-kelas yang diampu guru ini
+  // 3. Ambil jadwal ujian yang dibuat admin untuk kelas-kelas yang diampu guru ini (sebagai informasi tambahan)
   const assignedClassIds = useMemo(() => classes.map((c) => c.id), [classes]);
   const { data: teacherSchedules = [], isLoading: loadingSchedules } = useQuery({
     queryKey: ["guru-exam-schedules", assignedClassIds],
@@ -176,34 +176,20 @@ function GuruPage() {
     refetchInterval: 5000,
   });
 
-  // State Pilihan Jadwal Ujian (Utama)
-  const [selectedScheduleId, setSelectedScheduleId] = useState<string>("");
+  // State Pilihan Kelas & Mapel (Guru dapat memilih kelas & mapel langsung tanpa harus ada jadwal)
+  const [selectedClassId, setSelectedClassId] = useState<string>("");
+  const [selectedSubjectId, setSelectedSubjectId] = useState<string>("");
 
-  // Temukan jadwal aktif yang dipilih guru
-  const activeSchedule = useMemo(() => {
-    return teacherSchedules.find((s: any) => s.id === selectedScheduleId) || teacherSchedules[0] || null;
-  }, [teacherSchedules, selectedScheduleId]);
+  const activeClass = classes.find((c) => c.id === selectedClassId) || classes[0] || null;
+  const activeSubject = subjects.find((s) => s.id === selectedSubjectId) || subjects[0] || null;
 
-  // Sinkronkan kelas & mata pelajaran otomatis berdasarkan jadwal ujian terpilih
-  const activeClass = useMemo(() => {
-    if (activeSchedule?.classes) {
-      return (
-        classes.find((c) => c.id === activeSchedule.class_id) ||
-        activeSchedule.classes
-      );
-    }
-    return classes[0] || null;
-  }, [activeSchedule, classes]);
-
-  const activeSubject = useMemo(() => {
-    if (activeSchedule?.subjects) {
-      return (
-        subjects.find((s) => s.id === activeSchedule.subject_id) ||
-        activeSchedule.subjects
-      );
-    }
-    return subjects[0] || null;
-  }, [activeSchedule, subjects]);
+  // Cek apakah ada jadwal ujian yang cocok dengan kelas & mapel yang sedang dipilih
+  const matchedSchedule = useMemo(() => {
+    if (!activeClass || !activeSubject) return null;
+    return teacherSchedules.find(
+      (s: any) => s.class_id === activeClass.id && s.subject_id === activeSubject.id
+    ) || null;
+  }, [teacherSchedules, activeClass, activeSubject]);
 
   // Form State Tambah Manual
   const [kind, setKind] = useState<"pg" | "esai" | "mc">("pg");
@@ -501,13 +487,13 @@ function GuruPage() {
         </div>
       </header>
 
-      {/* Pemilihan Jadwal Ujian (Kelas & Mapel Otomatis Ditentukan dari Jadwal) */}
+      {/* Pemilihan Kelas yang Diampu & Mata Pelajaran */}
       <section className="space-y-4 rounded-3xl border-2 border-border bg-card p-5 md:p-6 shadow-pop">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
           <div>
-            <h2 className="font-bold text-lg">Pilih Jadwal Ujian</h2>
+            <h2 className="font-bold text-lg">Pilih Kelas yang Diampu</h2>
             <p className="text-xs text-muted-foreground">
-              Pilih jadwal ujian aktif untuk kelas yang Anda ampu. Kelas dan mata pelajaran akan diset secara otomatis.
+              Pilih kelas dan mata pelajaran untuk membuat dan mengelola soal ujian.
             </p>
           </div>
           {activeClass?.homeroom_name && (
@@ -517,87 +503,62 @@ function GuruPage() {
           )}
         </div>
 
-        {loadingSchedules ? (
-          <div className="py-6 text-center text-xs text-muted-foreground animate-pulse">
-            Memuat daftar jadwal ujian kelas yang diampu...
+        {/* Pilihan Tombol Kelas */}
+        <div className="space-y-2">
+          <label className="text-xs font-bold text-muted-foreground block">Kelas:</label>
+          <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6">
+            {classes.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => setSelectedClassId(c.id)}
+                className={chip((activeClass?.id || "") === c.id)}
+              >
+                Kelas {c.name}
+              </button>
+            ))}
           </div>
-        ) : teacherSchedules.length === 0 ? (
-          <div className="rounded-2xl border-2 border-dashed border-amber-500/40 bg-amber-500/10 p-5 text-center space-y-2">
-            <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-amber-500/20 text-amber-600 dark:text-amber-400 font-bold text-lg">
-              !
-            </div>
-            <h3 className="font-bold text-sm text-foreground">Belum Ada Jadwal Ujian yang Dibuat Admin</h3>
-            <p className="text-xs text-muted-foreground max-w-lg mx-auto">
-              Admin sekolah belum membuat jadwal ujian untuk kelas yang Anda ampu. Pembuatan dan pengelolaan soal ujian dibuka setelah admin menjadwalkan ujian kelas tersebut.
-            </p>
+        </div>
+
+        {/* Pilihan Tombol Mata Pelajaran */}
+        <div className="space-y-2 pt-2 border-t border-border/60">
+          <label className="text-xs font-bold text-muted-foreground block">Mata Pelajaran:</label>
+          <div className="flex flex-wrap gap-2">
+            {subjects.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => setSelectedSubjectId(s.id)}
+                className={chip((activeSubject?.id || "") === s.id)}
+              >
+                {s.name}
+              </button>
+            ))}
           </div>
-        ) : (
-          <div className="space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {teacherSchedules.map((s: any) => {
-                const isSelected = (activeSchedule?.id || "") === s.id;
-                return (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => setSelectedScheduleId(s.id)}
-                    className={`rounded-2xl border-2 p-4 text-left transition relative cursor-pointer ${
-                      isSelected
-                        ? "border-primary bg-primary/10 shadow-sm ring-2 ring-primary/30"
-                        : "border-border bg-card hover:border-primary/50 hover:bg-muted/40"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2 mb-1.5">
-                      <span className="rounded-lg bg-primary px-2.5 py-0.5 text-xs font-bold text-primary-foreground">
-                        Kelas {s.classes?.name || "-"}
-                      </span>
-                      <span className="text-[11px] font-semibold text-muted-foreground">
-                        {s.duration_minutes} Menit
-                      </span>
-                    </div>
+        </div>
 
-                    <h3 className="font-bold text-base text-foreground line-clamp-1">
-                      {s.subjects?.name || "Mata Pelajaran"}
-                    </h3>
-
-                    <p className="text-xs text-muted-foreground mt-1">
-                      Waktu: <b>{formatIdTimeRange(s.starts_at, s.ends_at)}</b>
-                    </p>
-
-                    {s.room && (
-                      <p className="text-[11px] text-muted-foreground mt-0.5">
-                        Ruang: {s.room}
-                      </p>
-                    )}
-
-                    {isSelected && (
-                      <div className="mt-2.5 flex items-center gap-1.5 text-xs font-bold text-primary">
-                        <span className="flex h-2 w-2 rounded-full bg-primary" />
-                        Jadwal Terpilih
-                      </div>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-
-            {activeSchedule && (
-              <div className="rounded-xl bg-muted/40 border border-border p-3 text-xs flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  Sedang Mengelola Soal: <b>{activeSubject?.name}</b> · <b>Kelas {activeClass?.name}</b>
-                  <span className="text-muted-foreground ml-2">({formatIdTimeRange(activeSchedule.starts_at, activeSchedule.ends_at)})</span>
-                </div>
-                <div className="font-semibold text-muted-foreground">
-                  Ruang: {activeSchedule.room || "Ruang Kelas"} · Token: <span className="font-mono font-bold text-foreground">{activeSchedule.access_token}</span>
-                </div>
-              </div>
+        {/* Status Keterhubungan Jadwal Ujian */}
+        <div className="mt-2 rounded-xl bg-muted/40 border border-border p-3 text-xs flex flex-wrap items-center justify-between gap-2">
+          <div>
+            Sedang Mengelola: <b>{activeSubject?.name || "-"}</b> · <b>Kelas {activeClass?.name || "-"}</b>
+          </div>
+          <div>
+            {matchedSchedule ? (
+              <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-600 dark:text-emerald-400">
+                <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+                Jadwal Ujian Tersedia: {formatIdTimeRange(matchedSchedule.starts_at, matchedSchedule.ends_at)} (Ruang: {matchedSchedule.room || "-"})
+              </span>
+            ) : (
+              <span className="text-muted-foreground italic">
+                ℹ️ Jadwal ujian belum dijadwalkan oleh admin (soal tetap aman disimpan di bank soal).
+              </span>
             )}
           </div>
-        )}
+        </div>
       </section>
 
       {/* Komponen Unggah Soal Word (AI Extraction) */}
-      {activeSchedule && activeClass && activeSubject && (
+      {activeClass && activeSubject && (
         <WordImport
           classId={activeClass.id}
           className={activeClass.name}
@@ -608,7 +569,7 @@ function GuruPage() {
       )}
 
       {/* Form Tambah Soal Manual (Create) */}
-      {activeSchedule && activeClass && activeSubject && (
+      {activeClass && activeSubject && (
         <form onSubmit={handleAddQuestion} className="space-y-4 rounded-3xl border-2 border-border bg-card p-5 shadow-pop">
           <h2 className="text-xl font-bold">
             Tambah Soal Manual · {activeSubject.name} (Kelas {activeClass.name})
