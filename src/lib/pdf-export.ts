@@ -439,7 +439,7 @@ export function printPdfDocument(title: string, bodyContent: string) {
 </head>
 <body>
   <div class="no-print" style="padding: 12px; background: #e0f2fe; text-align: center; border-bottom: 1px solid #bae6fd; font-size: 10pt; font-weight: 600; color: #0369a1;">
-    💡 Tip: Pada kotak dialog cetak yang muncul, pilih opsi <strong>"Save as PDF" (Simpan sebagai PDF)</strong> pada Destination/Tujuan cetak untuk mengunduh dokumen.
+    Petunjuk: Pada jendela cetak yang muncul, pilih <strong>"Save as PDF" (Simpan sebagai PDF)</strong> untuk mengunduh berkas.
   </div>
   ${bodyContent}
   <script>

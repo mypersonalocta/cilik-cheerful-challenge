@@ -144,15 +144,15 @@ export function WordImport({
   return (
     <section className="space-y-4 rounded-3xl border-2 border-border bg-card p-5 shadow-pop">
       <div>
-        <h2 className="text-xl font-bold">Unggah Soal dari Dokumen (Word / PDF)</h2>
+        <h2 className="text-xl font-bold">Impor Soal dari Dokumen</h2>
         <p className="text-sm text-muted-foreground">
-          Soal otomatis tersimpan ke <b>{className} · {subjectName}</b>. Format bebas — AI akan mengekstrak pertanyaan, pilihan, dan kunci jawaban dari file .docx atau .pdf.
+          Soal akan disimpan ke <b>{className} · {subjectName}</b>. Unggah file Word (.docx) atau PDF (.pdf) untuk mengekstrak soal dan kunci jawaban secara otomatis.
         </p>
       </div>
       <div className="grid grid-cols-3 gap-2">
-        <button type="button" disabled={!!busy} onClick={() => setKind("pg")} className={chip(kind === "pg")}>Pilihan Ganda (Tunggal)</button>
-        <button type="button" disabled={!!busy} onClick={() => setKind("mc")} className={chip(kind === "mc")}>Multiple Choice (Banyak)</button>
-        <button type="button" disabled={!!busy} onClick={() => setKind("esai")} className={chip(kind === "esai")}>File Esai</button>
+        <button type="button" disabled={!!busy} onClick={() => setKind("pg")} className={chip(kind === "pg")}>Pilihan Ganda</button>
+        <button type="button" disabled={!!busy} onClick={() => setKind("mc")} className={chip(kind === "mc")}>Pilihan Ganda Kompleks</button>
+        <button type="button" disabled={!!busy} onClick={() => setKind("esai")} className={chip(kind === "esai")}>Esai</button>
       </div>
       <input ref={fileRef} type="file" accept=".docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" className="hidden" onChange={(e) => onFile(e.target.files?.[0])} />
       <button type="button" disabled={!!busy} onClick={() => fileRef.current?.click()}

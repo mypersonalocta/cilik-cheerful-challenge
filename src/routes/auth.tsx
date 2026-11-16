@@ -92,19 +92,19 @@ function AuthPage() {
   return (
     <main className="flex min-h-screen items-center justify-center px-4 py-10">
       <div className="w-full max-w-md rounded-3xl border-2 border-border bg-card p-6 shadow-pop">
-        <Link to="/" className="text-sm font-semibold text-primary">← Kembali ke Ujian Siswa</Link>
-        <h1 className="mt-3 text-3xl font-bold">{mode === "in" ? "Masuk Portal Staf" : "Daftar Guru"}</h1>
-        <p className="text-muted-foreground text-sm mb-5">Login untuk Guru, Pengawas, dan Administrator menggunakan email & sandi.</p>
+        <Link to="/" className="text-sm font-semibold text-primary">← Kembali ke Halaman Ujian</Link>
+        <h1 className="mt-3 text-3xl font-bold">{mode === "in" ? "Login Staf & Guru" : "Daftar Akun Guru"}</h1>
+        <p className="text-muted-foreground text-sm mb-5">Masuk menggunakan email dan kata sandi akun sekolah Anda.</p>
         <form onSubmit={submit} className="space-y-4">
-          <label className="block font-semibold text-sm">Email<input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} className={input} placeholder="admin@sekolah.id / guru@sekolah.id" /></label>
-          <label className="block font-semibold text-sm">Kata sandi<input type="password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} className={input} /></label>
+          <label className="block font-semibold text-sm">Email<input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} className={input} placeholder="nama@sekolah.id" /></label>
+          <label className="block font-semibold text-sm">Kata Sandi<input type="password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} className={input} /></label>
           {msg && <p className="rounded-xl bg-muted p-3 text-sm text-destructive font-semibold">{msg}</p>}
           <button disabled={busy} className="w-full rounded-2xl bg-primary px-6 py-3 font-bold text-primary-foreground shadow-pop disabled:opacity-50">
-            {mode === "in" ? "Masuk ke Sistem" : "Daftar Akun"}
+            {mode === "in" ? "Masuk" : "Daftar"}
           </button>
         </form>
         <button onClick={() => setMode(mode === "in" ? "up" : "in")} className="mt-4 w-full text-sm font-semibold text-primary">
-          {mode === "in" ? "Belum punya akun? Daftar Guru" : "Sudah punya akun? Masuk"}
+          {mode === "in" ? "Belum punya akun? Daftar di sini" : "Sudah punya akun? Masuk"}
         </button>
       </div>
     </main>

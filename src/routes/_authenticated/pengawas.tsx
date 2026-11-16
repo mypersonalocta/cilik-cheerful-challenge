@@ -235,7 +235,7 @@ function PengawasPage() {
           <span className="inline-block rounded-full bg-primary/10 text-primary px-3 py-1 text-xs font-bold mb-1">
             RUANG PENGAWAS
           </span>
-          <h1 className="text-2xl md:text-3xl font-bold">Monitoring & Pengawasan Ujian</h1>
+          <h1 className="text-2xl md:text-3xl font-bold">Pengawasan Ujian</h1>
           <p className="text-xs text-muted-foreground">{user?.email}</p>
         </div>
         <div className="flex items-center gap-2">
@@ -264,11 +264,11 @@ function PengawasPage() {
       {/* Pilihan Jadwal / Ruangan & Panel Token */}
       <section className="grid gap-4 md:grid-cols-3">
         <div className="md:col-span-2 rounded-3xl border-2 border-border bg-card p-5 shadow-pop space-y-3">
-          <h2 className="text-lg font-bold">Pilih Jadwal Ruangan Ujian</h2>
+          <h2 className="text-lg font-bold">Pilih Jadwal Ujian</h2>
           {loadingSchedules ? (
-            <p className="text-sm text-muted-foreground">Memuat jadwal…</p>
+            <p className="text-sm text-muted-foreground">Memuat jadwal...</p>
           ) : schedules.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Tidak ada jadwal ujian aktif.</p>
+            <p className="text-sm text-muted-foreground">Belum ada jadwal ujian yang berlangsung.</p>
           ) : (
             <div className="flex flex-wrap gap-2">
               {schedules.map((s: any) => {
@@ -287,7 +287,7 @@ function PengawasPage() {
                       {s.classes?.name} · {s.subjects?.name}
                     </div>
                     <div className="text-xs font-normal opacity-80">
-                      Ruang: {s.room || "Kelas"} ({s.duration_minutes}m)
+                      Ruang: {s.room || "Kelas"} ({s.duration_minutes} menit)
                     </div>
                     {s.starts_at && (
                       <div className="text-[11px] font-normal opacity-75">
@@ -305,14 +305,14 @@ function PengawasPage() {
         <div className="rounded-3xl border-2 border-border bg-card p-5 shadow-pop flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between">
-              <h2 className="text-lg font-bold">Token Akses Ruangan</h2>
+              <h2 className="text-lg font-bold">Token Ruangan</h2>
               <span className="flex items-center gap-1.5 text-[10px] text-emerald-600 bg-emerald-500/10 px-2 py-0.5 rounded-full font-bold">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                Live Sync Admin
+                Aktif
               </span>
             </div>
             <p className="text-xs text-muted-foreground mt-1">
-              Bagikan token ini ke siswa di ruangan untuk mulai ujian.
+              Berikan kode token ini kepada siswa di ruangan untuk masuk ke ujian.
             </p>
             <div className="my-4 rounded-2xl bg-secondary p-4 text-center">
               <span className="font-mono text-3xl font-extrabold tracking-widest text-secondary-foreground">
@@ -327,7 +327,7 @@ function PengawasPage() {
               disabled={rotating || !currentSchedule}
               className={`${btn} w-full bg-accent text-accent-foreground shadow-sm`}
             >
-              {rotating ? "Mengacak…" : "Generate / Acak Token Baru"}
+              {rotating ? "Memperbarui..." : "Perbarui Token"}
             </button>
           </div>
         </div>
@@ -433,11 +433,11 @@ function PengawasPage() {
                     if (!hasSession) {
                       cardStyle = "border-border bg-card/60 opacity-90";
                       badgeColor = "bg-muted text-muted-foreground font-normal";
-                      badgeText = student?.is_active === false ? "Non-Aktif" : "Belum Masuk";
+                      badgeText = student?.is_active === false ? "Nonaktif" : "Belum Masuk";
                     } else if (isLocked) {
                       cardStyle = "border-rose-500 bg-rose-500/5 ring-2 ring-rose-500/20";
                       badgeColor = "bg-rose-500 text-white font-bold animate-pulse";
-                      badgeText = "TERKUNCI (LOCK)";
+                      badgeText = "Terkunci";
                     } else if (isWarning) {
                       cardStyle = "border-amber-400 bg-amber-400/5 ring-1 ring-amber-400/30";
                       badgeColor = "bg-amber-400 text-amber-950 font-bold";
@@ -445,12 +445,12 @@ function PengawasPage() {
                     } else if (isFinished) {
                       cardStyle = "border-border bg-muted/40 opacity-80";
                       badgeColor = "bg-slate-200 text-slate-700";
-                      badgeText = "Sudah Selesai";
+                      badgeText = "Selesai";
                     } else {
                       // Status active
                       cardStyle = "border-emerald-500/40 bg-card";
                       badgeColor = "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400";
-                      badgeText = "Aktif Mengerjakan";
+                      badgeText = "Mengerjakan";
                     }
 
                     return (
@@ -469,7 +469,7 @@ function PengawasPage() {
                         {isLocked && (
                           <div className="rounded-xl border border-rose-300 bg-rose-100/50 p-2.5 dark:bg-rose-950/30">
                             <p className="text-xs font-semibold text-rose-800 dark:text-rose-300 mb-1">
-                              Token Buka Kunci Siswa:
+                              Kode Pembuka Kunci:
                             </p>
                             <div className="flex items-center justify-between">
                               <span className="font-mono text-xl font-black tracking-widest text-rose-900 dark:text-rose-100">
@@ -479,7 +479,7 @@ function PengawasPage() {
                                 onClick={() => handleDirectUnlock(sess.id, student?.name)}
                                 className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-700"
                               >
-                                Buka Kunci Langsung
+                                Buka Kunci
                               </button>
                             </div>
                           </div>

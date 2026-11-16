@@ -42,7 +42,7 @@ export function useSessionTimeout(options?: {
         await supabase.auth.signOut();
         await showWarning(
           "Sesi Berakhir",
-          "Anda telah otomatis keluar dari sistem karena tidak ada aktivitas selama 1,5 jam demi keamanan akun."
+          "Anda keluar otomatis karena tidak ada aktivitas selama 1,5 jam."
         );
         window.location.href = "/auth";
       }

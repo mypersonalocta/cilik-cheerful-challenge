@@ -152,13 +152,13 @@ function IndexExamPage() {
           // Terkunci pada pelanggaran ke-2 dst
           setIsLocked(true);
           setWarningMessage(
-            `Pelanggaran Terdeteksi (${count}x): ${violation}. Ujian Anda telah TERKUNCI! Silakan minta Token Pembuka Kunci ke Pengawas Ruangan.`
+            `Pelanggaran ke-${count}: ${violation}. Sesi ujian Anda dikunci. Silakan lapor ke pengawas ruangan untuk membuka kunci.`
           );
           setWarningOpen(true);
         } else {
           // Warning pertama
           setWarningMessage(
-            `Peringatan Pelanggaran (${count}/2): ${violation}. Tetap fokus pada layar ujian! Jika melanggar sekali lagi, layar ujian akan langsung TERKUNCI!`
+            `Peringatan (${count}/2): ${violation}. Tetap di layar ujian. Jika melanggar sekali lagi, ujian akan dikunci.`
           );
           setWarningOpen(true);
         }
@@ -253,7 +253,7 @@ function IndexExamPage() {
 
             if (!isUnlockedAlertShownRef.current) {
               isUnlockedAlertShownRef.current = true;
-              showSuccess("Ujian Dibuka Kembali", "Pengawas telah membuka kunci ujian Anda secara langsung. Selamat mengerjakan kembali!");
+              showSuccess("Ujian Dibuka", "Pengawas telah membuka kunci ujian Anda. Silakan lanjutkan mengerjakan.");
             }
           } else if (payload.new && payload.new.status === "locked") {
             isUnlockedAlertShownRef.current = false;
@@ -287,7 +287,7 @@ function IndexExamPage() {
 
           if (!isUnlockedAlertShownRef.current) {
             isUnlockedAlertShownRef.current = true;
-            showSuccess("Ujian Dibuka Kembali", "Pengawas telah membuka kunci ujian Anda secara langsung. Selamat melanjutkan!");
+            showSuccess("Ujian Dibuka", "Pengawas telah membuka kunci ujian Anda. Silakan lanjutkan mengerjakan.");
           }
         }
       } catch (err) {
@@ -308,7 +308,7 @@ function IndexExamPage() {
       const res = await studentLoginFn({ data: { nis, token: tokenInput } });
       if (!res.success) {
         if (res.inactiveStudent) {
-          showWarning("Tidak Dapat Mengikuti Ujian", "tidak bisa mengikuti ujian silahkan hubungi pengawas");
+          showWarning("Akses Dibatasi", "Akun Anda belum diaktifkan untuk mengikuti ujian. Silakan hubungi pengawas ruangan.");
         } else {
           setLoginError(res.error || "Gagal masuk.");
         }
@@ -515,18 +515,18 @@ function IndexExamPage() {
             <div className="grid gap-8 lg:grid-cols-2 lg:items-center">
               <section className="space-y-4">
                 <span className="inline-block rounded-full bg-secondary px-4 py-1 text-sm font-bold text-secondary-foreground">
-                  UJIAN TERSTANDAR BERBASIS KOMPUTER
+                  UJIAN SEKOLAH DASAR
                 </span>
-                <h1 className="text-3xl font-bold leading-tight md:text-5xl">Selamat Datang di Portal Ujian Siswa</h1>
+                <h1 className="text-3xl font-bold leading-tight md:text-5xl">Portal Ujian Siswa</h1>
                 <p className="text-muted-foreground">
-                  Masukkan Nomor Induk Siswa (NIS) dan Token Akses Ujian yang diberikan oleh pengawas ruangan untuk memulai ujian.
+                  Masukkan Nomor Induk Siswa (NIS) dan kode token dari pengawas ruangan untuk mulai mengerjakan soal.
                 </p>
                 <img src={hero} alt="Suasana Ujian" className="w-full rounded-3xl shadow-pop max-h-56 object-cover md:max-h-none" />
               </section>
 
               <section className="rounded-3xl border-2 border-border bg-card p-6 shadow-pop md:p-8">
                 <h2 className="text-2xl font-bold">Masuk Ujian</h2>
-                <p className="text-sm text-muted-foreground mb-4">Pastikan data NIS dan token ujian sesuai kartu peserta.</p>
+                <p className="text-sm text-muted-foreground mb-4">Isi NIS dan token sesuai arahan pengawas.</p>
 
                 <form onSubmit={handleLogin} className="space-y-4">
                   <label className="block font-semibold">
@@ -542,13 +542,13 @@ function IndexExamPage() {
                   </label>
 
                   <label className="block font-semibold">
-                    Token Akses Sesi Ujian
+                    Token Ujian
                     <input
                       type="text"
                       required
                       value={tokenInput}
                       onChange={(e) => setTokenInput(e.target.value)}
-                      placeholder="Diberikan oleh pengawas (mis. ABC123)"
+                      placeholder="Masukkan kode token"
                       className="mt-1 w-full rounded-xl border-2 border-input bg-background px-4 py-3 outline-none focus:border-ring uppercase font-mono tracking-widest"
                     />
                   </label>
@@ -560,7 +560,7 @@ function IndexExamPage() {
                     type="submit"
                     className={`${btn} w-full bg-primary text-primary-foreground`}
                   >
-                    {loginLoading ? "Memverifikasi Jadwal…" : "Masuk Ujian"}
+                    {loginLoading ? "Memeriksa..." : "Masuk"}
                   </button>
                 </form>
               </section>
@@ -571,7 +571,7 @@ function IndexExamPage() {
           {step === "rules" && session && (
             <div className="rounded-3xl border-2 border-border bg-card p-6 shadow-pop md:p-8 space-y-6">
               <div className="border-b pb-4">
-                <span className="text-sm font-bold text-accent">Konfirmasi Peserta & Jadwal</span>
+                <span className="text-sm font-bold text-accent">Data Peserta</span>
                 <h2 className="text-2xl font-bold mt-1">{session.studentName}</h2>
                 <p className="text-muted-foreground">
                   NIS: <b>{session.nis}</b> · Kelas: <b>{session.className}</b> · Mata Pelajaran: <b>{session.subjectName}</b>
@@ -580,16 +580,16 @@ function IndexExamPage() {
               </div>
 
               <div>
-                <h3 className="text-xl font-bold mb-3">Tata Tertib & Keamanan Ujian</h3>
+                <h3 className="text-xl font-bold mb-3">Petunjuk Pengerjaan</h3>
                 <ul className="space-y-3">
                   {[
-                    `Durasi pengerjaan adalah ${session.durationMinutes} menit.`,
-                    "Layar browser akan otomatis masuk ke mode layar penuh (Full Screen).",
-                    "Dilarang keluar dari mode full screen, meminimalkan layar, atau membuka tab baru.",
-                    "Sistem keamanan akan otomatis mengunci ujian jika mendeteksi kecurangan.",
-                    "Jika ujian terkunci, Anda wajib meminta Token Pembuka Kunci ke Pengawas Ruangan.",
-                    "Jawaban Anda tersimpan otomatis di server setiap kali memilih atau mengetik.",
-                    "Berdoalah sebelum mengerjakan soal!",
+                    `Waktu pengerjaan adalah ${session.durationMinutes} menit.`,
+                    "Ujian berlangsung dalam mode layar penuh.",
+                    "Jangan keluar dari layar penuh, menutup jendela, atau berpindah tab.",
+                    "Ujian akan otomatis terkunci jika Anda berpindah halaman.",
+                    "Jika layar terkunci, lapor ke pengawas ruangan untuk membukanya kembali.",
+                    " Setiap jawaban yang Anda pilih akan langsung tersimpan otomatis.",
+                    "Periksa kembali seluruh jawaban sebelum mengumpulkan ujian.",
                   ].map((rule, idx) => (
                     <li key={idx} className="flex gap-3 rounded-xl bg-muted p-3 text-sm">
                       <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-secondary font-bold text-secondary-foreground text-xs">
@@ -606,7 +606,7 @@ function IndexExamPage() {
                   Keluar
                 </button>
                 <button onClick={handleStartExam} className={`${btn} flex-1 bg-accent text-accent-foreground`}>
-                  Saya Setuju & Mulai Ujian
+                  Mulai Kerjakan
                 </button>
               </div>
             </div>
@@ -623,15 +623,14 @@ function IndexExamPage() {
                       <path strokeLinecap="round" strokeLinejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
                     </svg>
                   </div>
-                  <h2 className="text-2xl font-bold text-destructive">Layar Ujian Terkunci!</h2>
+                  <h2 className="text-2xl font-bold text-destructive">Ujian Terkunci</h2>
                   <p className="text-muted-foreground max-w-lg mx-auto">
-                    Anda terdeteksi melakukan pelanggaran tata tertib ujian (berpindah tab / keluar layar penuh).
-                    Silakan lapor kepada <b>Pengawas Ruangan</b> untuk membuka kunci secara langsung (layar akan terbuka otomatis) atau masukkan <b>Token Pembuka Kunci</b> di bawah:
+                    Anda keluar dari layar ujian atau berpindah halaman. Lapor ke <b>Pengawas Ruangan</b> untuk membuka kembali layar ujian, atau masukkan kode pembuka di bawah:
                   </p>
 
                   <div className="flex items-center justify-center gap-2 rounded-xl bg-muted/60 py-2 px-4 max-w-md mx-auto text-xs text-muted-foreground font-medium">
                     <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
-                    Menunggu pengawas membuka kunci... (otomatis terbuka tanpa refresh)
+                    Menunggu pengawas membuka kunci...
                   </div>
 
                   <form onSubmit={handleUnlockSession} className="max-w-md mx-auto space-y-3 pt-2">
@@ -640,7 +639,7 @@ function IndexExamPage() {
                       required
                       value={unlockTokenInput}
                       onChange={(e) => setUnlockTokenInput(e.target.value)}
-                      placeholder="Masukkan Token dari Pengawas"
+                      placeholder="Kode Pembuka dari Pengawas"
                       className="w-full text-center text-xl font-mono uppercase tracking-widest rounded-xl border-2 border-input bg-background px-4 py-3 outline-none focus:border-ring"
                     />
                     {unlockError && <p className="text-sm font-semibold text-destructive">{unlockError}</p>}
@@ -649,7 +648,7 @@ function IndexExamPage() {
                       disabled={unlockLoading || !unlockTokenInput.trim()}
                       className={`${btn} w-full bg-destructive text-destructive-foreground`}
                     >
-                      {unlockLoading ? "Memverifikasi…" : "Buka Kunci Ujian"}
+                      {unlockLoading ? "Memeriksa..." : "Buka Kunci"}
                     </button>
                   </form>
                 </div>
@@ -664,9 +663,9 @@ function IndexExamPage() {
                       <p className="text-xs text-muted-foreground">{session.subjectName} · {session.className}</p>
                     </div>
                     <div className="flex items-center gap-3">
-                      {savingAnswer && <span className="text-xs text-muted-foreground animate-pulse">Menyimpan…</span>}
-                      <span className={`rounded-full px-4 py-1.5 font-bold text-sm ${timeLeftSeconds != null && timeLeftSeconds < 300 ? "bg-destructive text-destructive-foreground animate-pulse" : "bg-secondary text-secondary-foreground"}`}>
-                        ⏱ {mm}:{ss}
+                      {savingAnswer && <span className="text-xs text-muted-foreground animate-pulse">Menyimpan...</span>}
+                      <span className={`rounded-full px-4 py-1.5 font-bold text-sm font-mono ${timeLeftSeconds != null && timeLeftSeconds < 300 ? "bg-destructive text-destructive-foreground animate-pulse" : "bg-secondary text-secondary-foreground"}`}>
+                        Sisa Waktu: {mm}:{ss}
                       </span>
                     </div>
                   </div>
@@ -723,7 +722,7 @@ function IndexExamPage() {
                       ) : currentQuestion.kind === "mc" ? (
                         <div className="space-y-3">
                           <p className="text-xs font-semibold text-muted-foreground bg-muted/40 p-2.5 rounded-xl border border-border">
-                            ℹ️ <b>Multiple Choice:</b> Anda dapat memilih lebih dari satu jawaban yang benar.
+                            <b>Pilihan Ganda Kompleks:</b> Anda dapat memilih lebih dari satu jawaban yang benar.
                           </p>
                           <div className="grid gap-2">
                             {(currentQuestion.options || []).map((opt: string, optIdx: number) => {
@@ -817,10 +816,10 @@ function IndexExamPage() {
                       <button
                         onClick={async () => {
                           const confirmed = await showConfirm(
-                            "Selesaikan Ujian?",
-                            "Apakah Anda yakin ingin menyelesaikan ujian ini? Pastikan seluruh soal telah dijawab dengan teliti.",
-                            "Ya, Kumpulkan Ujian",
-                            "Periksa Kembali"
+                            "Kumpulkan Jawaban?",
+                            "Pastikan semua soal sudah terisi sebelum mengumpulkan ujian.",
+                            "Ya, Kumpulkan",
+                            "Periksa Lagi"
                           );
                           if (confirmed) {
                             handleFinishExam();
@@ -828,7 +827,7 @@ function IndexExamPage() {
                         }}
                         className={`${btn} flex-1 bg-accent text-accent-foreground`}
                       >
-                        Selesai Ujian
+                        Kumpulkan Ujian
                       </button>
                     )}
                   </div>
@@ -845,9 +844,9 @@ function IndexExamPage() {
                   <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                 </svg>
               </div>
-              <h2 className="text-3xl font-bold">Ujian Telah Selesai!</h2>
+              <h2 className="text-3xl font-bold">Ujian Selesai</h2>
               <p className="text-muted-foreground">
-                Terima kasih, <b>{session?.studentName}</b>. Jawaban Anda telah tersimpan dengan aman di server.
+                Terima kasih, <b>{session?.studentName}</b>. Jawaban Anda telah tersimpan.
               </p>
 
               <div className="mx-auto flex h-32 w-32 items-center justify-center rounded-full bg-secondary text-4xl font-bold text-secondary-foreground shadow-pop font-display">
@@ -866,8 +865,8 @@ function IndexExamPage() {
                 ) : null}
                 <p className="text-muted-foreground text-xs">
                   {session?.final_score != null || session?.finalScore != null
-                    ? "Nilai akhir sudah dihitung secara otomatis."
-                    : "Terdapat soal esai yang akan dinilai oleh guru kelas. Nilai akhir akan diperbarui setelah dinilai."}
+                    ? "Nilai akhir telah dihitung otomatis."
+                    : "Soal esai akan dinilai oleh guru. Nilai akhir akan muncul setelah penilaian selesai."}
                 </p>
               </div>
 
@@ -879,7 +878,7 @@ function IndexExamPage() {
                     onClick={() => setShowFinishedReview(!showFinishedReview)}
                     className="inline-flex items-center gap-2 rounded-2xl border-2 border-primary bg-primary/10 px-5 py-2.5 text-sm font-bold text-primary transition hover:bg-primary/20 shadow-sm"
                   >
-                    <span>{showFinishedReview ? "Tutup Riwayat Soal" : " Lihat Riwayat Pengerjaan & Koreksi Soal"}</span>
+                    <span>{showFinishedReview ? "Tutup Riwayat Jawaban" : "Lihat Riwayat Jawaban"}</span>
                     <span>{showFinishedReview ? "▲" : "▼"}</span>
                   </button>
                 </div>
@@ -890,10 +889,10 @@ function IndexExamPage() {
                 <div className="text-left space-y-4 pt-4 border-t border-border">
                   <div className="flex items-center justify-between">
                     <h3 className="font-bold text-sm text-foreground">
-                      Riwayat Jawaban Anda ({questions.length} Butir Soal):
+                      Riwayat Jawaban ({questions.length} Soal)
                     </h3>
                     <span className="text-[11px] text-muted-foreground font-semibold">
-                      Mode Lihat Riwayat (Tidak Dapat Diubah)
+                      Hanya Baca
                     </span>
                   </div>
 

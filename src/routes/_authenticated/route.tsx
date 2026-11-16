@@ -96,8 +96,8 @@ function AuthenticatedLayout() {
       }
 
       await showSuccess(
-        "Sandi Berhasil Diubah",
-        "Kata sandi akun Anda telah diperbarui dengan aman. Selamat bertugas!"
+        "Sandi Diperbarui",
+        "Kata sandi baru berhasil disimpan."
       );
 
       setMustChange(false);
@@ -121,16 +121,16 @@ function AuthenticatedLayout() {
             </div>
 
             <div className="text-center space-y-1">
-              <h2 className="text-2xl font-bold tracking-tight">Wajib Ganti Kata Sandi</h2>
+              <h2 className="text-2xl font-bold tracking-tight">Ganti Kata Sandi</h2>
               <p className="text-xs text-muted-foreground">
-                Halo, <b>{profile?.full_name || user?.email}</b>. Demi keamanan akun, Anda diwajibkan mengganti kata sandi bawaan (default) sebelum mengakses dashboard.
+                Halo <b>{profile?.full_name || user?.email}</b>, silakan buat kata sandi baru untuk menggantikan kata sandi bawaan sebelum melanjutkan.
               </p>
             </div>
 
             <form onSubmit={handleChangePassword} className="space-y-4">
               <div>
                 <label className="block text-xs font-bold text-foreground mb-1">
-                  Kata Sandi Baru:
+                  Kata Sandi Baru
                 </label>
                 <input
                   type="password"
@@ -145,7 +145,7 @@ function AuthenticatedLayout() {
 
               <div>
                 <label className="block text-xs font-bold text-foreground mb-1">
-                  Ulangi Kata Sandi Baru:
+                  Ulangi Kata Sandi Baru
                 </label>
                 <input
                   type="password"
@@ -169,7 +169,7 @@ function AuthenticatedLayout() {
                 disabled={loading}
                 className="w-full rounded-2xl bg-primary px-6 py-3 font-bold text-primary-foreground shadow-pop disabled:opacity-50 hover:bg-primary/90 transition text-sm"
               >
-                {loading ? "Menyimpan Sandi..." : "Simpan Kata Sandi Baru & Lanjutkan"}
+                {loading ? "Menyimpan..." : "Simpan Kata Sandi"}
               </button>
             </form>
           </div>

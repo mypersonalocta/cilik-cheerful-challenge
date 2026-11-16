@@ -239,7 +239,7 @@ function NilaiPage() {
           </Link>
           <h1 className="text-2xl md:text-3xl font-bold mt-1">Rekap Nilai Siswa</h1>
           <p className="text-xs text-muted-foreground">
-            Periksa pekerjaan siswa, evaluasi jawaban salah/benar, nilai esai, dan export rekap ujian.
+            Periksa lembar jawaban siswa, nilai soal esai, dan unduh laporan hasil ujian.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -247,22 +247,22 @@ function NilaiPage() {
             onClick={handleExportClassPdf}
             disabled={exportingPdfClass}
             className="rounded-xl border-2 border-primary bg-primary/10 px-4 py-2.5 font-bold text-primary shadow-sm hover:bg-primary/20 transition disabled:opacity-60 flex items-center gap-1.5"
-            title="Download seluruh riwayat pekerjaan siswa kelas terpilih ke dalam format PDF"
+            title="Unduh seluruh lembar jawaban siswa kelas ini dalam format PDF"
           >
-            <span>{exportingPdfClass ? "Menyusun PDF..." : "Export PDF Kelas"}</span>
+            <span>{exportingPdfClass ? "Menyiapkan PDF..." : "Unduh PDF Kelas"}</span>
           </button>
           <button
             onClick={handleExportExcel}
             className="rounded-xl bg-emerald-600 px-4 py-2.5 font-bold text-white shadow-sm hover:bg-emerald-700 transition"
           >
-            Export Excel (.xlsx)
+            Unduh Excel (.xlsx)
           </button>
         </div>
       </div>
 
       {/* Filter Kelas & Status */}
       <section className="space-y-3 rounded-3xl border-2 border-border bg-card p-5 shadow-pop">
-        <h2 className="font-bold text-sm text-muted-foreground">Filter Berdasarkan Kelas:</h2>
+        <h2 className="font-bold text-sm text-muted-foreground">Pilih Kelas:</h2>
         <div className="flex flex-wrap gap-2">
           <button onClick={() => setSelectedClassId("all")} className={chip(selectedClassId === "all")}>
             Semua Kelas
@@ -274,13 +274,13 @@ function NilaiPage() {
           ))}
         </div>
 
-        <h2 className="font-bold text-sm text-muted-foreground pt-2">Status Nilai:</h2>
+        <h2 className="font-bold text-sm text-muted-foreground pt-2">Status Penilaian:</h2>
         <div className="grid grid-cols-2 gap-2">
           <button onClick={() => setFilterStatus("semua")} className={chip(filterStatus === "semua")}>
-            Semua Siswa Selesai
+            Semua Hasil
           </button>
           <button onClick={() => setFilterStatus("belum")} className={chip(filterStatus === "belum")}>
-            Perlu Dinilai (Ada Esai)
+            Perlu Dinilai (Esai)
           </button>
         </div>
       </section>
@@ -288,8 +288,8 @@ function NilaiPage() {
       {/* List Hasil Ujian & Penilaian */}
       <section className="space-y-4">
         <div className="flex items-center justify-between">
-          <h2 className="text-xl font-bold">Daftar Hasil Ujian ({sessions.length})</h2>
-          <span className="text-xs text-muted-foreground">Klik 'Lihat Detail Pekerjaan' untuk riwayat lengkap</span>
+          <h2 className="text-xl font-bold">Hasil Ujian ({sessions.length})</h2>
+          <span className="text-xs text-muted-foreground">Klik tombol riwayat untuk melihat rincian jawaban siswa</span>
         </div>
 
         {isLoading ? (
@@ -445,9 +445,9 @@ function SubmissionCard({ session, onSaved }: { session: any; onSaved: () => voi
         <div className="space-y-3 pt-3 border-t">
           <div className="flex items-center justify-between">
             <p className="text-sm font-bold text-amber-700 dark:text-amber-400">
-              ✏️ Penilaian Esai Murid ({essayQuestionIds.length} Soal):
+              Penilaian Esai Siswa ({essayQuestionIds.length} Soal)
             </p>
-            <span className="text-xs text-muted-foreground">Beri nilai 0 - 100 untuk tiap jawaban</span>
+            <span className="text-xs text-muted-foreground">Rentang nilai: 0 - 100</span>
           </div>
 
           {essayQuestionIds.map((qid, idx) => {
@@ -630,15 +630,15 @@ function FullHistoryViewer({
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
         <div className="flex items-center gap-3">
           <h3 className="font-bold text-sm text-foreground flex items-center gap-2">
-            <span>Riwayat Pengerjaan Siswa ({questions.length} Butir Soal)</span>
+            <span>Lembar Jawaban Siswa ({questions.length} Soal)</span>
           </h3>
           <button
             type="button"
             onClick={handleDownloadSinglePdf}
             className="rounded-lg border border-primary bg-primary/10 px-2.5 py-1 text-xs font-bold text-primary hover:bg-primary/20 transition flex items-center gap-1 shadow-xs cursor-pointer"
-            title="Download riwayat pekerjaan siswa ini dalam bentuk PDF"
+            title="Unduh lembar jawaban siswa ini dalam bentuk PDF"
           >
-            <span>Download PDF Siswa</span>
+            <span>Unduh PDF</span>
           </button>
         </div>
         <div className="flex items-center gap-2 text-xs">

@@ -810,8 +810,8 @@ function AdminDashboardPage() {
 
     if (roomConflict) {
       showError(
-        "Bentrok Ruangan Ujian!",
-        `Ruangan "${schedRoom.trim()}" sudah digunakan untuk ujian ${roomConflict.subjects?.name || "mapel lain"} (Kelas ${roomConflict.classes?.name || ""}) pada ${formatIdTimeRange(roomConflict.starts_at, roomConflict.ends_at)}. Sistem menolak karena 2 mapel tidak boleh dijadwalkan di ruangan dan jam yang sama.`
+        "Ruangan Sudah Terpakai",
+        `Ruangan "${schedRoom.trim()}" sudah dijadwalkan untuk ujian ${roomConflict.subjects?.name || "mata pelajaran lain"} (Kelas ${roomConflict.classes?.name || ""}) pada ${formatIdTimeRange(roomConflict.starts_at, roomConflict.ends_at)}.`
       );
       return;
     }
@@ -826,8 +826,8 @@ function AdminDashboardPage() {
 
     if (classConflict) {
       showError(
-        "Bentrok Jadwal Kelas!",
-        `Kelas ini sudah memiliki jadwal ujian ${classConflict.subjects?.name || "mapel lain"} pada jam tersebut. Satu kelas tidak dapat mengikuti 2 mata pelajaran pada jam yang sama.`
+        "Jadwal Kelas Bentrok",
+        `Kelas ini sudah memiliki jadwal ujian ${classConflict.subjects?.name || "mata pelajaran lain"} pada waktu tersebut.`
       );
       return;
     }
@@ -1505,9 +1505,9 @@ function AdminDashboardPage() {
       <header className="flex flex-wrap items-center justify-between gap-4 border-b pb-4">
         <div>
           <span className="inline-block rounded-full bg-destructive/10 text-destructive px-3 py-1 text-xs font-bold mb-1">
-            PANEL ADMINISTRATOR
+            ADMINISTRATOR
           </span>
-          <h1 className="text-2xl md:text-3xl font-bold">Pusat Kendali Ujian</h1>
+          <h1 className="text-2xl md:text-3xl font-bold">Pengaturan Ujian Sekolah</h1>
           <p className="text-xs text-muted-foreground">{user?.email}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -1526,7 +1526,7 @@ function AdminDashboardPage() {
             ) : null;
           })()}
           <button onClick={signOut} className="rounded-xl border-2 border-border bg-card px-3.5 py-2 text-xs font-semibold hover:bg-muted transition">
-            Keluar (Sign Out)
+            Keluar
           </button>
         </div>
       </header>
@@ -1534,11 +1534,11 @@ function AdminDashboardPage() {
       {/* Navigasi Tab Menu */}
       <div className="flex flex-wrap gap-2 border-b pb-3">
         {[
-          { id: "schedules", label: "Pemetaan Jadwal Ujian", desc: "Filter Kelas & Mapel" },
-          { id: "students", label: "Input & Pemetaan Murid", desc: "CRUD Siswa & Kelas" },
-          { id: "proctors", label: "Jadwal Pengawas", desc: "Penugasan & Filter Kelas" },
-          { id: "users", label: "Manajemen Pengguna", desc: "Filter Peran & CRUD Staf" },
-          { id: "questions", label: "Bank Semua Soal", desc: "CRUD Soal PG & Esai" },
+          { id: "schedules", label: "Jadwal Ujian", desc: "Atur waktu & ruang ujian" },
+          { id: "students", label: "Data Siswa", desc: "Daftar & kelas siswa" },
+          { id: "proctors", label: "Pengawas Ruangan", desc: "Penugasan pengawas" },
+          { id: "users", label: "Akun Guru & Staf", desc: "Kelola akun & kelas binaan" },
+          { id: "questions", label: "Bank Soal", desc: "Daftar seluruh soal ujian" },
         ].map((tab) => (
           <button
             key={tab.id}
@@ -1561,13 +1561,13 @@ function AdminDashboardPage() {
         <div className="grid gap-6 lg:grid-cols-3">
           {/* Form Buat Jadwal */}
           <div className="rounded-3xl border-2 border-border bg-card p-5 shadow-pop space-y-4">
-            <h2 className="text-lg font-bold">Buat Jadwal Ujian Baru</h2>
+            <h2 className="text-lg font-bold">Tambah Jadwal Ujian</h2>
             <p className="text-xs text-muted-foreground">
-              Petakan kelas dan mata pelajaran ke waktu ujian dan ruangan.
+              Atur kelas, mata pelajaran, waktu pelaksanaan, dan ruang ujian.
             </p>
             <form onSubmit={handleCreateSchedule} className="space-y-3">
               <label className="block text-xs font-semibold">
-                Pilih Kelas
+                Kelas
                 <select
                   required
                   value={schedClassId}
@@ -1591,7 +1591,7 @@ function AdminDashboardPage() {
                   onChange={(e) => setSchedSubjectId(e.target.value)}
                   className={input}
                 >
-                  <option value="">-- Pilih Mapel --</option>
+                  <option value="">-- Pilih Mata Pelajaran --</option>
                   {subjects.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.name}
@@ -1601,14 +1601,14 @@ function AdminDashboardPage() {
               </label>
 
               <IndonesianDateTimePicker
-                label="Waktu Mulai Ujian"
+                label="Waktu Mulai"
                 required
                 value={schedStartsAt}
                 onChange={setSchedStartsAt}
               />
 
               <IndonesianDateTimePicker
-                label="Waktu Berakhir Ujian"
+                label="Waktu Selesai"
                 required
                 value={schedEndsAt}
                 onChange={setSchedEndsAt}
@@ -1644,7 +1644,7 @@ function AdminDashboardPage() {
                 disabled={savingSched}
                 className={`${btn} w-full bg-primary text-primary-foreground`}
               >
-                {savingSched ? "Menyimpan…" : "Simpan & Petakan Jadwal"}
+                {savingSched ? "Menyimpan..." : "Simpan Jadwal"}
               </button>
             </form>
           </div>
@@ -1879,9 +1879,9 @@ function AdminDashboardPage() {
         <div className="grid gap-6 lg:grid-cols-3">
           {/* Form Tambah Siswa */}
           <div className="rounded-3xl border-2 border-border bg-card p-5 shadow-pop space-y-4">
-            <h2 className="text-lg font-bold">Input & Pemetaan Siswa</h2>
+            <h2 className="text-lg font-bold">Tambah / Pindah Kelas Siswa</h2>
             <p className="text-xs text-muted-foreground">
-              Ketikkan NIS. Jika siswa sudah ada, nama otomatis muncul untuk dipindahkan ke kelas tujuan.
+              Masukkan NIS siswa. Jika NIS sudah terdaftar, nama siswa akan otomatis muncul.
             </p>
             <form onSubmit={handleAddStudent} className="space-y-3">
               <div>
@@ -1899,7 +1899,7 @@ function AdminDashboardPage() {
                   />
                   {lookingUpNis && (
                     <span className="absolute right-3 top-3 text-[11px] text-muted-foreground animate-pulse font-medium">
-                      Mengecek...
+                      Memeriksa...
                     </span>
                   )}
                 </div>
@@ -1910,7 +1910,7 @@ function AdminDashboardPage() {
                   Nama Lengkap Siswa
                   {isExistingStudent && (
                     <span className="ml-2 inline-block rounded-full bg-emerald-500/10 text-emerald-600 px-2 py-0.5 text-[10px] font-bold">
-                      ✓ Ditemukan di Database
+                      Terdaftar
                     </span>
                   )}
                 </label>
@@ -1919,20 +1919,20 @@ function AdminDashboardPage() {
                   required
                   value={studentName}
                   onChange={(e) => setStudentName(e.target.value)}
-                  placeholder={lookingUpNis ? "Mencari nama..." : "Nama Lengkap Siswa"}
+                  placeholder={lookingUpNis ? "Mencari nama..." : "Nama lengkap siswa"}
                   className={`${input} ${isExistingStudent ? "bg-muted/40 font-semibold" : ""}`}
                 />
               </div>
 
               <label className="block text-xs font-semibold">
-                Pilih Kelas Siswa
+                Kelas
                 <select
                   required
                   value={studentClassId}
                   onChange={(e) => setStudentClassId(e.target.value)}
                   className={input}
                 >
-                  <option value="">-- Pilih Kelas Siswa --</option>
+                  <option value="">-- Pilih Kelas --</option>
                   {classes.map((c) => (
                     <option key={c.id} value={c.id}>
                       Kelas {c.name}
@@ -1947,10 +1947,10 @@ function AdminDashboardPage() {
                 className={`${btn} w-full bg-primary text-primary-foreground`}
               >
                 {savingStudent
-                  ? "Menyimpan…"
+                  ? "Menyimpan..."
                   : isExistingStudent
-                    ? "Simpan & Petakan Kelas"
-                    : "Daftarkan Siswa Baru"}
+                    ? "Simpan Kelas Siswa"
+                    : "Tambah Siswa"}
               </button>
             </form>
 
@@ -1961,7 +1961,7 @@ function AdminDashboardPage() {
                 onClick={() => setShowBulkStudentModal(true)}
                 className="w-full flex items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-primary/50 bg-primary/5 hover:bg-primary/10 px-4 py-2.5 text-xs font-bold text-primary transition active:scale-[0.98]"
               >
-                <span>Import Banyak Siswa (.txt)</span>
+                <span>Impor Data Siswa (.txt / .csv)</span>
               </button>
               <p className="text-[11px] text-muted-foreground text-center mt-1.5">
                 Format: <code>nis,nama,kelas</code>
@@ -2158,7 +2158,7 @@ function AdminDashboardPage() {
                   htmlFor="bulk-student-file-input"
                   className="cursor-pointer inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground shadow-sm hover:bg-primary/90 transition"
                 >
-                  <span>📁 Pilih File .txt / .csv</span>
+                  <span>Pilih Berkas (.txt / .csv)</span>
                 </label>
                 <span className="block text-[11px] text-muted-foreground mt-1.5">
                   atau paste teks langsung pada kotak di bawah
@@ -2278,11 +2278,11 @@ function AdminDashboardPage() {
           <div className="rounded-3xl border-2 border-border bg-card p-5 shadow-pop space-y-4">
             <h2 className="text-lg font-bold">Tugaskan Pengawas Ruangan</h2>
             <p className="text-xs text-muted-foreground">
-              Petakan petugas pengawas (guru atau pegawai) ke jadwal ujian yang aktif.
+              Pilih jadwal ujian dan petugas pengawas yang akan berjaga.
             </p>
             <form onSubmit={handleAssignProctor} className="space-y-3">
               <label className="block text-xs font-semibold">
-                Pilih Jadwal Ruangan Ujian
+                Jadwal Ujian
                 <select
                   required
                   value={assignScheduleId}
@@ -2299,7 +2299,7 @@ function AdminDashboardPage() {
               </label>
 
               <label className="block text-xs font-semibold">
-                Pilih Petugas Pengawas
+                Petugas Pengawas
                 <select
                   required
                   value={assignProctorId}
@@ -2320,7 +2320,7 @@ function AdminDashboardPage() {
                 disabled={assigning}
                 className={`${btn} w-full bg-primary text-primary-foreground`}
               >
-                {assigning ? "Menugaskan…" : "Tugaskan ke Ruangan"}
+                {assigning ? "Menyimpan..." : "Simpan Penugasan"}
               </button>
             </form>
           </div>
@@ -3036,14 +3036,14 @@ function AdminDashboardPage() {
                 className="rounded-xl border border-input bg-background px-3 py-1.5 text-xs outline-none"
               >
                 <option value="all">Semua Jenis Soal</option>
-                <option value="pg">Pilihan Ganda Saja</option>
-                <option value="mc">Multiple Choice Saja</option>
-                <option value="esai">Esai Saja</option>
+                <option value="pg">Pilihan Ganda</option>
+                <option value="mc">Pilihan Ganda Kompleks</option>
+                <option value="esai">Esai</option>
               </select>
 
               <input
                 type="text"
-                placeholder="Cari teks pertanyaan..."
+                placeholder="Cari pertanyaan..."
                 value={questionSearch}
                 onChange={(e) => setQuestionSearch(e.target.value)}
                 className="rounded-xl border border-input bg-background px-3 py-1.5 text-xs outline-none min-w-[150px]"
@@ -3059,13 +3059,13 @@ function AdminDashboardPage() {
                 }}
                 className={`${btn} bg-emerald-600 text-white hover:bg-emerald-700`}
               >
-                Unggah File Soal (Word/PDF)
+                Impor Soal (Word / PDF)
               </button>
               <button
                 onClick={() => setIsAddingQuestion(true)}
                 className={`${btn} bg-primary text-primary-foreground`}
               >
-                + Tambah Soal Manual
+                + Tambah Soal
               </button>
             </div>
           </div>
@@ -3175,9 +3175,9 @@ function AdminDashboardPage() {
           <div className="w-full max-w-2xl rounded-3xl border-2 border-border bg-card p-6 shadow-pop space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b pb-3">
               <div>
-                <h2 className="text-lg font-bold">Unggah & Ekstrak Soal Otomatis</h2>
+                <h2 className="text-lg font-bold">Impor Soal dari Dokumen</h2>
                 <p className="text-xs text-muted-foreground">
-                  Gunakan AI untuk mengekstrak soal dari dokumen Word (.docx) atau PDF (.pdf) langsung ke bank soal.
+                  Unggah dokumen Word (.docx) atau PDF (.pdf) untuk mengekstrak soal dan menyimpannya ke bank soal.
                 </p>
               </div>
               <button
@@ -3293,7 +3293,7 @@ function AdminDashboardPage() {
                     className={`flex-1 rounded-xl py-2 text-xs font-bold border-2 transition ${newQKind === "pg" ? "border-primary bg-primary text-primary-foreground" : "border-border"
                       }`}
                   >
-                    Pilihan Ganda (Tunggal)
+                    Pilihan Ganda
                   </button>
                   <button
                     type="button"
@@ -3301,7 +3301,7 @@ function AdminDashboardPage() {
                     className={`flex-1 rounded-xl py-2 text-xs font-bold border-2 transition ${newQKind === "mc" ? "border-primary bg-primary text-primary-foreground" : "border-border"
                       }`}
                   >
-                    Multiple Choice (Banyak)
+                    Pilihan Ganda Kompleks
                   </button>
                   <button
                     type="button"
@@ -3472,7 +3472,7 @@ function AdminDashboardPage() {
                     className={`flex-1 rounded-xl py-2 text-xs font-bold border-2 transition ${editQKind === "pg" ? "border-primary bg-primary text-primary-foreground" : "border-border"
                       }`}
                   >
-                    Pilihan Ganda (Tunggal)
+                    Pilihan Ganda
                   </button>
                   <button
                     type="button"
@@ -3480,7 +3480,7 @@ function AdminDashboardPage() {
                     className={`flex-1 rounded-xl py-2 text-xs font-bold border-2 transition ${editQKind === "mc" ? "border-primary bg-primary text-primary-foreground" : "border-border"
                       }`}
                   >
-                    Multiple Choice (Banyak)
+                    Pilihan Ganda Kompleks
                   </button>
                   <button
                     type="button"

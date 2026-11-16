@@ -546,11 +546,11 @@ function GuruPage() {
             {matchedSchedule ? (
               <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-600 dark:text-emerald-400">
                 <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-                Jadwal Ujian Tersedia: {formatIdTimeRange(matchedSchedule.starts_at, matchedSchedule.ends_at)} (Ruang: {matchedSchedule.room || "-"})
+                Jadwal Ujian: {formatIdTimeRange(matchedSchedule.starts_at, matchedSchedule.ends_at)} (Ruang: {matchedSchedule.room || "-"})
               </span>
             ) : (
-              <span className="text-muted-foreground italic">
-                ℹ️ Jadwal ujian belum dijadwalkan oleh admin (soal tetap aman disimpan di bank soal).
+              <span className="text-muted-foreground">
+                Belum ada jadwal ujian untuk kelas ini (soal tetap tersimpan di bank soal).
               </span>
             )}
           </div>
@@ -577,10 +577,10 @@ function GuruPage() {
 
           <div className="grid grid-cols-3 gap-2">
             <button type="button" onClick={() => setKind("pg")} className={chip(kind === "pg")}>
-              Pilihan Ganda (Tunggal)
+              Pilihan Ganda
             </button>
             <button type="button" onClick={() => setKind("mc")} className={chip(kind === "mc")}>
-              Multiple Choice (Banyak)
+              Pilihan Ganda Kompleks
             </button>
             <button type="button" onClick={() => setKind("esai")} className={chip(kind === "esai")}>
               Esai / Uraian
@@ -594,7 +594,7 @@ function GuruPage() {
               required
               value={qText}
               onChange={(e) => setQText(e.target.value)}
-              placeholder="Tuliskan teks pertanyaan soal…"
+              placeholder="Tulis pertanyaan soal di sini..."
               className={input}
             />
           </label>
@@ -607,14 +607,14 @@ function GuruPage() {
 
           {kind === "esai" ? (
             <p className="text-sm text-muted-foreground bg-muted p-3.5 rounded-2xl">
-              Jawaban esai murid akan Anda periksa dan beri nilai di halaman <b>Rekap Nilai</b>.
+              Jawaban esai siswa diperiksa dan dinilai melalui menu <b>Rekap Nilai</b>.
             </p>
           ) : (
             <div className="space-y-2">
               <p className="text-sm text-muted-foreground">
                 {kind === "mc"
-                  ? "Pilih satu atau lebih kotak centang (✓) sebagai kunci jawaban Multiple Choice:"
-                  : "Klik tombol lingkaran huruf untuk menentukan kunci jawaban yang benar:"}
+                  ? "Centang kotak di sebelah kiri untuk memilih kunci jawaban yang benar (bisa lebih dari satu):"
+                  : "Klik huruf di sebelah kiri untuk memilih kunci jawaban yang benar:"}
               </p>
               {opts.map((opt, i) => {
                 const isSelected = kind === "pg" ? answer === i : answers.includes(i);
@@ -668,7 +668,7 @@ function GuruPage() {
             disabled={saving}
             className="w-full rounded-2xl bg-accent px-6 py-3.5 font-bold text-accent-foreground shadow-pop disabled:opacity-60 transition active:translate-y-0.5"
           >
-            {saving ? "Menyimpan Soal…" : "+ Simpan Soal Baru"}
+            {saving ? "Menyimpan..." : "Simpan Soal"}
           </button>
         </form>
       )}
@@ -683,21 +683,21 @@ function GuruPage() {
 
         {/* Filter Bar */}
         <div className="flex flex-wrap items-center gap-2 rounded-2xl border-2 border-border bg-card p-3 text-xs shadow-sm">
-          <span className="font-bold">Filter Jenis:</span>
+          <span className="font-bold">Jenis Soal:</span>
           <select
             value={filterKind}
             onChange={(e) => setFilterKind(e.target.value as any)}
             className="rounded-xl border border-input bg-background px-3 py-1.5 text-xs outline-none"
           >
-            <option value="all">Semua Jenis Soal</option>
-            <option value="pg">Pilihan Ganda (Tunggal)</option>
-            <option value="mc">Multiple Choice (Banyak)</option>
-            <option value="esai">Esai Saja</option>
+            <option value="all">Semua Jenis</option>
+            <option value="pg">Pilihan Ganda</option>
+            <option value="mc">Pilihan Ganda Kompleks</option>
+            <option value="esai">Esai</option>
           </select>
 
           <input
             type="text"
-            placeholder="Cari teks pertanyaan..."
+            placeholder="Cari pertanyaan..."
             value={searchQuestion}
             onChange={(e) => setSearchQuestion(e.target.value)}
             className="flex-1 rounded-xl border border-input bg-background px-3 py-1.5 text-xs outline-none min-w-[150px]"
@@ -705,12 +705,12 @@ function GuruPage() {
         </div>
 
         {isLoading ? (
-          <p className="text-muted-foreground text-sm">Memuat soal…</p>
+          <p className="text-muted-foreground text-sm">Memuat soal...</p>
         ) : filteredQuestions.length === 0 ? (
           <div className="rounded-2xl bg-muted p-6 text-center text-muted-foreground text-sm">
             {questionList.length === 0
-              ? `Belum ada soal untuk Kelas ${activeClass?.name} pada mata pelajaran ini. Silakan unggah file Word atau tambahkan manual di atas.`
-              : "Tidak ada soal yang cocok dengan filter atau pencarian."}
+              ? `Belum ada soal untuk Kelas ${activeClass?.name} pada mata pelajaran ini.`
+              : "Tidak ada soal yang sesuai dengan pencarian."}
           </div>
         ) : (
           filteredQuestions.map((it: any, n: number) => (
@@ -825,14 +825,14 @@ function GuruPage() {
                   onClick={() => setEditQKind("pg")}
                   className={chip(editQKind === "pg")}
                 >
-                  Pilihan Ganda (Tunggal)
+                  Pilihan Ganda
                 </button>
                 <button
                   type="button"
                   onClick={() => setEditQKind("mc")}
                   className={chip(editQKind === "mc")}
                 >
-                  Multiple Choice (Banyak)
+                  Pilihan Ganda Kompleks
                 </button>
                 <button
                   type="button"
@@ -864,8 +864,8 @@ function GuruPage() {
                 <div className="space-y-2 pt-1 border-t">
                   <span className="text-xs font-bold block">
                     {editQKind === "mc"
-                      ? "Pilih satu atau lebih kotak centang (✓) sebagai kunci jawaban Multiple Choice:"
-                      : "Klik huruf lingkaran untuk mengganti kunci jawaban yang benar:"}
+                      ? "Centang kotak di sebelah kiri untuk memilih kunci jawaban yang benar:"
+                      : "Klik huruf di sebelah kiri untuk mengganti kunci jawaban yang benar:"}
                   </span>
                   {["A", "B", "C", "D"].map((label, idx) => {
                     const isSelected =

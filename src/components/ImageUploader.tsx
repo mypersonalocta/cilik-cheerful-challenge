@@ -149,7 +149,7 @@ export function ImageUploader({
             title={label}
           >
             {uploading ? (
-              <span className="animate-spin">⏳</span>
+              <span className="h-3.5 w-3.5 rounded-full border-2 border-primary border-t-transparent animate-spin" />
             ) : (
               <>
                 <svg className="w-4 h-4 text-primary" fill="none" viewBox="0 0 24 24" strokeWidth="2" stroke="currentColor">
@@ -205,7 +205,8 @@ export function ImageUploader({
         >
           {uploading ? (
             <span className="flex items-center gap-2">
-              <span className="animate-spin">⏳</span> Memproses gambar…
+              <span className="h-3.5 w-3.5 rounded-full border-2 border-primary border-t-transparent animate-spin" />
+              Memproses gambar...
             </span>
           ) : (
             <span className="flex items-center gap-2">
