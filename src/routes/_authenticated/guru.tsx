@@ -207,7 +207,7 @@ function GuruPage() {
       return map;
     },
   });
-  const essayEnabled = appSettings.essay_enabled !== false;
+  const essayEnabled = appSettings["essay_enabled"] !== false;
 
   // Form State Tambah Manual
   const [kind, setKind] = useState<"pg" | "esai" | "mc" | "kategori">("pg");

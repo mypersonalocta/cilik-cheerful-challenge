@@ -136,7 +136,7 @@ function AdminDashboardPage() {
       return map;
     },
   });
-  const essayEnabled = appSettings.essay_enabled !== false;
+  const essayEnabled = appSettings["essay_enabled"] !== false;
 
   const handleToggleEssay = async (enabled: boolean) => {
     const { error } = await supabase
