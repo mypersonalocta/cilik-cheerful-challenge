@@ -63,6 +63,7 @@ function IndexExamPage() {
   const [unlockTokenInput, setUnlockTokenInput] = useState("");
   const [unlockError, setUnlockError] = useState<string | null>(null);
   const [unlockLoading, setUnlockLoading] = useState(false);
+  const [needsFullscreenReenter, setNeedsFullscreenReenter] = useState(false);
 
   // Warning Dialog
   const [warningOpen, setWarningOpen] = useState(false);
@@ -172,7 +173,10 @@ function IndexExamPage() {
     };
 
     const handleFullscreenChange = () => {
-      if (!document.fullscreenElement && !isLocked && !isFinishingRef.current) {
+      if (document.fullscreenElement) {
+        setNeedsFullscreenReenter(false);
+      } else if (!isLocked && !isFinishingRef.current) {
+        setNeedsFullscreenReenter(true);
         reportViolation("Mencoba keluar dari mode Layar Penuh (Full Screen)");
       }
     };
@@ -249,6 +253,7 @@ function IndexExamPage() {
             setWarningOpen(false);
             setUnlockTokenInput("");
             setUnlockError(null);
+            setNeedsFullscreenReenter(true);
             requestFullscreen();
 
             if (!isUnlockedAlertShownRef.current) {
@@ -283,6 +288,7 @@ function IndexExamPage() {
           setWarningOpen(false);
           setUnlockTokenInput("");
           setUnlockError(null);
+          setNeedsFullscreenReenter(true);
           requestFullscreen();
 
           if (!isUnlockedAlertShownRef.current) {
@@ -373,6 +379,11 @@ function IndexExamPage() {
     setIsLocked(false);
     setUnlockTokenInput("");
     await requestFullscreen();
+    if (!document.fullscreenElement) {
+      setNeedsFullscreenReenter(true);
+    } else {
+      setNeedsFullscreenReenter(false);
+    }
   };
 
   // Selesai Ujian
@@ -615,6 +626,34 @@ function IndexExamPage() {
           {/* STEP 3: HALAMAN PENGERJAAN SOAL */}
           {step === "exam" && session && (
             <div>
+              {/* MODAL WAJIB LAYAR PENUH SETELAH BUKA KUNCI */}
+              {!isLocked && needsFullscreenReenter && !document.fullscreenElement && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/95 backdrop-blur-md p-4">
+                  <div className="max-w-md w-full rounded-3xl border-4 border-primary bg-card p-6 shadow-pop text-center space-y-4 animate-in fade-in zoom-in-95">
+                    <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-primary/10 text-primary">
+                      <svg className="w-10 h-10" fill="none" viewBox="0 0 24 24" strokeWidth="2" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75h-4.5m4.5 0v4.5m0-4.5L15 9m5.25 11.25h-4.5m4.5 0v-4.5m0 4.5L15 15" />
+                      </svg>
+                    </div>
+                    <h2 className="text-2xl font-bold text-foreground">Kembali ke Layar Penuh</h2>
+                    <p className="text-sm text-muted-foreground">
+                      Kunci ujian telah dibuka. Anda wajib kembali ke mode Layar Penuh (Full Screen) untuk melanjutkan pengerjaan soal.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await requestFullscreen();
+                        if (document.fullscreenElement) {
+                          setNeedsFullscreenReenter(false);
+                        }
+                      }}
+                      className="w-full py-3 px-6 rounded-2xl bg-primary text-primary-foreground font-bold shadow-md hover:opacity-90 transition-all cursor-pointer"
+                    >
+                      Masuk ke Layar Penuh & Lanjutkan
+                    </button>
+                  </div>
+                </div>
+              )}
               {/* MODAL / LAYAR TERKUNCI (PENALTI KECURANGAN) */}
               {isLocked ? (
                 <div className="rounded-3xl border-4 border-destructive bg-card p-6 shadow-pop text-center space-y-4 my-8">
