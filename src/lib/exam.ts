@@ -10,6 +10,31 @@ export type Question = {
   categories?: string[];
 };
 
+export type QuestionKind = "pg" | "mc" | "kategori" | "esai";
+
+export const QUESTION_KIND_ORDER: Record<string, number> = {
+  pg: 1,
+  mc: 2,
+  kategori: 3,
+  esai: 4,
+};
+
+export function getQuestionKindOrder(kind?: string | null): number {
+  if (!kind) return 99;
+  return QUESTION_KIND_ORDER[kind] ?? 99;
+}
+
+export function sortQuestionsByKind<T extends { kind?: any }>(questions: T[]): T[] {
+  return [...questions].sort((a, b) => {
+    const orderA = getQuestionKindOrder(a.kind);
+    const orderB = getQuestionKindOrder(b.kind);
+    if (orderA !== orderB) {
+      return orderA - orderB;
+    }
+    return 0;
+  });
+}
+
 /** Skor 0–100 dari jawaban (null = kosong). */
 export function score(questions: Question[], answers: (number | null)[]) {
   const mc = questions.map((q, i) => ({ q, a: answers[i] })).filter((x) => x.q.kind !== "esai");

@@ -6,6 +6,7 @@ import { WordImport } from "@/components/WordImport";
 import { ImageUploader } from "@/components/ImageUploader";
 import { showSuccess, showError, showWarning, showDeleteConfirm } from "@/lib/swal";
 import { formatIdDate, formatIdTimeRange } from "@/lib/date-format";
+import { sortQuestionsByKind } from "@/lib/exam";
 
 export const Route = createFileRoute("/_authenticated/guru")({
   beforeLoad: async ({ context }: any) => {
@@ -262,12 +263,13 @@ function GuruPage() {
   });
 
   const filteredQuestions = useMemo(() => {
-    return questionList.filter((it: any) => {
+    const list = questionList.filter((it: any) => {
       const matchKind = filterKind === "all" || it.kind === filterKind;
       const s = searchQuestion.trim().toLowerCase();
       const matchSearch = !s || it.question?.toLowerCase().includes(s);
       return matchKind && matchSearch;
     });
+    return sortQuestionsByKind(list);
   }, [questionList, filterKind, searchQuestion]);
 
   // Simpan Soal Manual (Create)

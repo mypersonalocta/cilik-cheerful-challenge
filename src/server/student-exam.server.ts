@@ -43,14 +43,30 @@ function shuffle<T>(arr: T[]): T[] {
   return a;
 }
 
-/** Kelompokkan soal per jenis, acak urutan kelompok, lalu acak soal dalam tiap kelompok. */
+const QUESTION_KIND_ORDER: Record<string, number> = {
+  pg: 1,
+  mc: 2,
+  kategori: 3,
+  esai: 4,
+};
+
+/** Kelompokkan soal per jenis terurut (pg -> mc -> kategori -> esai), lalu acak butir soal dalam masing-masing jenis. */
 function shuffleByKind(list: { id: string; kind: string }[]): string[] {
   const groups = new Map<string, string[]>();
   for (const q of list) {
     if (!groups.has(q.kind)) groups.set(q.kind, []);
     groups.get(q.kind)!.push(q.id);
   }
-  return shuffle([...groups.values()]).flatMap((ids) => shuffle(ids));
+
+  // Ambil jenis soal yang ada lalu urutkan sesuai urutan standar: pg, mc, kategori, esai
+  const sortedKinds = [...groups.keys()].sort((a, b) => {
+    const orderA = QUESTION_KIND_ORDER[a] ?? 99;
+    const orderB = QUESTION_KIND_ORDER[b] ?? 99;
+    return orderA - orderB;
+  });
+
+  // Di tiap jenis soal, acak urutan soalnya, tetapi urutan kelompok jenis tetap teratur
+  return sortedKinds.flatMap((kind) => shuffle(groups.get(kind)!));
 }
 
 /**

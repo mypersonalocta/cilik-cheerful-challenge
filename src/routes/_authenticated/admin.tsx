@@ -13,6 +13,7 @@ import {
   showDeleteConfirm,
 } from "@/lib/swal";
 import { formatIdDate, formatIdTime, formatIdDateTime, formatIdTimeRange } from "@/lib/date-format";
+import { sortQuestionsByKind } from "@/lib/exam";
 
 export const Route = createFileRoute("/_authenticated/admin")({
   beforeLoad: async ({ context }: any) => {
@@ -1294,12 +1295,13 @@ function AdminDashboardPage() {
   });
 
   const filteredQuestions = useMemo(() => {
-    return allQuestions.filter((q: any) => {
+    const list = allQuestions.filter((q: any) => {
       const matchKind = filterQuestionKind === "all" || q.kind === filterQuestionKind;
       const s = questionSearch.trim().toLowerCase();
       const matchSearch = !s || q.question?.toLowerCase().includes(s);
       return matchKind && matchSearch;
     });
+    return sortQuestionsByKind(list);
   }, [allQuestions, filterQuestionKind, questionSearch]);
 
   // Form Tambah Soal & Unggah File
