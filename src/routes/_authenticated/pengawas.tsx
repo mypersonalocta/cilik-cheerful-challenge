@@ -215,7 +215,7 @@ function PengawasPage() {
     );
     if (!confirmed) return;
     try {
-      const { error } = await supabase.rpc("proctor_unlock", { p_session: sessionId });
+      const { error } = await (supabase.rpc as any)("proctor_unlock", { p_session: sessionId });
       if (error) throw error;
       showSuccess("Ujian Terbuka", `Kunci ujian siswa ${studentName} berhasil dibuka.`);
       qc.invalidateQueries({ queryKey: ["pengawas-sessions", currentSchedule?.id] });
