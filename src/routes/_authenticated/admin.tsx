@@ -394,17 +394,16 @@ function AdminDashboardPage() {
     const timer = setTimeout(async () => {
       setLookingUpNis(true);
       try {
-        const { data, error } = await supabase
-          .from("students")
+        const { data, error } = await (supabase.from("students") as any)
           .select("id, name, class_id")
           .eq("nis", trimmedNis)
           .maybeSingle();
 
         if (!error && data) {
-          setStudentName(data.name);
+          setStudentName((data as any).name);
           setIsExistingStudent(true);
-          if (data.class_id && !studentClassId) {
-            setStudentClassId(data.class_id);
+          if ((data as any).class_id && !studentClassId) {
+            setStudentClassId((data as any).class_id);
           }
         } else {
           setIsExistingStudent(false);
