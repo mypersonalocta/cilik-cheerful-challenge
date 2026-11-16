@@ -67,7 +67,7 @@ export async function processImageFile(file: File): Promise<string> {
 }
 
 interface ImageUploaderProps {
-  value?: string | null;
+  value?: string | null | undefined;
   onChange: (url: string | null) => void;
   label?: string;
   compact?: boolean;

@@ -3655,7 +3655,7 @@ function AdminDashboardPage() {
                         />
                         <ImageUploader
                           compact
-                          value={newQOptionImages[idx]}
+                          value={newQOptionImages[idx] ?? null}
                           onChange={(url) => {
                             const updated = [...newQOptionImages];
                             updated[idx] = url;
@@ -3934,7 +3934,7 @@ function AdminDashboardPage() {
                         />
                         <ImageUploader
                           compact
-                          value={editQOptionImages[idx]}
+                          value={editQOptionImages[idx] ?? null}
                           onChange={(url) => {
                             const updated = [...editQOptionImages];
                             updated[idx] = url;
