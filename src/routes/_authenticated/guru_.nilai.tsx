@@ -62,6 +62,24 @@ function NilaiPage() {
     },
   });
 
+  // Pengaturan Global Aplikasi (Cek apakah soal esai diaktifkan atau dinonaktifkan)
+  const { data: appSettings = {} } = useQuery({
+    queryKey: ["app_settings"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("app_settings").select("*");
+      if (error) {
+        console.warn("app_settings query error:", error);
+        return { essay_enabled: true };
+      }
+      const map: Record<string, any> = {};
+      (data || []).forEach((row: any) => {
+        map[row.key] = row.value;
+      });
+      return map;
+    },
+  });
+  const essayEnabled = appSettings["essay_enabled"] !== false;
+
   const isSubjectTeacher = profile?.teacher_type === "bidang";
   const assignedClasses = useMemo(() => {
     if (isSubjectTeacher) {
@@ -132,7 +150,11 @@ function NilaiPage() {
         const student = s.students;
         const sched = s.exam_schedules;
         const mcPercent = s.mc_total ? Math.round((s.mc_correct / s.mc_total) * 100) : 0;
-        const statusPenilaian = s.final_score != null ? "Selesai Dinilai" : "Menunggu Penilaian Esai";
+        const statusPenilaian = s.final_score != null
+          ? "Selesai Dinilai"
+          : essayEnabled
+            ? "Menunggu Penilaian Esai"
+            : "Selesai";
         const waktu = formatIdDateTime(s.finished_at);
 
         return {
@@ -240,7 +262,9 @@ function NilaiPage() {
           </Link>
           <h1 className="text-2xl md:text-3xl font-bold mt-1">Rekap Nilai Siswa</h1>
           <p className="text-xs text-muted-foreground">
-            Periksa lembar jawaban siswa, nilai soal esai, dan unduh laporan hasil ujian.
+            {essayEnabled
+              ? "Periksa lembar jawaban siswa, nilai soal esai, dan unduh laporan hasil ujian."
+              : "Periksa lembar jawaban siswa dan unduh laporan hasil ujian."}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -275,15 +299,19 @@ function NilaiPage() {
           ))}
         </div>
 
-        <h2 className="font-bold text-sm text-muted-foreground pt-2">Status Penilaian:</h2>
-        <div className="grid grid-cols-2 gap-2">
-          <button onClick={() => setFilterStatus("semua")} className={chip(filterStatus === "semua")}>
-            Semua Hasil
-          </button>
-          <button onClick={() => setFilterStatus("belum")} className={chip(filterStatus === "belum")}>
-            Perlu Dinilai (Esai)
-          </button>
-        </div>
+        {essayEnabled && (
+          <>
+            <h2 className="font-bold text-sm text-muted-foreground pt-2">Status Penilaian:</h2>
+            <div className="grid grid-cols-2 gap-2">
+              <button onClick={() => setFilterStatus("semua")} className={chip(filterStatus === "semua")}>
+                Semua Hasil
+              </button>
+              <button onClick={() => setFilterStatus("belum")} className={chip(filterStatus === "belum")}>
+                Perlu Dinilai (Esai)
+              </button>
+            </div>
+          </>
+        )}
       </section>
 
       {/* List Hasil Ujian & Penilaian */}
@@ -304,6 +332,7 @@ function NilaiPage() {
             <SubmissionCard
               key={sess.id}
               session={sess}
+              essayEnabled={essayEnabled}
               onSaved={() => qc.invalidateQueries({ queryKey: ["submissions-guru"] })}
             />
           ))
@@ -313,14 +342,22 @@ function NilaiPage() {
   );
 }
 
-function SubmissionCard({ session, onSaved }: { session: any; onSaved: () => void }) {
+function SubmissionCard({
+  session,
+  essayEnabled,
+  onSaved,
+}: {
+  session: any;
+  essayEnabled: boolean;
+  onSaved: () => void;
+}) {
   const student = session.students;
   const sched = session.exam_schedules;
   const essayScores = (session.essay_scores as Record<string, number | null>) || {};
 
-  // Ambil daftar ID soal esai
+  // Ambil daftar ID soal esai (hanya relevan jika fitur esai aktif secara sistem)
   const essayQuestionIds = Object.keys(essayScores);
-  const hasEssay = essayQuestionIds.length > 0;
+  const hasEssay = essayEnabled && essayQuestionIds.length > 0;
 
   // State Accordion untuk melihat detail pekerjaan lengkap siswa
   const [showFullHistory, setShowFullHistory] = useState(false);
