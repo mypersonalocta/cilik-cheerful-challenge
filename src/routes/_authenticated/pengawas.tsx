@@ -348,7 +348,7 @@ function PengawasPage() {
           // Jika classStudents ada, tampilkan semua siswa kelas tersebut. Jika ada sesi di luar classStudents, ikutkan juga.
           const displayedStudentIds = new Set<string>();
           const combinedList: Array<{
-            student: { id: string; nis: string; name: string };
+            student: { id: string; nis: string; name: string; is_active?: boolean };
             session: any | null;
           }> = [];
 
