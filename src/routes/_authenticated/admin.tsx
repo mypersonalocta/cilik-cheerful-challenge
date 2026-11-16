@@ -962,8 +962,7 @@ function AdminDashboardPage() {
 
     setUpdatingSched(true);
 
-    const { error } = await supabase
-      .from("exam_schedules")
+    const { error } = await (supabase.from("exam_schedules") as any)
       .update({
         class_id: editSchedClassId,
         subject_id: editSchedSubjectId,
