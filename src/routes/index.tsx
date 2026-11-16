@@ -657,6 +657,11 @@ function IndexExamPage() {
                   {/* Top Bar Ujian */}
                   <div className="flex items-center justify-between border-b pb-4">
                     <div>
+                      {currentQuestion && (
+                        <span className="mb-1 inline-block rounded-full bg-accent px-3 py-1 text-xs font-bold uppercase tracking-wide text-accent-foreground">
+                          {{ pg: "Pilihan Ganda", mc: "Multiple Choice", esai: "Esai", kategori: "Kategori" }[currentQuestion.kind as string] ?? "Soal"}
+                        </span>
+                      )}
                       <h2 className="text-xl font-bold">
                         Soal {currentIdx + 1} dari {questions.length}
                       </h2>

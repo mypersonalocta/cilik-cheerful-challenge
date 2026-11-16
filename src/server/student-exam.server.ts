@@ -34,6 +34,25 @@ export interface StudentExamSessionInfo {
   }[];
 }
 
+function shuffle<T>(arr: T[]): T[] {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = crypto.randomInt(i + 1);
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+/** Kelompokkan soal per jenis, acak urutan kelompok, lalu acak soal dalam tiap kelompok. */
+function shuffleByKind(list: { id: string; kind: string }[]): string[] {
+  const groups = new Map<string, string[]>();
+  for (const q of list) {
+    if (!groups.has(q.kind)) groups.set(q.kind, []);
+    groups.get(q.kind)!.push(q.id);
+  }
+  return shuffle([...groups.values()]).flatMap((ids) => shuffle(ids));
+}
+
 /**
  * Validasi login siswa: NIS & Token Sesi Ujian
  * Siswa otomatis dipetakan ke jadwal yang aktif pada waktu saat ini
@@ -134,12 +153,14 @@ export async function loginStudentWithNisAndToken(
     // Ambil semua soal untuk kelas dan mapel ini
     const { data: qList } = await admin
       .from("questions")
-      .select("id")
+      .select("id, kind")
       .eq("class_id", student.class_id)
       .eq("subject_id", activeSchedule.subject_id)
       .order("created_at");
 
-    const questionIds = (qList ?? []).map((q) => q.id);
+    // Acak urutan jenis soal, lalu acak urutan soal di dalam tiap jenis.
+    // Urutan disimpan di question_ids sehingga tetap konsisten bila siswa login ulang.
+    const questionIds = shuffleByKind(qList ?? []);
     const deadline = new Date(Date.now() + activeSchedule.duration_minutes * 60 * 1000).toISOString();
 
     const { data: newSession, error: createErr } = await admin
