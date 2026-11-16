@@ -38,7 +38,7 @@ function NilaiPage() {
   const qc = useQueryClient();
 
   // 1. Ambil daftar kelas untuk dropdown filter
-  const { data: allClasses = [] } = useQuery({
+  const { data: allClasses = [] } = useQuery<any[]>({
     queryKey: ["classes"],
     queryFn: async () => {
       const { data } = await supabase.from("classes").select("*").order("grade").order("section");
@@ -47,7 +47,7 @@ function NilaiPage() {
   });
 
   // Query kelas guru bidang jika teacher_type === 'bidang'
-  const { data: subjectTeacherClassRows = [] } = useQuery({
+  const { data: subjectTeacherClassRows = [] } = useQuery<any[]>({
     queryKey: ["guru-teacher-classes", user?.id],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -83,7 +83,7 @@ function NilaiPage() {
   const [filterStatus, setFilterStatus] = useState<"belum" | "semua">("semua");
 
   // 2. Ambil data sesi ujian / nilai siswa
-  const { data: sessions = [], isLoading } = useQuery({
+  const { data: sessions = [], isLoading } = useQuery<any[]>({
     queryKey: ["submissions-guru", selectedClassId, filterStatus, assignedClasses.length],
     queryFn: async () => {
       let q = supabase
@@ -326,7 +326,7 @@ function SubmissionCard({ session, onSaved }: { session: any; onSaved: () => voi
   const [showFullHistory, setShowFullHistory] = useState(false);
 
   // Query teks soal dan jawaban siswa untuk soal esai
-  const { data: essayQuestions = [] } = useQuery({
+  const { data: essayQuestions = [] } = useQuery<any[]>({
     queryKey: ["essay-questions-detail", session.id],
     enabled: hasEssay,
     queryFn: async () => {
