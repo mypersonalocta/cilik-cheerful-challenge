@@ -1,4 +1,18 @@
-export type Subject = "bindo" | "mtk" | "ppkn" | "pai" | "ipas" | "binggris" | "pjok" | "seni" | "bjawa";
+export type Subject =
+  | "fiqih"
+  | "akhlak"
+  | "pjok"
+  | "binggris"
+  | "ski"
+  | "barab"
+  | "pai"
+  | "btq"
+  | "pancasila"
+  | "bindo"
+  | "mtk"
+  | "bjawa"
+  | "ipas"
+  | "seni";
 
 export type Question = {
   id?: string;
