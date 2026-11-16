@@ -1243,7 +1243,7 @@ function AdminDashboardPage() {
           .select("schedule_id")
           .eq("proctor_id", proctorId);
         if (!remaining || remaining.length === 0) {
-          await supabase.from("profiles").update({ is_proctor: false }).eq("id", proctorId);
+          await (supabase.from("profiles") as any).update({ is_proctor: false }).eq("id", proctorId);
         }
 
         showSuccess("Tugas Dicabut", "Penugasan pengawas berhasil dihapus.");
@@ -1252,8 +1252,7 @@ function AdminDashboardPage() {
       }
     } else {
       // Jika penugasan global (is_proctor di profiles)
-      const { error } = await supabase
-        .from("profiles")
+      const { error } = await (supabase.from("profiles") as any)
         .update({ is_proctor: false })
         .eq("id", proctorId);
       if (error) {
