@@ -675,7 +675,7 @@ function AdminDashboardPage() {
     }));
 
     try {
-      const { error } = await supabase.from("students").upsert(payload, { onConflict: "nis" });
+      const { error } = await (supabase.from("students") as any).upsert(payload, { onConflict: "nis" });
       if (error) throw error;
 
       showSuccess(
