@@ -552,20 +552,25 @@ export async function finishStudentExamSession(
 
   (questions ?? []).forEach((q: any) => {
     if (q.kind === "pg") {
+      // 1 butir soal PG bernilai maksimal 1 poin
       mcTotal += 1;
       const ans = studentAnswers[q.id];
       if (ans !== undefined && Number(ans) === q.answer) {
         mcCorrect += 1;
       }
     } else if (q.kind === "mc") {
-      mcTotal += 1;
-      const ans = studentAnswers[q.id];
-      // Metode C: Hak & Batil / Right-Minus-Wrong (Standar AKM / Asesmen Nasional)
-      // Poin = max(0, (Jumlah Pilihan Benar - Jumlah Pilihan Salah) / Total Kunci Benar)
-      if (Array.isArray(ans) && Array.isArray(q.answers) && q.answers.length > 0) {
-        const studentSet = new Set(ans.map((n: any) => Number(n)));
-        const keySet = new Set(q.answers.map((n: any) => Number(n)));
+      // Multiple Choice: setiap jawaban benar bernilai 1 poin (total poin soal = jumlah kunci jawaban benar)
+      // Mengantisipasi jumlah opsi dan jumlah kunci benar yang fleksibel
+      const keyList = Array.isArray(q.answers) ? q.answers.map((n: any) => Number(n)) : [];
+      const keySet = new Set(keyList);
+      const totalKeys = keySet.size;
 
+      // Poin maksimal untuk nomor ini adalah sejumlah kunci jawaban benar (misal 2 kunci = 2 poin)
+      mcTotal += totalKeys > 0 ? totalKeys : 1;
+
+      const ans = studentAnswers[q.id];
+      if (Array.isArray(ans) && totalKeys > 0) {
+        const studentSet = new Set(ans.map((n: any) => Number(n)));
         let correctPicks = 0;
         let wrongPicks = 0;
 
@@ -577,24 +582,28 @@ export async function finishStudentExamSession(
           }
         });
 
-        const netPicks = Math.max(0, correctPicks - wrongPicks);
-        const earned = netPicks / keySet.size;
+        // 1 poin untuk setiap pilihan benar, dikurangi penalti pilihan salah (minimal 0)
+        const earned = Math.max(0, correctPicks - wrongPicks);
         mcCorrect += earned;
       }
     } else if (q.kind === "kategori") {
-      mcTotal += 1;
+      // Kategori: setiap baris pernyataan yang terjawab benar (sesuai kunci) bernilai 1 poin
+      const statementKeys = Array.isArray(q.answers) ? q.answers : [];
+      const totalStatements = statementKeys.length;
+
+      // Total poin soal ini = jumlah baris pernyataan
+      mcTotal += totalStatements > 0 ? totalStatements : 1;
+
       const ans = studentAnswers[q.id];
-      // q.answers adalah array indeks kategori benar per baris pernyataan [0, 1, 0]
-      if (Array.isArray(q.answers) && q.answers.length > 0) {
+      if (totalStatements > 0) {
         let correctStatements = 0;
-        for (let i = 0; i < q.answers.length; i++) {
+        for (let i = 0; i < totalStatements; i++) {
           const studentChoice = Array.isArray(ans) ? ans[i] : (ans && typeof ans === "object" ? ans[i] : undefined);
-          if (studentChoice !== undefined && studentChoice !== null && Number(studentChoice) === Number(q.answers[i])) {
+          if (studentChoice !== undefined && studentChoice !== null && Number(studentChoice) === Number(statementKeys[i])) {
             correctStatements += 1;
           }
         }
-        const earned = correctStatements / q.answers.length;
-        mcCorrect += earned;
+        mcCorrect += correctStatements;
       }
     } else if (q.kind === "esai") {
       hasEssay = true;
