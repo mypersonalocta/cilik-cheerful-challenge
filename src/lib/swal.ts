@@ -23,17 +23,15 @@ export const showSuccess = (title: string, text?: string) => {
     timer: 2000,
     timerProgressBar: true,
     showClass: {
-      popup: "swal2-show animate-in fade-in slide-in-from-top-2 duration-200",
+      popup: "swal2-show animate-in fade-in slide-in-from-top-2 duration-300",
     },
     hideClass: {
-      popup: "swal2-hide animate-out fade-out duration-300",
+      popup: "swal2-hide animate-out fade-out duration-500",
     },
     customClass: {
-      popup: "!w-auto !max-w-sm !py-2.5 !px-3.5 !rounded-xl !shadow-md border border-emerald-500/20 bg-background text-foreground text-left flex items-center gap-2",
-      icon: "!w-5 !h-5 !m-0 !scale-75",
-      title: "!text-xs !font-medium !text-foreground !m-0 !p-0 leading-snug",
-      htmlContainer: "!text-[11px] !text-muted-foreground !mt-0.5 !mb-0 !p-0 leading-tight",
-      timerProgressBar: "!bg-emerald-500 !h-0.5",
+      popup: "custom-compact-toast rounded-lg shadow-md border border-emerald-500/20 bg-background text-foreground text-left",
+      title: "text-xs font-semibold text-foreground",
+      htmlContainer: "text-xs text-muted-foreground",
     },
     didOpen: (toast) => {
       toast.onmouseenter = Swal.stopTimer;
