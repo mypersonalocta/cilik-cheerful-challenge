@@ -275,6 +275,7 @@ function PengawasPage() {
             <div className="flex flex-wrap gap-2">
               {schedules.map((s: any) => {
                 const isSelected = (currentSchedule?.id || "") === s.id;
+                const isDone = s.ends_at && new Date(s.ends_at).getTime() < Date.now();
                 return (
                   <button
                     key={s.id}
@@ -282,11 +283,16 @@ function PengawasPage() {
                     className={`rounded-xl border-2 px-3 py-2 text-left text-sm font-semibold transition ${
                       isSelected
                         ? "border-primary bg-primary text-primary-foreground shadow-sm"
-                        : "border-border bg-background hover:border-primary"
+                        : isDone
+                          ? "border-red-500/60 bg-muted/60 opacity-80 hover:border-red-500"
+                          : "border-border bg-background hover:border-primary"
                     }`}
                   >
-                    <div>
-                      {s.classes?.name} · {s.subjects?.name}
+                    <div className="flex items-center gap-2">
+                      <span>{s.classes?.name} · {s.subjects?.name}</span>
+                      {isDone && (
+                        <span className="text-[10px] font-bold uppercase bg-red-500 text-white px-2 py-0.5 rounded-full">Sesi Selesai</span>
+                      )}
                     </div>
                     <div className="text-xs font-normal opacity-80">
                       Ruang: {s.room || "Kelas"} ({s.duration_minutes} menit)

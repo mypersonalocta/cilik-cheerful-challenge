@@ -12,7 +12,7 @@ import {
   showWarning,
   showDeleteConfirm,
 } from "@/lib/swal";
-import { formatIdDate, formatIdTime, formatIdDateTime, formatIdTimeRange } from "@/lib/date-format";
+import { formatIdDate, formatIdTime, formatIdDateTime, formatIdTimeRange, toLocalInputValue } from "@/lib/date-format";
 import { sortQuestionsByKind } from "@/lib/exam";
 
 export const Route = createFileRoute("/_authenticated/admin")({
@@ -831,6 +831,18 @@ function AdminDashboardPage() {
   const [editSchedToken, setEditSchedToken] = useState("");
   const [updatingSched, setUpdatingSched] = useState(false);
 
+  const calcMinutes = (start: string, end: string) => {
+    const diff = Math.round((new Date(end).getTime() - new Date(start).getTime()) / 60000);
+    return Number.isFinite(diff) && diff > 0 ? String(diff) : "";
+  };
+  useEffect(() => {
+    if (schedStartsAt && schedEndsAt) setSchedDuration(calcMinutes(schedStartsAt, schedEndsAt));
+  }, [schedStartsAt, schedEndsAt]);
+  useEffect(() => {
+    if (editSchedStartsAt && editSchedEndsAt)
+      setEditSchedDuration(calcMinutes(editSchedStartsAt, editSchedEndsAt));
+  }, [editSchedStartsAt, editSchedEndsAt]);
+
   const handleCreateSchedule = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!schedClassId || !schedSubjectId || !schedStartsAt || !schedEndsAt) {
@@ -912,8 +924,8 @@ function AdminDashboardPage() {
     setEditingSchedule(s);
     setEditSchedClassId(s.class_id);
     setEditSchedSubjectId(s.subject_id);
-    setEditSchedStartsAt(s.starts_at ? new Date(s.starts_at).toISOString().slice(0, 16) : "");
-    setEditSchedEndsAt(s.ends_at ? new Date(s.ends_at).toISOString().slice(0, 16) : "");
+    setEditSchedStartsAt(toLocalInputValue(s.starts_at));
+    setEditSchedEndsAt(toLocalInputValue(s.ends_at));
     setEditSchedDuration(String(s.duration_minutes || 60));
     setEditSchedRoom(s.room || "");
     setEditSchedToken(s.access_token || "");
@@ -1735,11 +1747,9 @@ function AdminDashboardPage() {
                   <input
                     type="number"
                     required
-                    min={5}
-                    max={300}
+                    readOnly
                     value={schedDuration}
-                    onChange={(e) => setSchedDuration(e.target.value)}
-                    className={input}
+                    className={input + " bg-muted cursor-not-allowed"}
                   />
                 </label>
                 <label className="block text-xs font-semibold">
@@ -1812,12 +1822,17 @@ function AdminDashboardPage() {
               </div>
             ) : (
               <div className="grid gap-3">
-                {filteredSchedules.map((s: any) => (
-                  <div key={s.id} className="rounded-2xl border-2 border-border bg-card p-4 flex flex-wrap items-center justify-between gap-3 shadow-sm">
+                {filteredSchedules.map((s: any) => {
+                  const isDone = new Date(s.ends_at).getTime() < Date.now();
+                  return (
+                  <div key={s.id} className={`rounded-2xl border-2 p-4 flex flex-wrap items-center justify-between gap-3 shadow-sm ${isDone ? "border-red-500/60 bg-muted/60 opacity-80" : "border-border bg-card"}`}>
                     <div>
                       <div className="flex items-center gap-2">
                         <span className="font-bold text-base">Kelas {s.classes?.name}</span>
                         <span className="text-xs bg-muted px-2.5 py-0.5 rounded-full font-semibold">{s.subjects?.name}</span>
+                        {isDone && (
+                          <span className="text-[10px] font-bold uppercase tracking-wide bg-red-500 text-white px-2 py-0.5 rounded-full">Sesi Selesai</span>
+                        )}
                       </div>
                       <p className="text-xs text-muted-foreground mt-1">
                         Ruang: <b>{s.room}</b> · Durasi: {s.duration_minutes} Menit
@@ -1869,7 +1884,8 @@ function AdminDashboardPage() {
                       </div>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -1935,11 +1951,9 @@ function AdminDashboardPage() {
                   <input
                     type="number"
                     required
-                    min={5}
-                    max={300}
+                    readOnly
                     value={editSchedDuration}
-                    onChange={(e) => setEditSchedDuration(e.target.value)}
-                    className={input}
+                    className={input + " bg-muted cursor-not-allowed"}
                   />
                 </label>
                 <label className="block text-xs font-semibold">

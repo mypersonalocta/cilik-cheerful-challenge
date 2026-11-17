@@ -186,9 +186,16 @@ function GuruPage() {
   // Cek apakah ada jadwal ujian yang cocok dengan kelas & mapel yang sedang dipilih
   const matchedSchedule = useMemo(() => {
     if (!activeClass || !activeSubject) return null;
-    return teacherSchedules.find(
+    const list = (teacherSchedules as any[]).filter(
       (s: any) => s.class_id === (activeClass as any).id && s.subject_id === (activeSubject as any).id
-    ) || null;
+    );
+    if (list.length === 0) return null;
+    const now = Date.now();
+    const upcoming = list
+      .filter((s: any) => new Date(s.ends_at).getTime() >= now)
+      .sort((a: any, b: any) => new Date(a.starts_at).getTime() - new Date(b.starts_at).getTime());
+    if (upcoming.length > 0) return upcoming[0];
+    return [...list].sort((a: any, b: any) => new Date(b.ends_at).getTime() - new Date(a.ends_at).getTime())[0];
   }, [teacherSchedules, activeClass, activeSubject]);
 
   // Pengaturan Global Aplikasi
@@ -624,16 +631,23 @@ function GuruPage() {
         </div>
 
         {/* Status Keterhubungan Jadwal Ujian */}
-        <div className="mt-2 rounded-xl bg-muted/40 border border-border p-3 text-xs flex flex-wrap items-center justify-between gap-2">
+        <div className={`mt-2 rounded-xl border p-3 text-xs flex flex-wrap items-center justify-between gap-2 ${matchedSchedule && new Date((matchedSchedule as any).ends_at).getTime() < Date.now() ? "border-2 border-red-500/70 bg-muted/70" : "bg-muted/40 border-border"}`}>
           <div>
             Sedang Mengelola: <b>{(activeSubject as any)?.name || "-"}</b> · <b>Kelas {(activeClass as any)?.name || "-"}</b>
           </div>
           <div>
             {matchedSchedule ? (
+              new Date((matchedSchedule as any).ends_at).getTime() < Date.now() ? (
+                <span className="inline-flex items-center gap-1.5 font-semibold text-red-600 dark:text-red-400 rounded-lg border-2 border-red-500/60 bg-red-500/10 px-2 py-1">
+                  <span className="h-2 w-2 rounded-full bg-red-500" />
+                  Sesi Selesai: {formatIdTimeRange((matchedSchedule as any).starts_at, (matchedSchedule as any).ends_at)} (Ruang: {(matchedSchedule as any).room || "-"})
+                </span>
+              ) : (
               <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-600 dark:text-emerald-400">
                 <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
                 Jadwal Ujian: {formatIdTimeRange((matchedSchedule as any).starts_at, (matchedSchedule as any).ends_at)} (Ruang: {(matchedSchedule as any).room || "-"})
               </span>
+              )
             ) : (
               <span className="text-muted-foreground">
                 Belum ada jadwal ujian untuk kelas ini (soal tetap tersimpan di bank soal).

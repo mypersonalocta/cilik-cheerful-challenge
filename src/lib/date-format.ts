@@ -89,3 +89,19 @@ export function formatIdTimeRange(
   return `${dateStr}, ${startTime}${endTime ? ` - ${endTime}` : ""}`;
 }
 
+/**
+ * Konversi tanggal ke format lokal "YYYY-MM-DDTHH:mm" untuk form picker / datetime input.
+ * Menggunakan waktu lokal komputer (bukan UTC / toISOString) agar jam tidak bergeser (misal berkurang 7 jam ke UTC).
+ */
+export function toLocalInputValue(date: string | number | Date | null | undefined): string {
+  const d = toDateObj(date);
+  if (!d) return "";
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  const hours = String(d.getHours()).padStart(2, "0");
+  const minutes = String(d.getMinutes()).padStart(2, "0");
+  return `${year}-${month}-${day}T${hours}:${minutes}`;
+}
+
+
