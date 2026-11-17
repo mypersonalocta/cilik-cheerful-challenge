@@ -44,13 +44,13 @@ export function normalizeQuestions(
     // Bersihkan tag [GAMBAR: ...] jika masih tersisa di teks pertanyaan
     let resolvedImage: string | null = r.image_url || null;
     if (r.image_ref && imageMap && imageMap[r.image_ref]) {
-      resolvedImage = imageMap[r.image_ref];
+      resolvedImage = imageMap[r.image_ref] ?? null;
     }
     const tagMatch = question.match(/\[GAMBAR:\s*([^\]]+)\]/i);
     if (tagMatch) {
       const ref = tagMatch[1]?.trim();
       if (ref && imageMap && imageMap[ref]) {
-        resolvedImage = imageMap[ref];
+        resolvedImage = imageMap[ref] ?? null;
       }
       question = question
         .replace(/\[GAMBAR:\s*[^\]]+\]/gi, "")

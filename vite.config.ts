@@ -12,7 +12,12 @@ export default defineConfig(({ command }) => ({
     tsconfigPaths: true,
     dedupe: ["react", "react-dom", "@tanstack/react-query", "@tanstack/query-core"],
   },
-  server: { port: 3000 },
+  server: {
+    port: 3000,
+    allowedHosts: [
+      '16ae-103-246-107-3.ngrok-free.app'
+    ]
+  },
   plugins: [
     tailwindcss(),
     tanstackStart({

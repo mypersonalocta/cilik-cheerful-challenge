@@ -70,11 +70,13 @@ function getAiModel(): { model: LanguageModel; error: string | null } {
       baseURL: "https://generativelanguage.googleapis.com/v1beta/openai/",
       apiKey: geminiKey,
     });
-    // gemini-1.5-flash tidak lagi tersedia / 404 pada endpoint v1beta; gunakan gemini-2.5-flash sebagai default stabil
+
+    // Fallback otomatis jika masih menggunakan nama model lawas yang sudah deprecated / 404
     let modelName = process.env["GEMINI_MODEL"] || "gemini-2.5-flash";
     if (modelName === "gemini-1.5-flash") {
       modelName = "gemini-2.5-flash";
     }
+
     return {
       model: gemini.chat(modelName),
       error: null,
@@ -105,54 +107,54 @@ export async function runExtraction(
   kind: ImportKind,
   imageMap?: Record<string, string>,
 ): Promise<ImportResult> {
-  const { model, error } = getAiModel();
-  if (error || !model) {
-    return { questions: [], error };
+    const { model, error } = getAiModel();
+    if (error || !model) {
+      return { questions: [], error };
+    }
+
+    try {
+      let systemPrompt = PG_RULES;
+      if (kind === "esai") systemPrompt = ESAI_RULES;
+      else if (kind === "mc") systemPrompt = MC_RULES;
+      else if (kind === "kategori") systemPrompt = KATEGORI_RULES;
+
+      const result = await generateText({
+        model,
+        system: systemPrompt,
+        prompt: `DOKUMEN SOAL UJIAN:\n\n${text}`,
+        output: Output.object({ schema }),
+      });
+
+      const parsedQuestions = result.output.questions;
+      const questions = normalizeQuestions(parsedQuestions, kind, imageMap);
+
+      if (questions.length === 0) {
+        return {
+          questions: [],
+          error:
+            kind === "pg"
+              ? "Tidak ditemukan soal pilihan ganda di file ini."
+              : kind === "mc"
+                ? "Tidak ditemukan soal multiple choice (PG kompleks) di file ini."
+                : kind === "kategori"
+                  ? "Tidak ditemukan soal kategori (Benar/Salah) di file ini."
+                  : "Tidak ditemukan soal esai di file ini.",
+        };
+      }
+
+      return { questions, error: null };
+    } catch (err: unknown) {
+      console.error("[AI Extraction Error]", err);
+      const message = err instanceof Error ? err.message : String(err);
+      if (message.includes("quota") || message.includes("429")) {
+        return { questions: [], error: "Kuota atau rate limit AI tercapai. Coba beberapa saat lagi." };
+      }
+      if (message.includes("API key") || message.includes("401") || message.includes("403")) {
+        return { questions: [], error: "API Key AI tidak valid atau tidak memiliki izin akses." };
+      }
+      if (message.includes("404") || message.includes("not found")) {
+        return { questions: [], error: "Model AI tidak ditemukan (404). Sistem merekomendasikan model 'gemini-2.5-flash' pada GEMINI_MODEL." };
+      }
+      return { questions: [], error: `Gagal memproses dokumen dengan AI: ${message}` };
+    }
   }
-
-  try {
-    let systemPrompt = PG_RULES;
-    if (kind === "esai") systemPrompt = ESAI_RULES;
-    else if (kind === "mc") systemPrompt = MC_RULES;
-    else if (kind === "kategori") systemPrompt = KATEGORI_RULES;
-
-    const result = await generateText({
-      model,
-      system: systemPrompt,
-      prompt: `DOKUMEN SOAL UJIAN:\n\n${text}`,
-      output: Output.object({ schema }),
-    });
-
-    const parsedQuestions = result.output.questions;
-    const questions = normalizeQuestions(parsedQuestions, kind, imageMap);
-
-    if (questions.length === 0) {
-      return {
-        questions: [],
-        error:
-          kind === "pg"
-            ? "Tidak ditemukan soal pilihan ganda di file ini."
-            : kind === "mc"
-            ? "Tidak ditemukan soal multiple choice (PG kompleks) di file ini."
-            : kind === "kategori"
-            ? "Tidak ditemukan soal kategori (Benar/Salah) di file ini."
-            : "Tidak ditemukan soal esai di file ini.",
-      };
-    }
-
-    return { questions, error: null };
-  } catch (err: unknown) {
-    console.error("[AI Extraction Error]", err);
-    const message = err instanceof Error ? err.message : String(err);
-    if (message.includes("quota") || message.includes("429")) {
-      return { questions: [], error: "Kuota atau rate limit AI tercapai. Coba beberapa saat lagi." };
-    }
-    if (message.includes("API key") || message.includes("401") || message.includes("403")) {
-      return { questions: [], error: "API Key AI tidak valid atau tidak memiliki izin akses." };
-    }
-    if (message.includes("404") || message.includes("not found")) {
-      return { questions: [], error: "Model AI tidak ditemukan (404). Sistem merekomendasikan model 'gemini-2.5-flash' pada GEMINI_MODEL." };
-    }
-    return { questions: [], error: `Gagal memproses dokumen dengan AI: ${message}` };
-  }
-}
