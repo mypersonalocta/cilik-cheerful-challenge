@@ -13,10 +13,10 @@ const schema = z.object({
     z.object({
       question: z.string(),
       options: z.array(z.string()),
-      categories: z.array(z.string()).nullable().optional(),
-      answer: z.number().nullable().optional(),
-      answers: z.array(z.number()).nullable().optional(),
-      image_ref: z.string().nullable().optional(),
+      categories: z.array(z.string()).nullable(),
+      answer: z.number().nullable(),
+      answers: z.array(z.number()).nullable(),
+      image_ref: z.string().nullable(),
     }),
   ),
 });
@@ -71,7 +71,7 @@ function getAiModel(): { model: LanguageModel; error: string | null } {
       apiKey: geminiKey,
     });
 
-    // Fallback otomatis jika masih menggunakan nama model lawas yang sudah deprecated / 404
+    // Gunakan gemini-2.5-flash / gemini-2.5-flash-lite sebagai default tercepat dan stabil
     let modelName = process.env["GEMINI_MODEL"] || "gemini-2.5-flash";
     if (modelName === "gemini-1.5-flash") {
       modelName = "gemini-2.5-flash";

@@ -1,9 +1,10 @@
-import { useRef, useState } from "react";
+import { useRef, useState, useEffect } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
 import { extractQuestionsFromWord } from "@/lib/import-soal.functions";
 import { htmlToMarkedText, isDraftReady, MAX_DOC_CHARS, type DraftQuestion, type ImportKind } from "@/lib/import-soal";
 import { ImageUploader, processImageFile } from "@/components/ImageUploader";
+import { Progress } from "@/components/ui/progress";
 
 const input = "w-full rounded-xl border-2 border-input bg-background px-3 py-2 outline-none focus:border-ring";
 const chip = (on: boolean) => `rounded-xl border-2 px-3 py-2 text-sm font-semibold ${on ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card"}`;
@@ -33,6 +34,37 @@ export function WordImport({
   const [fileName, setFileName] = useState("");
   const [drafts, setDrafts] = useState<DraftQuestion[] | null>(null);
   const [draftKind, setDraftKind] = useState<ImportKind>("pg");
+  const [progress, setProgress] = useState(0);
+  const [progressStage, setProgressStage] = useState("");
+
+  useEffect(() => {
+    let timer: any;
+    if (busy === "read") {
+      setProgress(15);
+      setProgressStage("Membaca dan memproses struktur dokumen...");
+      timer = setInterval(() => {
+        setProgress((prev) => {
+          if (prev < 40) {
+            setProgressStage("Mengekstrak teks & lampiran gambar...");
+            return prev + 8;
+          }
+          if (prev < 80) {
+            setProgressStage("Menghubungi AI untuk menganalisis dan menstrukturkan butir soal...");
+            return prev + 4;
+          }
+          if (prev < 95) {
+            setProgressStage("Menyusun dan memvalidasi kunci jawaban...");
+            return prev + 1;
+          }
+          return prev;
+        });
+      }, 350);
+    } else {
+      setProgress(0);
+      setProgressStage("");
+    }
+    return () => clearInterval(timer);
+  }, [busy]);
 
   const onFile = async (file: File | undefined) => {
     if (!file) return;
@@ -203,9 +235,23 @@ export function WordImport({
       </div>
       <input ref={fileRef} type="file" accept=".docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" className="hidden" onChange={(e) => onFile(e.target.files?.[0])} />
       <button type="button" disabled={!!busy} onClick={() => fileRef.current?.click()}
-        className="w-full rounded-2xl border-2 border-dashed border-primary bg-secondary px-6 py-5 font-bold text-secondary-foreground disabled:opacity-60">
-        {busy === "read" ? `Membaca ${fileName}…` : "Pilih File Word (.docx) atau PDF (.pdf)"}
+        className="w-full rounded-2xl border-2 border-dashed border-primary bg-secondary px-6 py-5 font-bold text-secondary-foreground disabled:opacity-60 transition hover:bg-secondary/80">
+        {busy === "read" ? `Memproses ${fileName}…` : "Pilih File Word (.docx) atau PDF (.pdf)"}
       </button>
+
+      {busy === "read" && (
+        <div className="space-y-2 rounded-2xl border border-primary/20 bg-primary/5 p-4 animate-in fade-in duration-300">
+          <div className="flex items-center justify-between text-xs font-semibold">
+            <span className="flex items-center gap-2 text-primary">
+              <span className="h-2 w-2 rounded-full bg-primary animate-pulse" />
+              {progressStage || "Mengekstrak soal dengan AI..."}
+            </span>
+            <span className="font-mono text-muted-foreground">{Math.round(progress)}%</span>
+          </div>
+          <Progress value={progress} className="h-2.5 rounded-full" />
+        </div>
+      )}
+
       {err && <p className="text-sm font-semibold text-destructive">{err}</p>}
       {msg && <p className="rounded-xl bg-secondary p-3 text-sm font-semibold text-secondary-foreground">{msg}</p>}
 
