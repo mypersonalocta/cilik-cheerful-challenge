@@ -14,14 +14,28 @@ export const Toast = Swal.mixin({
 
 export const showSuccess = (title: string, text?: string) => {
   return Swal.fire({
+    toast: true,
+    position: "top-end",
     icon: "success",
     title,
     text,
-    confirmButtonColor: "#2563eb",
-    confirmButtonText: "Selesai",
+    showConfirmButton: false,
+    timer: 2000,
+    timerProgressBar: true,
+    showClass: {
+      popup: "swal2-show animate-in fade-in slide-in-from-top-2 duration-300",
+    },
+    hideClass: {
+      popup: "swal2-hide animate-out fade-out duration-500",
+    },
     customClass: {
-      popup: "rounded-2xl",
-      confirmButton: "rounded-xl font-medium px-5 py-2.5",
+      popup: "rounded-xl shadow-lg border border-emerald-500/20 bg-background text-foreground text-left",
+      title: "text-sm font-semibold text-foreground m-0 p-0",
+      htmlContainer: "text-xs text-muted-foreground mt-1 mb-0 p-0",
+    },
+    didOpen: (toast) => {
+      toast.onmouseenter = Swal.stopTimer;
+      toast.onmouseleave = Swal.resumeTimer;
     },
   });
 };
