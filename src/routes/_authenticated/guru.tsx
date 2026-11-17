@@ -32,8 +32,7 @@ export const Route = createFileRoute("/_authenticated/guru")({
 
 const input = "mt-1 w-full rounded-xl border-2 border-input bg-background px-4 py-3 outline-none focus:border-ring";
 const chip = (on: boolean) =>
-  `rounded-xl border-2 px-3 py-2 text-sm font-semibold transition ${
-    on ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-border bg-card hover:border-primary"
+  `rounded-xl border-2 px-3 py-2 text-sm font-semibold transition ${on ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-border bg-card hover:border-primary"
   }`;
 
 function GuruPage() {
@@ -99,7 +98,7 @@ function GuruPage() {
   }, [user?.id, qc]);
 
   // 1. Ambil daftar kelas yang diampu oleh guru ini
-  const { data: allClasses = [] } = useQuery({
+  const { data: allClasses = [] } = useQuery<any[]>({
     queryKey: ["classes"],
     queryFn: async () => {
       const { data, error } = await supabase.from("classes").select("*").order("grade").order("section");
@@ -109,7 +108,7 @@ function GuruPage() {
   });
 
   // Query kelas guru bidang jika teacher_type === 'bidang'
-  const { data: subjectTeacherClassRows = [] } = useQuery({
+  const { data: subjectTeacherClassRows = [] } = useQuery<any[]>({
     queryKey: ["guru-teacher-classes", user?.id],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -144,7 +143,7 @@ function GuruPage() {
   const classes = assignedClasses;
 
   // 2. Ambil daftar mata pelajaran (Semua Mapel)
-  const { data: subjects = [] } = useQuery({
+  const { data: subjects = [] } = useQuery<any[]>({
     queryKey: ["subjects"],
     queryFn: async () => {
       const { data, error } = await supabase.from("subjects").select("*").order("sort_order");
@@ -154,8 +153,8 @@ function GuruPage() {
   });
 
   // 3. Ambil jadwal ujian yang dibuat admin untuk kelas-kelas yang diampu guru ini (sebagai informasi tambahan)
-  const assignedClassIds = useMemo(() => classes.map((c) => c.id), [classes]);
-  const { data: teacherSchedules = [], isLoading: loadingSchedules } = useQuery({
+  const assignedClassIds = useMemo(() => classes.map((c: any) => c.id), [classes]);
+  const { data: teacherSchedules = [], isLoading: loadingSchedules } = useQuery<any[]>({
     queryKey: ["guru-exam-schedules", assignedClassIds],
     enabled: assignedClassIds.length > 0,
     queryFn: async () => {
@@ -181,14 +180,14 @@ function GuruPage() {
   const [selectedClassId, setSelectedClassId] = useState<string>("");
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>("");
 
-  const activeClass = classes.find((c) => c.id === selectedClassId) || classes[0] || null;
-  const activeSubject = subjects.find((s) => s.id === selectedSubjectId) || subjects[0] || null;
+  const activeClass = classes.find((c: any) => c.id === selectedClassId) || classes[0] || null;
+  const activeSubject = subjects.find((s: any) => s.id === selectedSubjectId) || subjects[0] || null;
 
   // Cek apakah ada jadwal ujian yang cocok dengan kelas & mapel yang sedang dipilih
   const matchedSchedule = useMemo(() => {
     if (!activeClass || !activeSubject) return null;
     return teacherSchedules.find(
-      (s: any) => s.class_id === activeClass.id && s.subject_id === activeSubject.id
+      (s: any) => s.class_id === (activeClass as any).id && s.subject_id === (activeSubject as any).id
     ) || null;
   }, [teacherSchedules, activeClass, activeSubject]);
 
@@ -246,16 +245,16 @@ function GuruPage() {
   const [updatingQuestion, setUpdatingQuestion] = useState(false);
 
   // 3. Query Soal sesuai kelas dan mapel terpilih
-  const queryKey = ["questions", activeClass?.id, activeSubject?.id];
-  const { data: questionList = [], isLoading } = useQuery({
+  const queryKey = ["questions", (activeClass as any)?.id, (activeSubject as any)?.id];
+  const { data: questionList = [], isLoading } = useQuery<any[]>({
     queryKey,
-    enabled: !!activeClass?.id && !!activeSubject?.id,
+    enabled: !!(activeClass as any)?.id && !!(activeSubject as any)?.id,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("questions")
         .select("*")
-        .eq("class_id", activeClass!.id)
-        .eq("subject_id", activeSubject!.id)
+        .eq("class_id", (activeClass as any)!.id)
+        .eq("subject_id", (activeSubject as any)!.id)
         .order("created_at", { ascending: true });
       if (error) throw error;
       return data || [];
@@ -301,22 +300,25 @@ function GuruPage() {
     }
 
     setSaving(true);
+    const activeClassId = (activeClass as any).id;
+    const activeSubjectId = (activeSubject as any).id;
+
     const insertPayload: any =
       kind === "pg"
         ? {
-            class_id: activeClass.id,
-            subject_id: activeSubject.id,
-            kind: "pg" as const,
-            question: qText.trim(),
-            options: opts.map((o) => o.trim()),
-            answer,
-            answers: null,
-            created_by: user?.id,
-          }
+          class_id: activeClassId,
+          subject_id: activeSubjectId,
+          kind: "pg" as const,
+          question: qText.trim(),
+          options: opts.map((o) => o.trim()),
+          answer,
+          answers: null,
+          created_by: user?.id,
+        }
         : kind === "mc"
-        ? {
-            class_id: activeClass.id,
-            subject_id: activeSubject.id,
+          ? {
+            class_id: activeClassId,
+            subject_id: activeSubjectId,
             kind: "mc" as const,
             question: qText.trim(),
             options: opts.map((o) => o.trim()),
@@ -324,28 +326,28 @@ function GuruPage() {
             answers: [...answers].sort((a, b) => a - b),
             created_by: user?.id,
           }
-        : kind === "kategori"
-        ? {
-            class_id: activeClass.id,
-            subject_id: activeSubject.id,
-            kind: "kategori" as const,
-            question: qText.trim(),
-            options: qStatements.map((s) => s.trim()),
-            categories: qCategories,
-            answers: qStatements.map((_, i) => (qCategoryAnswers[i] ?? 0)),
-            answer: null,
-            created_by: user?.id,
-          }
-        : {
-            class_id: activeClass.id,
-            subject_id: activeSubject.id,
-            kind: "esai" as const,
-            question: qText.trim(),
-            options: null,
-            answer: null,
-            answers: null,
-            created_by: user?.id,
-          };
+          : kind === "kategori"
+            ? {
+              class_id: activeClassId,
+              subject_id: activeSubjectId,
+              kind: "kategori" as const,
+              question: qText.trim(),
+              options: qStatements.map((s) => s.trim()),
+              categories: qCategories,
+              answers: qStatements.map((_, i) => (qCategoryAnswers[i] ?? 0)),
+              answer: null,
+              created_by: user?.id,
+            }
+            : {
+              class_id: activeClassId,
+              subject_id: activeSubjectId,
+              kind: "esai" as const,
+              question: qText.trim(),
+              options: null,
+              answer: null,
+              answers: null,
+              created_by: user?.id,
+            };
 
     if (qImageUrl) {
       insertPayload.image_url = qImageUrl;
@@ -444,15 +446,15 @@ function GuruPage() {
     const updatePayload: any =
       editQKind === "pg"
         ? {
-            kind: "pg" as const,
-            question: editQText.trim(),
-            options: editQOpts.map((o) => o.trim()),
-            categories: null,
-            answer: editQAnswer,
-            answers: null,
-          }
+          kind: "pg" as const,
+          question: editQText.trim(),
+          options: editQOpts.map((o) => o.trim()),
+          categories: null,
+          answer: editQAnswer,
+          answers: null,
+        }
         : editQKind === "mc"
-        ? {
+          ? {
             kind: "mc" as const,
             question: editQText.trim(),
             options: editQOpts.map((o) => o.trim()),
@@ -460,23 +462,23 @@ function GuruPage() {
             answer: null,
             answers: [...editQAnswers].sort((a, b) => a - b),
           }
-        : editQKind === "kategori"
-        ? {
-            kind: "kategori" as const,
-            question: editQText.trim(),
-            options: editQStatements.map((s) => s.trim()),
-            categories: editQCategories,
-            answers: editQStatements.map((_, i) => (editQCategoryAnswers[i] ?? 0)),
-            answer: null,
-          }
-        : {
-            kind: "esai" as const,
-            question: editQText.trim(),
-            options: null,
-            categories: null,
-            answer: null,
-            answers: null,
-          };
+          : editQKind === "kategori"
+            ? {
+              kind: "kategori" as const,
+              question: editQText.trim(),
+              options: editQStatements.map((s) => s.trim()),
+              categories: editQCategories,
+              answers: editQStatements.map((_, i) => (editQCategoryAnswers[i] ?? 0)),
+              answer: null,
+            }
+            : {
+              kind: "esai" as const,
+              question: editQText.trim(),
+              options: null,
+              categories: null,
+              answer: null,
+              answers: null,
+            };
 
     if (editQImageUrl !== undefined) {
       if (editQImageUrl) {
@@ -496,7 +498,7 @@ function GuruPage() {
       updatePayload.option_images = null;
     }
 
-    const { error } = await supabase.from("questions").update(updatePayload).eq("id", editingQuestion.id);
+    const { error } = await (supabase.from("questions") as any).update(updatePayload).eq("id", editingQuestion.id);
     setUpdatingQuestion(false);
 
     if (error) {
@@ -580,9 +582,9 @@ function GuruPage() {
               Pilih kelas dan mata pelajaran untuk membuat dan mengelola soal ujian.
             </p>
           </div>
-          {activeClass?.homeroom_name && (
+          {(activeClass as any)?.homeroom_name && (
             <span className="text-xs text-muted-foreground bg-muted/60 px-3 py-1.5 rounded-xl border border-border">
-              Wali Kelas {activeClass.name}: <b>{activeClass.homeroom_name}</b>
+              Wali Kelas {(activeClass as any).name}: <b>{(activeClass as any).homeroom_name}</b>
             </span>
           )}
         </div>
@@ -591,12 +593,12 @@ function GuruPage() {
         <div className="space-y-2">
           <label className="text-xs font-bold text-muted-foreground block">Kelas:</label>
           <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6">
-            {classes.map((c) => (
+            {classes.map((c: any) => (
               <button
                 key={c.id}
                 type="button"
                 onClick={() => setSelectedClassId(c.id)}
-                className={chip((activeClass?.id || "") === c.id)}
+                className={chip(((activeClass as any)?.id || "") === c.id)}
               >
                 Kelas {c.name}
               </button>
@@ -608,12 +610,12 @@ function GuruPage() {
         <div className="space-y-2 pt-2 border-t border-border/60">
           <label className="text-xs font-bold text-muted-foreground block">Mata Pelajaran:</label>
           <div className="flex flex-wrap gap-2">
-            {subjects.map((s) => (
+            {subjects.map((s: any) => (
               <button
                 key={s.id}
                 type="button"
                 onClick={() => setSelectedSubjectId(s.id)}
-                className={chip((activeSubject?.id || "") === s.id)}
+                className={chip(((activeSubject as any)?.id || "") === s.id)}
               >
                 {s.name}
               </button>
@@ -624,13 +626,13 @@ function GuruPage() {
         {/* Status Keterhubungan Jadwal Ujian */}
         <div className="mt-2 rounded-xl bg-muted/40 border border-border p-3 text-xs flex flex-wrap items-center justify-between gap-2">
           <div>
-            Sedang Mengelola: <b>{activeSubject?.name || "-"}</b> · <b>Kelas {activeClass?.name || "-"}</b>
+            Sedang Mengelola: <b>{(activeSubject as any)?.name || "-"}</b> · <b>Kelas {(activeClass as any)?.name || "-"}</b>
           </div>
           <div>
             {matchedSchedule ? (
               <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-600 dark:text-emerald-400">
                 <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-                Jadwal Ujian: {formatIdTimeRange(matchedSchedule.starts_at, matchedSchedule.ends_at)} (Ruang: {matchedSchedule.room || "-"})
+                Jadwal Ujian: {formatIdTimeRange((matchedSchedule as any).starts_at, (matchedSchedule as any).ends_at)} (Ruang: {(matchedSchedule as any).room || "-"})
               </span>
             ) : (
               <span className="text-muted-foreground">
@@ -644,10 +646,10 @@ function GuruPage() {
       {/* Komponen Unggah Soal Word (AI Extraction) */}
       {activeClass && activeSubject && (
         <WordImport
-          classId={activeClass.id}
-          className={activeClass.name}
-          subjectId={activeSubject.id}
-          subjectName={activeSubject.name}
+          classId={(activeClass as any).id}
+          className={(activeClass as any).name}
+          subjectId={(activeSubject as any).id}
+          subjectName={(activeSubject as any).name}
           essayEnabled={essayEnabled}
           onSaved={() => qc.invalidateQueries({ queryKey })}
         />
@@ -657,7 +659,7 @@ function GuruPage() {
       {activeClass && activeSubject && (
         <form onSubmit={handleAddQuestion} className="space-y-4 rounded-3xl border-2 border-border bg-card p-5 shadow-pop">
           <h2 className="text-xl font-bold">
-            Tambah Soal Manual · {activeSubject.name} (Kelas {activeClass.name})
+            Tambah Soal Manual · {(activeSubject as any).name} (Kelas {(activeClass as any).name})
           </h2>
 
           <div className="flex flex-wrap gap-2">
@@ -738,11 +740,10 @@ function GuruPage() {
                                     updated[sIdx] = cIdx;
                                     setQCategoryAnswers(updated);
                                   }}
-                                  className={`rounded-xl px-3 py-1 text-xs font-bold border-2 transition ${
-                                    isSelected
+                                  className={`rounded-xl px-3 py-1 text-xs font-bold border-2 transition ${isSelected
                                       ? "border-emerald-600 bg-emerald-600 text-white shadow-sm"
                                       : "border-border bg-card text-foreground hover:border-primary/50"
-                                  }`}
+                                    }`}
                                 >
                                   {cat} {isSelected && "✓"}
                                 </button>
@@ -812,13 +813,11 @@ function GuruPage() {
                       type="button"
                       onClick={toggleAnswer}
                       title={kind === "mc" ? "Centang sebagai kunci jawaban benar" : `Pilih ${String.fromCharCode(65 + i)} sebagai kunci jawaban benar`}
-                      className={`h-11 w-11 shrink-0 font-bold transition flex items-center justify-center ${
-                        kind === "mc" ? "rounded-xl border-2 text-base" : "rounded-full border-2"
-                      } ${
-                        isSelected
+                      className={`h-11 w-11 shrink-0 font-bold transition flex items-center justify-center ${kind === "mc" ? "rounded-xl border-2 text-base" : "rounded-full border-2"
+                        } ${isSelected
                           ? "border-emerald-600 bg-emerald-600 text-white shadow-sm"
                           : "border-border bg-card hover:border-primary"
-                      }`}
+                        }`}
                     >
                       {kind === "mc" ? (isSelected ? "✓" : "") : String.fromCharCode(65 + i)}
                     </button>
@@ -855,7 +854,7 @@ function GuruPage() {
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-xl font-bold">
-            Daftar Soal {activeSubject ? activeSubject.name : ""} · Kelas {activeClass?.name || "-"} ({filteredQuestions.length})
+            Daftar Soal {activeSubject ? (activeSubject as any).name : ""} · Kelas {(activeClass as any)?.name || "-"} ({filteredQuestions.length})
           </h2>
         </div>
 
@@ -888,7 +887,7 @@ function GuruPage() {
         ) : filteredQuestions.length === 0 ? (
           <div className="rounded-2xl bg-muted p-6 text-center text-muted-foreground text-sm">
             {questionList.length === 0
-              ? `Belum ada soal untuk Kelas ${activeClass?.name} pada mata pelajaran ini.`
+              ? `Belum ada soal untuk Kelas ${(activeClass as any)?.name} pada mata pelajaran ini.`
               : "Tidak ada soal yang sesuai dengan pencarian."}
           </div>
         ) : (
@@ -897,15 +896,14 @@ function GuruPage() {
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <div className="flex items-center gap-2 mb-1">
-                    <span className={`text-[10px] px-2 py-0.5 rounded font-bold uppercase ${
-                      it.kind === "pg"
+                    <span className={`text-[10px] px-2 py-0.5 rounded font-bold uppercase ${it.kind === "pg"
                         ? "bg-blue-500/10 text-blue-600"
                         : it.kind === "mc"
-                        ? "bg-emerald-500/10 text-emerald-600"
-                        : it.kind === "kategori"
-                        ? "bg-amber-500/10 text-amber-700 dark:text-amber-300"
-                        : "bg-purple-500/10 text-purple-600"
-                    }`}>
+                          ? "bg-emerald-500/10 text-emerald-600"
+                          : it.kind === "kategori"
+                            ? "bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                            : "bg-purple-500/10 text-purple-600"
+                      }`}>
                       {it.kind === "pg" ? "Pilihan Ganda" : it.kind === "mc" ? "Multiple Choice" : it.kind === "kategori" ? "Kategori (Benar/Salah)" : "Esai"}
                     </span>
                   </div>
@@ -988,19 +986,17 @@ function GuruPage() {
                     return (
                       <li
                         key={i}
-                        className={`p-2 rounded-xl border text-xs flex items-center gap-2 ${
-                          isCorrect
+                        className={`p-2 rounded-xl border text-xs flex items-center gap-2 ${isCorrect
                             ? "font-bold text-emerald-700 bg-emerald-500/10 border-emerald-500/30 dark:text-emerald-300"
                             : "border-border bg-muted/20"
-                        }`}
+                          }`}
                       >
                         {it.kind === "mc" ? (
                           <div
-                            className={`h-4 w-4 rounded border flex items-center justify-center font-bold text-[10px] shrink-0 ${
-                              isCorrect
+                            className={`h-4 w-4 rounded border flex items-center justify-center font-bold text-[10px] shrink-0 ${isCorrect
                                 ? "border-emerald-600 bg-emerald-600 text-white"
                                 : "border-muted-foreground/40"
-                            }`}
+                              }`}
                           >
                             {isCorrect ? "✓" : ""}
                           </div>
@@ -1135,11 +1131,10 @@ function GuruPage() {
                                         updated[sIdx] = cIdx;
                                         setEditQCategoryAnswers(updated);
                                       }}
-                                      className={`rounded-lg px-2.5 py-1 text-xs font-bold border transition ${
-                                        isSelected
+                                      className={`rounded-lg px-2.5 py-1 text-xs font-bold border transition ${isSelected
                                           ? "border-emerald-600 bg-emerald-600 text-white shadow-sm"
                                           : "border-border bg-card text-foreground hover:border-primary/50"
-                                      }`}
+                                        }`}
                                     >
                                       {cat} {isSelected && "✓"}
                                     </button>
@@ -1213,13 +1208,11 @@ function GuruPage() {
                           type="button"
                           onClick={toggleAnswer}
                           title={editQKind === "mc" ? "Centang sebagai kunci jawaban benar" : `Pilih ${label} sebagai kunci jawaban benar`}
-                          className={`h-9 w-9 shrink-0 font-bold text-xs transition flex items-center justify-center ${
-                            editQKind === "mc" ? "rounded-xl border-2 text-sm" : "rounded-full border-2"
-                          } ${
-                            isSelected
+                          className={`h-9 w-9 shrink-0 font-bold text-xs transition flex items-center justify-center ${editQKind === "mc" ? "rounded-xl border-2 text-sm" : "rounded-full border-2"
+                            } ${isSelected
                               ? "border-emerald-600 bg-emerald-600 text-white shadow-sm"
                               : "border-border bg-card"
-                          }`}
+                            }`}
                         >
                           {editQKind === "mc" ? (isSelected ? "✓" : "") : label}
                         </button>

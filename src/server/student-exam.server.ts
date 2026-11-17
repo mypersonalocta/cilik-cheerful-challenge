@@ -38,7 +38,9 @@ function shuffle<T>(arr: T[]): T[] {
   const a = [...arr];
   for (let i = a.length - 1; i > 0; i--) {
     const j = crypto.randomInt(i + 1);
-    [a[i], a[j]] = [a[j], a[i]];
+    const temp = a[i]!;
+    a[i] = a[j]!;
+    a[j] = temp;
   }
   return a;
 }
@@ -107,8 +109,8 @@ export async function loginStudentWithNisAndToken(
   }
 
   // 1. Ambil data siswa
-  const { data: student, error: studentErr } = await admin
-    .from("students")
+  const { data: student, error: studentErr } = await (admin
+    .from("students") as any)
     .select("id, name, class_id, is_active, classes(id, name, grade)")
     .eq("nis", cleanNis)
     .single();
@@ -127,8 +129,8 @@ export async function loginStudentWithNisAndToken(
 
   // 2. Cari jadwal ujian aktif untuk kelas siswa
   const now = new Date().toISOString();
-  const { data: schedules, error: schedErr } = await admin
-    .from("exam_schedules")
+  const { data: schedules, error: schedErr } = await (admin
+    .from("exam_schedules") as any)
     .select("id, access_token, starts_at, ends_at, duration_minutes, subject_id, room")
     .eq("class_id", student.class_id)
     .lte("starts_at", now)
@@ -139,10 +141,10 @@ export async function loginStudentWithNisAndToken(
   }
 
   // Cocokkan token akses
-  const activeSchedule = schedules.find((s) => s.access_token.toUpperCase() === cleanToken);
+  const activeSchedule = schedules.find((s: any) => s.access_token.toUpperCase() === cleanToken);
   if (!activeSchedule) {
     // Catat kegagalan login
-    await admin.from("student_login_attempts").insert({
+    await (admin.from("student_login_attempts") as any).insert({
       nis: cleanNis,
       ip: clientIp,
       success: false,
@@ -151,15 +153,15 @@ export async function loginStudentWithNisAndToken(
   }
 
   // Catat login berhasil
-  await admin.from("student_login_attempts").insert({
+  await (admin.from("student_login_attempts") as any).insert({
     nis: cleanNis,
     ip: clientIp,
     success: true,
   });
 
   // 3. Ambil / buat sesi ujian (exam_sessions)
-  let { data: session } = await admin
-    .from("exam_sessions")
+  let { data: session } = await (admin
+    .from("exam_sessions") as any)
     .select("id, status, deadline_at")
     .eq("schedule_id", activeSchedule.id)
     .eq("student_id", student.id)
@@ -167,8 +169,8 @@ export async function loginStudentWithNisAndToken(
 
   if (!session) {
     // Ambil semua soal untuk kelas dan mapel ini
-    const { data: qList } = await admin
-      .from("questions")
+    const { data: qList } = await (admin
+      .from("questions") as any)
       .select("id, kind")
       .eq("class_id", student.class_id)
       .eq("subject_id", activeSchedule.subject_id)
@@ -179,8 +181,8 @@ export async function loginStudentWithNisAndToken(
     const questionIds = shuffleByKind(qList ?? []);
     const deadline = new Date(Date.now() + activeSchedule.duration_minutes * 60 * 1000).toISOString();
 
-    const { data: newSession, error: createErr } = await admin
-      .from("exam_sessions")
+    const { data: newSession, error: createErr } = await (admin
+      .from("exam_sessions") as any)
       .insert({
         schedule_id: activeSchedule.id,
         student_id: student.id,
@@ -203,8 +205,8 @@ export async function loginStudentWithNisAndToken(
   const sessionToken = crypto.randomBytes(32).toString("hex");
   const secretHash = crypto.createHash("sha256").update(sessionToken).digest("hex");
 
-  await admin.from("exam_session_secrets").upsert({
-    session_id: session.id,
+  await (admin.from("exam_session_secrets") as any).upsert({
+    session_id: session!.id,
     secret_hash: secretHash,
   });
 
@@ -222,8 +224,8 @@ export async function getStudentExamData(
   const admin = getSupabaseAdmin();
   const secretHash = crypto.createHash("sha256").update(sessionToken).digest("hex");
 
-  const { data: secretRow } = await admin
-    .from("exam_session_secrets")
+  const { data: secretRow } = await (admin
+    .from("exam_session_secrets") as any)
     .select("session_id")
     .eq("secret_hash", secretHash)
     .maybeSingle();
@@ -232,8 +234,8 @@ export async function getStudentExamData(
     return { error: "Sesi telah berakhir atau tidak sah. Silakan login kembali." };
   }
 
-  const { data: sess, error: sessErr } = await admin
-    .from("exam_sessions")
+  const { data: sess, error: sessErr } = await (admin
+    .from("exam_sessions") as any)
     .select(`
       id, student_id, schedule_id, status, question_ids, answers, essay_scores, violation_count, deadline_at, mc_correct, mc_total, final_score,
       students (id, nis, name, class_id, classes (id, name, grade)),
@@ -247,7 +249,7 @@ export async function getStudentExamData(
   }
 
   // Update last seen
-  await admin.from("exam_sessions").update({ last_seen_at: new Date().toISOString() }).eq("id", sess.id);
+  await (admin.from("exam_sessions") as any).update({ last_seen_at: new Date().toISOString() }).eq("id", sess.id);
 
   const questionIds = sess.question_ids || [];
   let questions: {
@@ -280,7 +282,7 @@ export async function getStudentExamData(
     if (rawQuestions) {
       const map = new Map(rawQuestions.map((q: any) => [q.id, q]));
       questions = questionIds
-        .map((qid) => map.get(qid))
+        .map((qid: string) => map.get(qid))
         .filter(Boolean) as any[];
     }
   }
@@ -325,16 +327,16 @@ export async function saveStudentAnswer(
   const admin = getSupabaseAdmin();
   const secretHash = crypto.createHash("sha256").update(sessionToken).digest("hex");
 
-  const { data: secretRow } = await admin
-    .from("exam_session_secrets")
+  const { data: secretRow } = await (admin
+    .from("exam_session_secrets") as any)
     .select("session_id")
     .eq("secret_hash", secretHash)
     .maybeSingle();
 
   if (!secretRow) return { success: false, error: "Sesi tidak valid." };
 
-  const { data: sess } = await admin
-    .from("exam_sessions")
+  const { data: sess } = await (admin
+    .from("exam_sessions") as any)
     .select("id, status, answers, question_ids, deadline_at")
     .eq("id", secretRow.session_id)
     .single();
@@ -369,8 +371,8 @@ export async function saveStudentAnswer(
   const currentAnswers = (sess.answers as Record<string, any>) || {};
   currentAnswers[questionId] = sanitizedAnswer;
 
-  const { error } = await admin
-    .from("exam_sessions")
+  const { error } = await (admin
+    .from("exam_sessions") as any)
     .update({ answers: currentAnswers, last_seen_at: new Date().toISOString() })
     .eq("id", sess.id);
 
@@ -395,16 +397,16 @@ export async function recordStudentViolationAndLock(
   const admin = getSupabaseAdmin();
   const secretHash = crypto.createHash("sha256").update(sessionToken).digest("hex");
 
-  const { data: secretRow } = await admin
-    .from("exam_session_secrets")
+  const { data: secretRow } = await (admin
+    .from("exam_session_secrets") as any)
     .select("session_id")
     .eq("secret_hash", secretHash)
     .maybeSingle();
 
   if (!secretRow) return { locked: false, isWarning: false, violationCount: 0, error: "Sesi tidak valid." };
 
-  const { data: sess } = await admin
-    .from("exam_sessions")
+  const { data: sess } = await (admin
+    .from("exam_sessions") as any)
     .select("id, status, violation_count, unlock_code")
     .eq("id", secretRow.session_id)
     .single();
@@ -417,15 +419,15 @@ export async function recordStudentViolationAndLock(
   // Aturan Tegas:
   // Pelanggaran pertama (newCount === 1) -> WARNING SAJA (Belum terkunci)
   if (newCount === 1) {
-    await admin
-      .from("exam_sessions")
+    await (admin
+      .from("exam_sessions") as any)
       .update({
         violation_count: newCount,
         last_seen_at: new Date().toISOString(),
       })
       .eq("id", sess.id);
 
-    await admin.from("violations").insert({
+    await (admin.from("violations") as any).insert({
       session_id: sess.id,
       kind: `[WARNING 1] ${violationType}`,
     });
@@ -443,8 +445,8 @@ export async function recordStudentViolationAndLock(
       .join("");
   }
 
-  await admin
-    .from("exam_sessions")
+  await (admin
+    .from("exam_sessions") as any)
     .update({
       status: "locked",
       unlock_code: code,
@@ -453,7 +455,7 @@ export async function recordStudentViolationAndLock(
     })
     .eq("id", sess.id);
 
-  await admin.from("violations").insert({
+  await (admin.from("violations") as any).insert({
     session_id: sess.id,
     kind: `[LOCK - KE-${newCount}] ${violationType}`,
   });
@@ -475,16 +477,16 @@ export async function unlockStudentExamSession(
   const admin = getSupabaseAdmin();
   const secretHash = crypto.createHash("sha256").update(sessionToken).digest("hex");
 
-  const { data: secretRow } = await admin
-    .from("exam_session_secrets")
+  const { data: secretRow } = await (admin
+    .from("exam_session_secrets") as any)
     .select("session_id")
     .eq("secret_hash", secretHash)
     .maybeSingle();
 
   if (!secretRow) return { success: false, error: "Sesi tidak valid." };
 
-  const { data: sess } = await admin
-    .from("exam_sessions")
+  const { data: sess } = await (admin
+    .from("exam_sessions") as any)
     .select("id, status, unlock_code")
     .eq("id", secretRow.session_id)
     .single();
@@ -497,8 +499,8 @@ export async function unlockStudentExamSession(
   }
 
   // Buka kunci kembali ke active
-  await admin
-    .from("exam_sessions")
+  await (admin
+    .from("exam_sessions") as any)
     .update({
       status: "active",
       unlock_code: null,
@@ -518,16 +520,16 @@ export async function finishStudentExamSession(
   const admin = getSupabaseAdmin();
   const secretHash = crypto.createHash("sha256").update(sessionToken).digest("hex");
 
-  const { data: secretRow } = await admin
-    .from("exam_session_secrets")
+  const { data: secretRow } = await (admin
+    .from("exam_session_secrets") as any)
     .select("session_id")
     .eq("secret_hash", secretHash)
     .maybeSingle();
 
   if (!secretRow) return { success: false, error: "Sesi tidak valid." };
 
-  const { data: sess } = await admin
-    .from("exam_sessions")
+  const { data: sess } = await (admin
+    .from("exam_sessions") as any)
     .select("id, question_ids, answers, status")
     .eq("id", secretRow.session_id)
     .single();
@@ -537,8 +539,8 @@ export async function finishStudentExamSession(
 
   // Ambil soal dengan kunci jawaban untuk dinilai di SERVER
   const qIds = sess.question_ids || [];
-  const { data: questions } = await admin
-    .from("questions")
+  const { data: questions } = await (admin
+    .from("questions") as any)
     .select("id, kind, answer, answers")
     .in("id", qIds);
 
@@ -603,8 +605,8 @@ export async function finishStudentExamSession(
   const roundedMcCorrect = Math.round(mcCorrect * 100) / 100;
   const finalScoreVal = hasEssay ? null : mcTotal > 0 ? Math.round((mcCorrect / mcTotal) * 100) : 0;
 
-  await admin
-    .from("exam_sessions")
+  await (admin
+    .from("exam_sessions") as any)
     .update({
       status: "finished",
       mc_correct: roundedMcCorrect,
@@ -633,16 +635,16 @@ export async function logoutStudentExamSession(sessionToken: string): Promise<{ 
     const admin = getSupabaseAdmin();
     const secretHash = crypto.createHash("sha256").update(sessionToken).digest("hex");
 
-    const { data: secretRow } = await admin
-      .from("exam_session_secrets")
+    const { data: secretRow } = await (admin
+      .from("exam_session_secrets") as any)
       .select("session_id")
       .eq("secret_hash", secretHash)
       .maybeSingle();
 
     if (!secretRow) return { success: true };
 
-    const { data: sess } = await admin
-      .from("exam_sessions")
+    const { data: sess } = await (admin
+      .from("exam_sessions") as any)
       .select("id, status, answers")
       .eq("id", secretRow.session_id)
       .maybeSingle();
@@ -650,7 +652,7 @@ export async function logoutStudentExamSession(sessionToken: string): Promise<{ 
     if (sess) {
       // Jika statusnya belum selesai, hapus sesi agar pengawas melihat siswa belum aktif/belum masuk
       if (sess.status !== "finished") {
-        await admin.from("exam_sessions").delete().eq("id", sess.id);
+        await (admin.from("exam_sessions") as any).delete().eq("id", sess.id);
       }
     }
   } catch (err) {
