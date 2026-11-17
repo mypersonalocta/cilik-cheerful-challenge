@@ -25,7 +25,7 @@ function AuthenticatedLayout() {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Monitor idle activity: logout otomatis jika tidak ada aktivitas selama 1,5 jam
+  // Monitor idle activity: logout otomatis jika tidak ada aktivitas selama 15 menit
   useSessionTimeout();
 
   // Periksa langsung ke database profiles saat layout di-mount di browser

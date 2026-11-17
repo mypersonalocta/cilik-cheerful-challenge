@@ -2,8 +2,8 @@ import { useEffect, useRef, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { showWarning } from "@/lib/swal";
 
-// 1.5 jam (1 jam 30 menit) dalam milidetik = 90 menit * 60 detik * 1000 ms = 5.400.000 ms
-export const DEFAULT_IDLE_TIMEOUT_MS = 90 * 60 * 1000;
+// 15 menit dalam milidetik = 15 menit * 60 detik * 1000 ms = 900.000 ms
+export const DEFAULT_IDLE_TIMEOUT_MS = 15 * 60 * 1000;
 export const LAST_ACTIVITY_KEY = "app_last_active_timestamp";
 
 /**
@@ -18,7 +18,7 @@ export function resetLastActivityTimestamp() {
 
 /**
  * Hook untuk memonitor aktivitas pengguna.
- * Jika tidak ada aktivitas mouse, keyboard, touch, scroll selama timeoutMs (default 1.5 jam),
+ * Jika tidak ada aktivitas mouse, keyboard, touch, scroll selama timeoutMs (default 15 menit),
  * maka sesi otomatis di-logout dan diarahkan kembali ke halaman login.
  */
 export function useSessionTimeout(options?: {
@@ -42,7 +42,7 @@ export function useSessionTimeout(options?: {
         await supabase.auth.signOut();
         await showWarning(
           "Sesi Berakhir",
-          "Anda keluar otomatis karena tidak ada aktivitas selama 1,5 jam."
+          "Anda keluar otomatis karena tidak ada aktivitas selama 15 menit."
         );
         window.location.href = "/auth";
       }
