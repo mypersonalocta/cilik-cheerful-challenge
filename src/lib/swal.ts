@@ -28,10 +28,13 @@ export const showSuccess = (title: string, text?: string) => {
     hideClass: {
       popup: "swal2-hide animate-out fade-out duration-500",
     },
+    width: "auto",
+    padding: "0.5rem 0.875rem",
     customClass: {
-      popup: "custom-compact-toast rounded-lg shadow-md border border-emerald-500/20 bg-background text-foreground text-left",
-      title: "text-xs font-semibold text-foreground",
-      htmlContainer: "text-xs text-muted-foreground",
+      popup: "rounded-lg shadow-md border border-emerald-500/20 bg-background text-foreground text-left !max-w-xs",
+      title: "!text-xs !font-semibold !text-foreground !m-0 !p-0 !ml-2",
+      htmlContainer: "!text-[11px] !text-muted-foreground !m-0 !p-0 !ml-2",
+      icon: "!scale-75 !m-0 !-mx-1",
     },
     didOpen: (toast) => {
       toast.onmouseenter = Swal.stopTimer;
