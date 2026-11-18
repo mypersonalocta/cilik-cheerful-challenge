@@ -96,7 +96,7 @@ export function VisualEquationBuilderModal({
                 eqType === "fraction" ? "border-primary bg-primary/10 font-bold text-primary shadow-xs" : "border-border hover:bg-muted"
               }`}
             >
-              <span className="text-base font-serif">$\frac{a}{b}$</span>
+              <span className="text-base font-serif">{"$\\frac{a}{b}$"}</span>
               <span className="text-[11px]">Pecahan</span>
             </button>
 
@@ -107,7 +107,7 @@ export function VisualEquationBuilderModal({
                 eqType === "power" ? "border-primary bg-primary/10 font-bold text-primary shadow-xs" : "border-border hover:bg-muted"
               }`}
             >
-              <span className="text-base font-serif">$x^n$</span>
+              <span className="text-base font-serif">{"$x^n$"}</span>
               <span className="text-[11px]">Pangkat</span>
             </button>
 
@@ -118,7 +118,7 @@ export function VisualEquationBuilderModal({
                 eqType === "sqrt" ? "border-primary bg-primary/10 font-bold text-primary shadow-xs" : "border-border hover:bg-muted"
               }`}
             >
-              <span className="text-base font-serif">$\sqrt{x}$</span>
+              <span className="text-base font-serif">{"$\\sqrt{x}$"}</span>
               <span className="text-[11px]">Akar</span>
             </button>
 
@@ -129,7 +129,7 @@ export function VisualEquationBuilderModal({
                 eqType === "subscript" ? "border-primary bg-primary/10 font-bold text-primary shadow-xs" : "border-border hover:bg-muted"
               }`}
             >
-              <span className="text-base font-serif">$x_i$</span>
+              <span className="text-base font-serif">{"$x_i$"}</span>
               <span className="text-[11px]">Indeks</span>
             </button>
 
@@ -140,7 +140,7 @@ export function VisualEquationBuilderModal({
                 eqType === "frac_power" ? "border-primary bg-primary/10 font-bold text-primary shadow-xs" : "border-border hover:bg-muted"
               }`}
             >
-              <span className="text-base font-serif">$\frac{x^2}{y}$</span>
+              <span className="text-base font-serif">{"$\\frac{x^2}{y}$"}</span>
               <span className="text-[11px]">Campuran</span>
             </button>
 
