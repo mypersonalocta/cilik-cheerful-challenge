@@ -8,7 +8,6 @@ import { WordImport } from "@/components/WordImport";
 import { IndonesianDateTimePicker } from "@/components/IndonesianDateTimePicker";
 import { MathRenderer } from "@/components/MathRenderer";
 import { MathEditable } from "@/components/MathEditable";
-import { RichTextQuestionEditor } from "@/components/RichTextQuestionEditor";
 import {
   showSuccess,
   showError,
@@ -3545,15 +3544,16 @@ function AdminDashboardPage() {
                 </div>
               </label>
 
-              <div>
-                <RichTextQuestionEditor
-                  label="Teks Pertanyaan / Narasi Soal"
-                  rows={4}
+              <label className="block text-xs font-semibold">
+                Teks Pertanyaan / Narasi
+                <MathEditable multiline
+                  rows={3}
                   value={newQText}
-                  onChange={setNewQText}
-                  placeholder="Ketik pertanyaan atau teks narasi soal di sini, gunakan toolbar Equation / Arab jika diperlukan..."
+                  onChange={(__v: string) => setNewQText(__v)}
+                  placeholder="Ketik pertanyaan atau teks narasi soal di sini..."
+                  className={input}
                 />
-              </div>
+              </label>
 
               <ImageUploader
                 value={newQImageUrl}
@@ -3853,15 +3853,15 @@ function AdminDashboardPage() {
                 </div>
               </label>
 
-              <div>
-                <RichTextQuestionEditor
-                  label="Teks Pertanyaan / Narasi Soal"
-                  rows={4}
+              <label className="block text-xs font-semibold">
+                Teks Pertanyaan / Narasi
+                <MathEditable multiline
+                  rows={3}
                   value={editQText}
-                  onChange={setEditQText}
-                  placeholder="Ketik pertanyaan atau teks narasi soal di sini, gunakan toolbar Equation / Arab jika diperlukan..."
+                  onChange={(__v: string) => setEditQText(__v)}
+                  className={input}
                 />
-              </div>
+              </label>
 
               <ImageUploader
                 value={editQImageUrl}
