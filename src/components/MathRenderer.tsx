@@ -23,11 +23,30 @@ export function MathRenderer({
   const renderedHtml = useMemo(() => {
     if (!text || typeof text !== "string") return "";
 
+    const UNICODE_SUP_MAP: Record<string, string> = {
+      "⁰": "0", "¹": "1", "²": "2", "³": "3", "⁴": "4",
+      "⁵": "5", "⁶": "6", "⁷": "7", "⁸": "8", "⁹": "9",
+      "⁺": "+", "⁻": "-", "ⁿ": "n"
+    };
+
     // Bersihkan karakter escape yang rusak, misalnya \f (form-feed ASCII 0x0c) menjadi \f
     let content = text
       .replace(/\x0crac/g, "\\frac")
       .replace(/(^|[^\\])\bfrac\{/g, "$1\\frac{")
       .replace(/(^|[^\\])\bdfrac\{/g, "$1\\dfrac{");
+
+    // Bungkus LaTeX "telanjang" yang tidak diapit tanda dollar (sering dihasilkan LLM)
+    // Contoh: \frac{a}{b} -> $\frac{a}{b}$, \sqrt{x} -> $\sqrt{x}$
+    content = content.replace(
+      /(^|[^\$])(\\frac\{[^{}]+\}\{[^{}]+\}|\\dfrac\{[^{}]+\}\{[^{}]+\}|\\sqrt(?:\[[^\]]+\])?\{[^{}]+\})/g,
+      "$1$$$2$$"
+    );
+
+    // Tangani karakter unicode superscript seperti 3² atau x³ jika LLM menulisnya demikian
+    content = content.replace(/([a-zA-Z0-9)]+)([⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻ⁿ]+)/g, (_, base, sup) => {
+      const normalSup = [...sup].map((c) => UNICODE_SUP_MAP[c] || c).join("");
+      return `$${base}^{${normalSup}}$`;
+    });
 
     // Fungsi pembersih notasi matematika sebelum dioper ke katex
     const cleanMath = (m: string) => {

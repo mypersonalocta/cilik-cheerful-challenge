@@ -140,6 +140,7 @@ export async function runExtraction(
 
       const result = await generateText({
         model,
+        temperature: 0,
         system: systemPrompt,
         prompt: `DOKUMEN SOAL UJIAN:\n\n${text}`,
         output: Output.object({ schema }),
