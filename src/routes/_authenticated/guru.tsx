@@ -679,10 +679,30 @@ function GuruPage() {
           </h2>
 
           <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => setKind("pg")} className={chip(kind === "pg")}>
+            <button
+              type="button"
+              onClick={() => {
+                setKind("pg");
+                if (opts.length < 4) {
+                  setOpts([...opts, ...Array(4 - opts.length).fill("")]);
+                  setQOptionImages([...qOptionImages, ...Array(4 - qOptionImages.length).fill(null)]);
+                }
+              }}
+              className={chip(kind === "pg")}
+            >
               Pilihan Ganda
             </button>
-            <button type="button" onClick={() => setKind("mc")} className={chip(kind === "mc")}>
+            <button
+              type="button"
+              onClick={() => {
+                setKind("mc");
+                if (opts.length !== 3) {
+                  setOpts(opts.length > 3 ? opts.slice(0, 3) : [...opts, ...Array(3 - opts.length).fill("")]);
+                  setQOptionImages(qOptionImages.length > 3 ? qOptionImages.slice(0, 3) : [...qOptionImages, ...Array(3 - qOptionImages.length).fill(null)]);
+                }
+              }}
+              className={chip(kind === "mc")}
+            >
               Pilihan Ganda Kompleks
             </button>
             <button type="button" onClick={() => setKind("kategori")} className={chip(kind === "kategori")}>
@@ -804,11 +824,25 @@ function GuruPage() {
             </p>
           ) : (
             <div className="space-y-2">
-              <p className="text-sm text-muted-foreground">
-                {kind === "mc"
-                  ? "Centang kotak di sebelah kiri untuk memilih kunci jawaban yang benar (bisa lebih dari satu):"
-                  : "Klik huruf di sebelah kiri untuk memilih kunci jawaban yang benar:"}
-              </p>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-sm text-muted-foreground">
+                  {kind === "mc"
+                    ? "Centang kotak di sebelah kiri untuk memilih kunci jawaban yang benar (bisa lebih dari satu):"
+                    : "Klik huruf di sebelah kiri untuk memilih kunci jawaban yang benar:"}
+                </p>
+                {kind === "mc" && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpts((prev) => [...prev, ""]);
+                      setQOptionImages((prev) => [...prev, null]);
+                    }}
+                    className="rounded-lg bg-primary/10 text-primary px-2.5 py-1 text-xs font-bold hover:bg-primary/20 transition shrink-0"
+                  >
+                    + Tambah Opsi
+                  </button>
+                )}
+              </div>
               {opts.map((opt, i) => {
                 const isSelected = kind === "pg" ? answer === i : answers.includes(i);
                 const toggleAnswer = () => {
@@ -819,6 +853,14 @@ function GuruPage() {
                       prev.includes(i) ? prev.filter((idx) => idx !== i) : [...prev, i].sort((a, b) => a - b)
                     );
                   }
+                };
+
+                const removeOption = () => {
+                  setOpts((prev) => prev.filter((_, idx) => idx !== i));
+                  setQOptionImages((prev) => prev.filter((_, idx) => idx !== i));
+                  setAnswers((prev) =>
+                    prev.filter((idx) => idx !== i).map((idx) => (idx > i ? idx - 1 : idx))
+                  );
                 };
 
                 return (
@@ -847,6 +889,16 @@ function GuruPage() {
                       onChange={(url) => setQOptionImages(qOptionImages.map((img, j) => (j === i ? url : img)))}
                       label={kind === "mc" ? `Gambar Opsi ${i + 1}` : `Gambar Opsi ${String.fromCharCode(65 + i)}`}
                     />
+                    {kind === "mc" && opts.length > 2 && (
+                      <button
+                        type="button"
+                        onClick={removeOption}
+                        title={`Hapus opsi ${i + 1}`}
+                        className="text-destructive hover:bg-destructive/10 rounded-lg p-2 text-xs font-bold transition shrink-0"
+                      >
+                        ✕
+                      </button>
+                    )}
                   </div>
                 );
               })}
@@ -1195,12 +1247,27 @@ function GuruPage() {
 
               {(editQKind === "pg" || editQKind === "mc") && (
                 <div className="space-y-2 pt-1 border-t">
-                  <span className="text-xs font-bold block">
-                    {editQKind === "mc"
-                      ? "Centang kotak di sebelah kiri untuk memilih kunci jawaban yang benar:"
-                      : "Klik huruf di sebelah kiri untuk mengganti kunci jawaban yang benar:"}
-                  </span>
-                  {["A", "B", "C", "D"].map((label, idx) => {
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold block">
+                      {editQKind === "mc"
+                        ? "Centang kotak di sebelah kiri untuk memilih kunci jawaban yang benar:"
+                        : "Klik huruf di sebelah kiri untuk mengganti kunci jawaban yang benar:"}
+                    </span>
+                    {editQKind === "mc" && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditQOpts((prev) => [...prev, ""]);
+                          setEditQOptionImages((prev) => [...prev, null]);
+                        }}
+                        className="rounded-lg bg-primary/10 text-primary px-2.5 py-1 text-xs font-bold hover:bg-primary/20 transition shrink-0"
+                      >
+                        + Tambah Opsi
+                      </button>
+                    )}
+                  </div>
+                  {editQOpts.map((_, idx) => {
+                    const label = String.fromCharCode(65 + idx);
                     const isSelected =
                       editQKind === "pg"
                         ? editQAnswer === idx
@@ -1218,8 +1285,16 @@ function GuruPage() {
                       }
                     };
 
+                    const removeOption = () => {
+                      setEditQOpts((prev) => prev.filter((_, i) => i !== idx));
+                      setEditQOptionImages((prev) => prev.filter((_, i) => i !== idx));
+                      setEditQAnswers((prev) =>
+                        prev.filter((i) => i !== idx).map((i) => (i > idx ? i - 1 : i))
+                      );
+                    };
+
                     return (
-                      <div key={label} className="flex items-center gap-2">
+                      <div key={idx} className="flex items-center gap-2">
                         <button
                           type="button"
                           onClick={toggleAnswer}
@@ -1252,6 +1327,16 @@ function GuruPage() {
                           }}
                           label={editQKind === "mc" ? `Gambar Opsi ${idx + 1}` : `Gambar Opsi ${label}`}
                         />
+                        {editQKind === "mc" && editQOpts.length > 2 && (
+                          <button
+                            type="button"
+                            onClick={removeOption}
+                            title={`Hapus opsi ${idx + 1}`}
+                            className="text-destructive hover:bg-destructive/10 rounded-lg p-1.5 text-xs font-bold transition shrink-0"
+                          >
+                            ✕
+                          </button>
+                        )}
                       </div>
                     );
                   })}

@@ -3497,7 +3497,13 @@ function AdminDashboardPage() {
                 <div className="flex flex-wrap gap-2 mt-1">
                   <button
                     type="button"
-                    onClick={() => setNewQKind("pg")}
+                    onClick={() => {
+                      setNewQKind("pg");
+                      if (newQOpts.length < 4) {
+                        setNewQOpts([...newQOpts, ...Array(4 - newQOpts.length).fill("")]);
+                        setNewQOptionImages([...newQOptionImages, ...Array(4 - newQOptionImages.length).fill(null)]);
+                      }
+                    }}
                     className={`flex-1 min-w-[110px] rounded-xl py-2 text-xs font-bold border-2 transition ${newQKind === "pg" ? "border-primary bg-primary text-primary-foreground" : "border-border"
                       }`}
                   >
@@ -3505,7 +3511,13 @@ function AdminDashboardPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setNewQKind("mc")}
+                    onClick={() => {
+                      setNewQKind("mc");
+                      if (newQOpts.length !== 3) {
+                        setNewQOpts(newQOpts.length > 3 ? newQOpts.slice(0, 3) : [...newQOpts, ...Array(3 - newQOpts.length).fill("")]);
+                        setNewQOptionImages(newQOptionImages.length > 3 ? newQOptionImages.slice(0, 3) : [...newQOptionImages, ...Array(3 - newQOptionImages.length).fill(null)]);
+                      }
+                    }}
                     className={`flex-1 min-w-[110px] rounded-xl py-2 text-xs font-bold border-2 transition ${newQKind === "mc" ? "border-primary bg-primary text-primary-foreground" : "border-border"
                       }`}
                   >
@@ -3641,12 +3653,27 @@ function AdminDashboardPage() {
 
               {(newQKind === "pg" || newQKind === "mc") && (
                 <div className="space-y-2 pt-1 border-t">
-                  <span className="text-xs font-bold block">
-                    {newQKind === "mc"
-                      ? "Pilih satu atau lebih kotak centang (checkbox) untuk kunci jawaban benar:"
-                      : "Pilihan Jawaban, Kunci & Gambar Opsi:"}
-                  </span>
-                  {["A", "B", "C", "D"].map((label, idx) => {
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold block">
+                      {newQKind === "mc"
+                        ? "Pilih satu atau lebih kotak centang (checkbox) untuk kunci jawaban benar:"
+                        : "Pilihan Jawaban, Kunci & Gambar Opsi:"}
+                    </span>
+                    {newQKind === "mc" && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNewQOpts((prev) => [...prev, ""]);
+                          setNewQOptionImages((prev) => [...prev, null]);
+                        }}
+                        className="rounded-lg bg-primary/10 text-primary px-2.5 py-1 text-xs font-bold hover:bg-primary/20 transition shrink-0"
+                      >
+                        + Tambah Opsi
+                      </button>
+                    )}
+                  </div>
+                  {newQOpts.map((_, idx) => {
+                    const label = String.fromCharCode(65 + idx);
                     const isChecked = newQKind === "pg" ? newQAnswer === idx : newQAnswers.includes(idx);
                     const toggleAnswer = () => {
                       if (newQKind === "pg") {
@@ -3658,8 +3685,16 @@ function AdminDashboardPage() {
                       }
                     };
 
+                    const removeOption = () => {
+                      setNewQOpts((prev) => prev.filter((_, i) => i !== idx));
+                      setNewQOptionImages((prev) => prev.filter((_, i) => i !== idx));
+                      setNewQAnswers((prev) =>
+                        prev.filter((i) => i !== idx).map((i) => (i > idx ? i - 1 : i))
+                      );
+                    };
+
                     return (
-                      <div key={label} className="flex items-center gap-2">
+                      <div key={idx} className="flex items-center gap-2">
                         <button
                           type="button"
                           onClick={toggleAnswer}
@@ -3697,6 +3732,16 @@ function AdminDashboardPage() {
                           }}
                           label={newQKind === "mc" ? `Gambar Opsi ${idx + 1}` : `Gambar Opsi ${label}`}
                         />
+                        {newQKind === "mc" && newQOpts.length > 2 && (
+                          <button
+                            type="button"
+                            onClick={removeOption}
+                            title={`Hapus opsi ${idx + 1}`}
+                            className="text-destructive hover:bg-destructive/10 rounded-lg p-1 text-xs font-bold transition shrink-0"
+                          >
+                            ✕
+                          </button>
+                        )}
                       </div>
                     );
                   })}
@@ -3916,12 +3961,27 @@ function AdminDashboardPage() {
 
               {(editQKind === "pg" || editQKind === "mc") && (
                 <div className="space-y-2 pt-1 border-t">
-                  <span className="text-xs font-bold block">
-                    {editQKind === "mc"
-                      ? "Pilih satu atau lebih kotak centang (checkbox) untuk kunci jawaban benar:"
-                      : "Pilihan Jawaban, Kunci & Gambar Opsi:"}
-                  </span>
-                  {["A", "B", "C", "D"].map((label, idx) => {
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold block">
+                      {editQKind === "mc"
+                        ? "Pilih satu atau lebih kotak centang (checkbox) untuk kunci jawaban benar:"
+                        : "Pilihan Jawaban, Kunci & Gambar Opsi:"}
+                    </span>
+                    {editQKind === "mc" && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditQOpts((prev) => [...prev, ""]);
+                          setEditQOptionImages((prev) => [...prev, null]);
+                        }}
+                        className="rounded-lg bg-primary/10 text-primary px-2.5 py-1 text-xs font-bold hover:bg-primary/20 transition shrink-0"
+                      >
+                        + Tambah Opsi
+                      </button>
+                    )}
+                  </div>
+                  {editQOpts.map((_, idx) => {
+                    const label = String.fromCharCode(65 + idx);
                     const isChecked = editQKind === "pg" ? editQAnswer === idx : editQAnswers.includes(idx);
                     const toggleAnswer = () => {
                       if (editQKind === "pg") {
@@ -3933,8 +3993,16 @@ function AdminDashboardPage() {
                       }
                     };
 
+                    const removeOption = () => {
+                      setEditQOpts((prev) => prev.filter((_, i) => i !== idx));
+                      setEditQOptionImages((prev) => prev.filter((_, i) => i !== idx));
+                      setEditQAnswers((prev) =>
+                        prev.filter((i) => i !== idx).map((i) => (i > idx ? i - 1 : i))
+                      );
+                    };
+
                     return (
-                      <div key={label} className="flex items-center gap-2">
+                      <div key={idx} className="flex items-center gap-2">
                         <button
                           type="button"
                           onClick={toggleAnswer}
@@ -3972,6 +4040,16 @@ function AdminDashboardPage() {
                           }}
                           label={editQKind === "mc" ? `Gambar Opsi ${idx + 1}` : `Gambar Opsi ${label}`}
                         />
+                        {editQKind === "mc" && editQOpts.length > 2 && (
+                          <button
+                            type="button"
+                            onClick={removeOption}
+                            title={`Hapus opsi ${idx + 1}`}
+                            className="text-destructive hover:bg-destructive/10 rounded-lg p-1 text-xs font-bold transition shrink-0"
+                          >
+                            ✕
+                          </button>
+                        )}
                       </div>
                     );
                   })}

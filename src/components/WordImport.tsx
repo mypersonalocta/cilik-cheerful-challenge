@@ -405,51 +405,97 @@ export function WordImport({
                   </div>
                 )}
 
-                {(draftKind === "pg" || draftKind === "mc") && d.options.map((o, k) => {
-                  const optImages = d.option_images || [];
-                  const isChecked = draftKind === "pg" ? d.answer === k : currentAnswers.includes(k);
-
-                  const toggleAnswer = () => {
-                    if (draftKind === "pg") {
-                      update(i, { answer: k });
-                    } else {
-                      const next = currentAnswers.includes(k)
-                        ? currentAnswers.filter((idx) => idx !== k)
-                        : [...currentAnswers, k].sort((a, b) => a - b);
-                      update(i, { answers: next });
-                    }
-                  };
-
-                  return (
-                    <div key={k} className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={toggleAnswer}
-                        aria-label={`Soal ${i + 1}: jawaban benar ${letter(k)}`}
-                        className={`h-10 w-10 shrink-0 font-bold transition flex items-center justify-center ${
-                          draftKind === "mc" ? "rounded-xl border-2 text-base" : "rounded-full border-2 text-sm"
-                        } ${
-                          isChecked
-                            ? "border-success bg-success text-primary-foreground"
-                            : "border-border hover:border-primary"
-                        }`}
-                      >
-                        {draftKind === "mc" ? (isChecked ? "✓" : "") : letter(k)}
-                      </button>
-                      <MathEditable value={o} onChange={(nv) => update(i, { options: d.options.map((v, j) => (j === k ? nv : v)) })} className={input} ariaLabel={`Soal ${i + 1} pilihan ${letter(k)}`} />
-                      <ImageUploader
-                        compact
-                        value={optImages[k] || null}
-                        onChange={(url) => {
-                          const newOptImgs = [...(d.option_images || d.options.map(() => null))];
-                          newOptImgs[k] = url;
-                          update(i, { option_images: newOptImgs });
-                        }}
-                        label={`Gambar Opsi ${letter(k)}`}
-                      />
+                {(draftKind === "pg" || draftKind === "mc") && (
+                  <div className="space-y-2 pt-1 border-t">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-foreground">
+                        Pilihan Jawaban {draftKind === "mc" ? "Multiple Choice" : "Pilihan Ganda"}:
+                      </span>
+                      {draftKind === "mc" && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nextOpts = [...d.options, ""];
+                            const nextOptImgs = [...(d.option_images || d.options.map(() => null)), null];
+                            update(i, { options: nextOpts, option_images: nextOptImgs });
+                          }}
+                          className="rounded-lg bg-primary/10 text-primary px-2.5 py-1 text-xs font-bold hover:bg-primary/20 transition"
+                        >
+                          + Tambah Opsi
+                        </button>
+                      )}
                     </div>
-                  );
-                })}
+
+                    {d.options.map((o, k) => {
+                      const optImages = d.option_images || [];
+                      const isChecked = draftKind === "pg" ? d.answer === k : currentAnswers.includes(k);
+
+                      const toggleAnswer = () => {
+                        if (draftKind === "pg") {
+                          update(i, { answer: k });
+                        } else {
+                          const next = currentAnswers.includes(k)
+                            ? currentAnswers.filter((idx) => idx !== k)
+                            : [...currentAnswers, k].sort((a, b) => a - b);
+                          update(i, { answers: next });
+                        }
+                      };
+
+                      const removeOption = () => {
+                        const nextOpts = d.options.filter((_, idx) => idx !== k);
+                        const nextOptImgs = (d.option_images || []).filter((_, idx) => idx !== k);
+                        const nextAnswers = currentAnswers
+                          .filter((idx) => idx !== k)
+                          .map((idx) => (idx > k ? idx - 1 : idx));
+                        update(i, {
+                          options: nextOpts,
+                          option_images: nextOptImgs,
+                          answers: nextAnswers,
+                        });
+                      };
+
+                      return (
+                        <div key={k} className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={toggleAnswer}
+                            aria-label={`Soal ${i + 1}: jawaban benar ${letter(k)}`}
+                            className={`h-10 w-10 shrink-0 font-bold transition flex items-center justify-center ${
+                              draftKind === "mc" ? "rounded-xl border-2 text-base" : "rounded-full border-2 text-sm"
+                            } ${
+                              isChecked
+                                ? "border-success bg-success text-primary-foreground"
+                                : "border-border hover:border-primary"
+                            }`}
+                          >
+                            {draftKind === "mc" ? (isChecked ? "✓" : "") : letter(k)}
+                          </button>
+                          <MathEditable value={o} onChange={(nv) => update(i, { options: d.options.map((v, j) => (j === k ? nv : v)) })} className={input} ariaLabel={`Soal ${i + 1} pilihan ${letter(k)}`} />
+                          <ImageUploader
+                            compact
+                            value={optImages[k] || null}
+                            onChange={(url) => {
+                              const newOptImgs = [...(d.option_images || d.options.map(() => null))];
+                              newOptImgs[k] = url;
+                              update(i, { option_images: newOptImgs });
+                            }}
+                            label={`Gambar Opsi ${letter(k)}`}
+                          />
+                          {draftKind === "mc" && d.options.length > 2 && (
+                            <button
+                              type="button"
+                              onClick={removeOption}
+                              title={`Hapus opsi ${letter(k)}`}
+                              className="text-destructive hover:bg-destructive/10 rounded-lg p-2 text-xs font-bold transition shrink-0"
+                            >
+                              ✕
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             );
           })}
