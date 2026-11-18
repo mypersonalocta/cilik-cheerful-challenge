@@ -37,3 +37,4 @@ use the editor.
 - Results Excel export is built in the browser with exceljs (lazy-imported) from all filtered submissions; grouping/sorting lives in src/lib/export-nilai.ts so the sheet-per-class, names A–Z rule stays testable.
 - Question pictures live in the private `question-images` bucket (workspace blocks public buckets); `questions.image_url` / `option_images` store storage paths, teachers view them via signed URLs and `loadExam` signs links for students server-side.
 - Arabic text is rendered through `RichText` (src/lib/arabic.ts splits Arabic runs) so mixed Indonesian/Arabic lines show RTL in the Arabic font without per-question settings.
+- Teacher accounts: sign-up creates a `teacher_requests` row (trigger on auth.users); only admins approve/reject via the `review_teacher_request` security-definer function, which grants/removes the teacher role — keeps role writes out of the browser. `TeacherGate` shows non-teachers their waiting/rejected status.
