@@ -1,5 +1,6 @@
 import React, { useRef, useState, useId } from "react";
 import { MathRenderer } from "@/components/MathRenderer";
+import { VisualEquationBuilderModal } from "@/components/VisualEquationBuilderModal";
 
 interface RichTextQuestionEditorProps {
   value: string;
@@ -21,6 +22,7 @@ export function RichTextQuestionEditor({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [activeTab, setActiveTab] = useState<"math" | "arabic" | "format" | "preview">("math");
   const [direction, setDirection] = useState<"ltr" | "rtl">("ltr");
+  const [isEquationModalOpen, setIsEquationModalOpen] = useState(false);
   const textareaId = useId();
 
   // Fungsi menyisipkan teks atau template di posisi kursor
@@ -175,19 +177,34 @@ export function RichTextQuestionEditor({
 
         {/* Isi Toolbar Berdasarkan Tab Aktif */}
         {activeTab === "math" && (
-          <div className="flex flex-wrap items-center gap-1.5 pt-1">
-            <span className="text-[11px] font-bold text-muted-foreground mr-1">Template Rumus:</span>
-            {mathTemplates.map((t, idx) => (
+          <div className="space-y-1.5 pt-1">
+            <div className="flex flex-wrap items-center gap-2">
               <button
-                key={idx}
                 type="button"
-                onClick={() => insertText(t.template, "", "")}
-                title={t.tooltip}
-                className="px-2 py-1 rounded-lg border border-border bg-card hover:bg-primary/10 hover:border-primary/50 text-xs font-semibold text-foreground transition"
+                onClick={() => setIsEquationModalOpen(true)}
+                className="px-3 py-1.5 rounded-xl bg-primary text-primary-foreground text-xs font-bold shadow-xs hover:opacity-90 transition flex items-center gap-1.5 active:scale-95"
               >
-                {t.label}
+                <span>➕ Rancang Rumus Bebas (Word Equation)</span>
               </button>
-            ))}
+              <span className="text-[11px] text-muted-foreground font-semibold">
+                *Klik untuk memasukkan pecahan, pangkat, atau akar dengan angka bebas secara visual
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5 border-t border-border/40">
+              <span className="text-[11px] font-bold text-muted-foreground mr-1">Sisip Simbol & Cepat:</span>
+              {mathTemplates.map((t, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => insertText(t.template, "", "")}
+                  title={t.tooltip}
+                  className="px-2 py-0.5 rounded-lg border border-border bg-card hover:bg-primary/10 hover:border-primary/50 text-xs font-semibold text-foreground transition"
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
           </div>
         )}
 
@@ -308,6 +325,13 @@ export function RichTextQuestionEditor({
           </button>
         </div>
       )}
+
+      {/* Modal Dialog Equation Builder Visual (MS Word Style) */}
+      <VisualEquationBuilderModal
+        isOpen={isEquationModalOpen}
+        onClose={() => setIsEquationModalOpen(false)}
+        onInsert={(latex) => insertText(latex, " ", "")}
+      />
     </div>
   );
 }
