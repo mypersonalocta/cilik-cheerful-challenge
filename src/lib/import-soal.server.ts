@@ -26,6 +26,7 @@ const PG_RULES = `Ekstrak SEMUA soal pilihan ganda dari dokumen guru berikut, be
 - Abaikan judul, identitas sekolah, petunjuk umum, dan bagian kunci jawaban itu sendiri (jangan jadikan soal).
 - Teks Arab (termasuk harakat dan tanda baca Arab) disalin persis seperti yang TERLIHAT di halaman; jangan diterjemahkan, ditransliterasi, atau diperbaiki ejaannya.
 - Pada PDF, lapisan teks Arab sering rusak (harakat terlepas, huruf terbalik/terpotong, tanda arah teks). Jangan menyalin teks rusak itu: baca tampilan halaman dan tulis kata Arab utuh dengan urutan huruf dan harakat yang benar seperti terlihat.
+- Rumus matematika (pecahan, pangkat, akar, integral, sigma, dll.) ditulis sebagai LaTeX di antara tanda $...$, mis. $\\frac{2}{5}$, $\\frac{(2a^3b^{-2})^2}{4a^{-1}b^3}$, $\\frac{-b \\pm \\sqrt{b^2-4ac}}{2a}$, $\\iint_{44}^{43} 2$, $\\sum_e^e x_{y^2}$. Teks biasa dan angka tunggal tetap biasa.
 - Ambil hanya soal yang punya pilihan jawaban; abaikan bagian isian, terjemahan, dan esai.
 - Jika huruf pilihan di file salah urut atau dobel (mis. "c." dua kali), tetap ambil semua pilihan sesuai urutan tampilnya.`;
 
@@ -37,6 +38,7 @@ const MCMA_RULES = `Ekstrak SEMUA soal pilihan ganda kompleks (MCMA — jawaban 
 - Abaikan judul, identitas sekolah, petunjuk umum, dan bagian kunci jawaban itu sendiri (jangan jadikan soal).
 - Teks Arab (termasuk harakat dan tanda baca Arab) disalin persis seperti yang TERLIHAT di halaman; jangan diterjemahkan, ditransliterasi, atau diperbaiki ejaannya.
 - Pada PDF, lapisan teks Arab sering rusak (harakat terlepas, huruf terbalik/terpotong, tanda arah teks). Jangan menyalin teks rusak itu: baca tampilan halaman dan tulis kata Arab utuh dengan urutan huruf dan harakat yang benar seperti terlihat.
+- Rumus matematika (pecahan, pangkat, akar, integral, sigma, dll.) ditulis sebagai LaTeX di antara tanda $...$, mis. $\\frac{2}{5}$, $\\frac{(2a^3b^{-2})^2}{4a^{-1}b^3}$, $\\frac{-b \\pm \\sqrt{b^2-4ac}}{2a}$, $\\iint_{44}^{43} 2$, $\\sum_e^e x_{y^2}$. Teks biasa dan angka tunggal tetap biasa.
 - Ambil hanya soal yang punya pilihan jawaban; abaikan bagian isian, terjemahan, dan esai.
 - Jika huruf pilihan di file salah urut atau dobel (mis. "c." dua kali), tetap ambil semua pilihan sesuai urutan tampilnya.`;
 

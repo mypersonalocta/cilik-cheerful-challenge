@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { MathPreview } from "@/components/RichText";
 import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
 import { SUBJECTS, type Room, type Subject } from "@/lib/exam";
@@ -131,19 +132,23 @@ export function WordImport({ grade, room, subject, userId, onSaved }: { grade: n
                   <button type="button" onClick={() => setDrafts(drafts.filter((_, j) => j !== i))} className="text-sm font-semibold text-destructive">Hapus</button>
                 </div>
                 <textarea rows={2} dir="auto" value={d.question} onChange={(e) => update(i, { question: e.target.value })} className={`${input} ${arabicInput(d.question)}`} aria-label={`Pertanyaan soal ${i + 1}`} />
+                <MathPreview text={d.question} />
                 <ImagePicker path={d.image} onChange={(p) => update(i, { image: p })} userId={userId} label={`gambar soal ${i + 1}`} />
                 {draftKind === "mcma" && <p className="text-xs text-muted-foreground">Ketuk semua huruf yang benar (bisa lebih dari satu).</p>}
                 {d.options.map((o, k) => {
                   const on = d.answers.includes(k);
                   const toggle = () => update(i, { answers: draftKind === "pg" ? [k] : on ? d.answers.filter((x) => x !== k) : [...d.answers, k].sort((a, b) => a - b) });
                   return (
-                  <div key={k} className="flex items-center gap-2">
+                  <div key={k} className="space-y-1">
+                  <div className="flex items-center gap-2">
                     <button type="button" onClick={toggle} aria-label={`Soal ${i + 1}: jawaban benar ${letter(k)}`} aria-pressed={on}
                       className={`h-10 w-10 shrink-0 ${draftKind === "pg" ? "rounded-full" : "rounded-lg"} border-2 font-bold ${on ? "border-success bg-success text-primary-foreground" : "border-border"}`}>
                       {letter(k)}
                     </button>
                     <input dir="auto" value={o} onChange={(e) => update(i, { options: d.options.map((v, j) => (j === k ? e.target.value : v)) })} className={`${input} ${arabicInput(o)}`} aria-label={`Soal ${i + 1} pilihan ${letter(k)}`} />
                     <ImagePicker small path={optImgs[k] || null} onChange={(p) => update(i, { optionImages: optImgs.map((v, j) => (j === k ? p ?? "" : v)) })} userId={userId} label={`gambar pilihan ${letter(k)} soal ${i + 1}`} />
+                  </div>
+                  {/\$[^$]+\$/.test(o) && <div className="pl-12"><MathPreview text={o} /></div>}
                   </div>
                   );
                 })}

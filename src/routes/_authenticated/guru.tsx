@@ -5,7 +5,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { GRADES, ROOMS, SUBJECTS, type Room, type Subject } from "@/lib/exam";
 import { WordImport } from "@/components/WordImport";
 import { ImagePicker } from "@/components/ImagePicker";
-import { RichText } from "@/components/RichText";
+import { MathPreview, RichText } from "@/components/RichText";
 import { hasArabic } from "@/lib/arabic";
 import { optionImagesColumn, useImageUrl } from "@/lib/question-images";
 import { TeacherGate } from "@/components/TeacherGate";
@@ -141,6 +141,8 @@ function GuruPage() {
           <button type="button" onClick={() => setKind("mcma")} className={chip(kind === "mcma")}>PG kompleks (MCMA)</button>
         </div>
         <label className="block font-semibold">Pertanyaan<textarea rows={3} dir="auto" value={q} onChange={(e) => setQ(e.target.value)} className={`${input} ${hasArabic(q) ? "font-arabic text-lg" : ""}`} /></label>
+        <MathPreview text={q} />
+        <p className="text-xs text-muted-foreground">Rumus: tulis di antara tanda $, mis. $\\frac{2}{5}$ (pecahan), $x^2$ (pangkat), $\\sqrt{9}$ (akar).</p>
         <ImagePicker path={image} onChange={setImage} userId={user.id} label="gambar soal" />
         <div className="space-y-2">
           <p className="text-sm text-muted-foreground">{kind === "pg" ? "Ketuk huruf untuk menandai jawaban benar." : "Ketuk semua huruf yang benar (bisa lebih dari satu). Nilai murid dihitung sebagian."}</p>
