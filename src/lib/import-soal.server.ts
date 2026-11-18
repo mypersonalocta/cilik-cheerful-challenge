@@ -21,8 +21,15 @@ const schema = z.object({
   ),
 });
 
+const COMMON_INSTRUCTIONS = `
+PANDUAN KHUSUS BAHASA ARAB DAN MATEMATIKA:
+- BAHASA ARAB: Pertahankan huruf Arab asli berserta harakat/tanda baca Arabnya secara utuh (contoh: كَيْفَ حَالُكَ؟). Jangan menerjemahkan atau mengubah huruf Arab menjadi huruf latin jika di dokumen tertulis Arab.
+- MATEMATIKA & RUMUS EQUATION: Pertahankan simbol matematika, pangkat (contoh: x^2 atau x²), akar (contoh: √(16) atau √x), pecahan (contoh: 1/2 atau (x+1)/(x-1)), simbol operasi (×, ÷, ±, ≤, ≥, π, °, dll). Jangan hilangkan rumus matematika.
+`;
+
 const PG_RULES = `Kamu adalah asisten pengajar yang mengekstrak soal ujian sekolah dari teks dokumen Word atau PDF.
 Tugas: Ekstrak SEMUA soal pilihan ganda (jawaban tunggal) dari dokumen guru berikut, berapa pun formatnya.
+${COMMON_INSTRUCTIONS}
 Aturan:
 - "question": teks pertanyaan saja, tanpa nomor soal di depannya dan TANPA tag [GAMBAR: id] di dalam redaksi teks pertanyaan.
 - "options": daftar pilihan jawaban sesuai urutan di file (bisa A-C, A-D, atau A-E), tanpa huruf opsi "A." / "a)" di depannya.
@@ -33,6 +40,7 @@ Aturan:
 
 const MC_RULES = `Kamu adalah asisten pengajar yang mengekstrak soal ujian sekolah dari teks dokumen Word atau PDF.
 Tugas: Ekstrak SEMUA soal Multiple Choice / Pilihan Ganda Kompleks (di mana jawaban benar bisa LEBIH DARI SATU) dari dokumen guru.
+${COMMON_INSTRUCTIONS}
 Aturan:
 - "question": teks pertanyaan saja, tanpa nomor soal di depannya dan TANPA tag [GAMBAR: id] di dalam redaksi teks pertanyaan.
 - "options": daftar pilihan jawaban sesuai urutan di file (A, B, C, D, dst), tanpa huruf opsi di depannya.
@@ -43,6 +51,7 @@ Aturan:
 
 const ESAI_RULES = `Kamu adalah asisten pengajar yang mengekstrak soal ujian sekolah dari teks dokumen Word atau PDF.
 Tugas: Ekstrak SEMUA soal esai/uraian/isian dari dokumen guru berikut, berapa pun formatnya.
+${COMMON_INSTRUCTIONS}
 Aturan:
 - "question": teks pertanyaan saja, tanpa nomor soal di depannya dan TANPA tag [GAMBAR: id] di dalam redaksi teks pertanyaan.
 - "options": selalu array kosong [].
@@ -53,6 +62,7 @@ Aturan:
 
 const KATEGORI_RULES = `Kamu adalah asisten pengajar yang mengekstrak soal ujian sekolah dari teks dokumen Word atau PDF.
 Tugas: Ekstrak SEMUA soal tipe Kategori / Matriks Benar-Salah (tabel pernyataan vs pilihan Benar/Salah atau kategori lainnya) dari dokumen guru.
+${COMMON_INSTRUCTIONS}
 Aturan:
 - "question": teks narasi/pengantar soal atau instruksi soal (contoh: "Perhatikan pernyataan berikut tentang pengaruh gaya terhadap benda!"), tanpa nomor soal utama di depannya dan TANPA tag [GAMBAR: id] di dalam redaksi teks.
 - "options": array teks baris-baris pernyataan yang akan dikategorikan (contoh: ["Gaya dapat mengubah bentuk benda.", "Gaya dapat mengubah arah gerak benda.", "Gaya tidak dapat membuat benda diam menjadi bergerak."]).

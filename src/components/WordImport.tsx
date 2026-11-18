@@ -2,7 +2,7 @@ import { useRef, useState, useEffect } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
 import { extractQuestionsFromWord } from "@/lib/import-soal.functions";
-import { htmlToMarkedText, isDraftReady, MAX_DOC_CHARS, type DraftQuestion, type ImportKind } from "@/lib/import-soal";
+import { htmlToMarkedText, isDraftReady, convertDocxOmmlToText, MAX_DOC_CHARS, type DraftQuestion, type ImportKind } from "@/lib/import-soal";
 import { ImageUploader, processImageFile } from "@/components/ImageUploader";
 import { Progress } from "@/components/ui/progress";
 
@@ -84,9 +84,29 @@ export function WordImport({
 
       if (isDocx) {
         const mammoth = await import("mammoth");
+        const JSZip = (await import("jszip")).default || (await import("jszip"));
+        
+        let arrayBuffer = await file.arrayBuffer();
+
+        // Pra-proses berkas Word untuk mengekstrak rumus/equation (OMML) seperti perpangkatan, pecahan, akar, dsb.
+        try {
+          const zip = await JSZip.loadAsync(arrayBuffer);
+          const docXmlFile = zip.file("word/document.xml");
+          if (docXmlFile) {
+            const xmlContent = await docXmlFile.async("string");
+            if (xmlContent.includes("<m:oMath")) {
+              const transformedXml = convertDocxOmmlToText(xmlContent);
+              zip.file("word/document.xml", transformedXml);
+              arrayBuffer = await zip.generateAsync({ type: "arraybuffer" });
+            }
+          }
+        } catch (zipErr) {
+          console.warn("[WordImport] Gagal pra-proses equation Word, melanjutkan dengan berkas asli:", zipErr);
+        }
+
         let imgCounter = 0;
         const { value: html } = await mammoth.convertToHtml(
-          { arrayBuffer: await file.arrayBuffer() },
+          { arrayBuffer },
           {
             convertImage: mammoth.images.imgElement(async (image: any) => {
               imgCounter++;

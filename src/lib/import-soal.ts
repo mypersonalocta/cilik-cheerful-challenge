@@ -153,6 +153,69 @@ export function isDraftReady(d: DraftQuestion, kind: ImportKind): boolean {
   return d.options.length >= 2 && d.options.every((o) => o.trim()) && d.answer !== null && d.answer < d.options.length;
 }
 
+/**
+ * Helper untuk mengonversi tag rumus/equation Word (Office Math Markup Language / OMML)
+ * menjadi teks notasi matematika yang dapat dibaca oleh parser dan AI.
+ */
+export function convertDocxOmmlToText(xmlContent: string): string {
+  function nodeToMathText(s: string): string {
+    let prev: string;
+    do {
+      prev = s;
+      // Pecahan: <m:f>...<m:num>...</m:num>...<m:den>...</m:den>...</m:f> -> (num/den)
+      s = s.replace(
+        /<m:f[\s>][\s\S]*?<m:num[\s>]([\s\S]*?)<\/m:num>[\s\S]*?<m:den[\s>]([\s\S]*?)<\/m:den>[\s\S]*?<\/m:f>/gi,
+        (_, num, den) => "(" + nodeToMathText(num).trim() + "/" + nodeToMathText(den).trim() + ")",
+      );
+      // Pangkat / Superscript: <m:sSup>...<m:e>...</m:e>...<m:sup>...</m:sup>...</m:sSup> -> e^sup
+      s = s.replace(
+        /<m:sSup[\s>][\s\S]*?<m:e[\s>]([\s\S]*?)<\/m:e>[\s\S]*?<m:sup[\s>]([\s\S]*?)<\/m:sup>[\s\S]*?<\/m:sSup>/gi,
+        (_, e, sup) => nodeToMathText(e).trim() + "^" + nodeToMathText(sup).trim(),
+      );
+      // Subscript: <m:sSub>...<m:e>...</m:e>...<m:sub>...</m:sub>...</m:sSub> -> e_sub
+      s = s.replace(
+        /<m:sSub[\s>][\s\S]*?<m:e[\s>]([\s\S]*?)<\/m:e>[\s\S]*?<m:sub[\s>]([\s\S]*?)<\/m:sub>[\s\S]*?<\/m:sSub>/gi,
+        (_, e, sub) => nodeToMathText(e).trim() + "_" + nodeToMathText(sub).trim(),
+      );
+      // Sub-Superscript: <m:sSubSup>... -> e_sub^sup
+      s = s.replace(
+        /<m:sSubSup[\s>][\s\S]*?<m:e[\s>]([\s\S]*?)<\/m:e>[\s\S]*?<m:sub[\s>]([\s\S]*?)<\/m:sub>[\s\S]*?<m:sup[\s>]([\s\S]*?)<\/m:sup>[\s\S]*?<\/m:sSubSup>/gi,
+        (_, e, sub, sup) =>
+          nodeToMathText(e).trim() + "_" + nodeToMathText(sub).trim() + "^" + nodeToMathText(sup).trim(),
+      );
+      // Bentuk Akar: <m:rad>... -> √(e) atau deg√(e)
+      s = s.replace(
+        /<m:rad[\s>][\s\S]*?<m:deg[\s>]([\s\S]*?)<\/m:deg>[\s\S]*?<m:e[\s>]([\s\S]*?)<\/m:e>[\s\S]*?<\/m:rad>/gi,
+        (_, deg, e) => {
+          const d = nodeToMathText(deg).trim();
+          return (d ? d + "√" : "√") + "(" + nodeToMathText(e).trim() + ")";
+        },
+      );
+      s = s.replace(
+        /<m:rad[\s>][\s\S]*?<m:e[\s>]([\s\S]*?)<\/m:e>[\s\S]*?<\/m:rad>/gi,
+        (_, e) => "√(" + nodeToMathText(e).trim() + ")",
+      );
+      // Delimiter / tanda kurung: <m:d>...<m:e>...</m:e>...</m:d> -> (e)
+      s = s.replace(
+        /<m:d[\s>][\s\S]*?<m:e[\s>]([\s\S]*?)<\/m:e>[\s\S]*?<\/m:d>/gi,
+        (_, e) => "(" + nodeToMathText(e).trim() + ")",
+      );
+    } while (s !== prev);
+
+    // Ambil semua teks dari <m:t> atau <w:t>
+    return s.replace(/<[mw]:t[^>]*>([\s\S]*?)<\/[mw]:t>/gi, "$1").replace(/<[^>]+>/g, "");
+  }
+
+  // Ganti seluruh tag math blok <m:oMathPara> atau <m:oMath> menjadi elemen run teks Word biasa <w:r><w:t>
+  return xmlContent.replace(
+    /<m:oMathPara[\s>][\s\S]*?<\/m:oMathPara>|<m:oMath[\s>][\s\S]*?<\/m:oMath>/gi,
+    (mathBlock) => {
+      const textMath = nodeToMathText(mathBlock).replace(/\s+/g, " ").trim();
+      return `<w:r><w:t xml:space="preserve"> ${textMath} </w:t></w:r>`;
+    },
+  );
+}
+
 /** Reduce Word HTML to compact text that keeps list numbering and bold/underline marks
  *  (teachers often mark the correct answer that way).
  *  If preserveImages is true, <img data-img-id="..."> will be converted to [GAMBAR: id]. */
