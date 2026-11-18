@@ -6,6 +6,8 @@ import { adminCreateUserFn, adminDeleteUserFn } from "@/lib/admin.functions";
 import { ImageUploader } from "@/components/ImageUploader";
 import { WordImport } from "@/components/WordImport";
 import { IndonesianDateTimePicker } from "@/components/IndonesianDateTimePicker";
+import { MathRenderer } from "@/components/MathRenderer";
+import { MathEditable } from "@/components/MathEditable";
 import {
   showSuccess,
   showError,
@@ -3255,7 +3257,10 @@ function AdminDashboardPage() {
                           {q.kind === "pg" ? "Pilihan Ganda" : q.kind === "mc" ? "Multiple Choice" : q.kind === "kategori" ? "Kategori (Benar/Salah)" : "Esai"}
                         </span>
                       </div>
-                      <p className="font-semibold text-sm">{idx + 1}. {q.question}</p>
+                      <div className="font-semibold text-sm flex items-start gap-1">
+                        <span>{idx + 1}.</span>
+                        <MathRenderer text={q.question} />
+                      </div>
                       {q.image_url && (
                         <div className="mt-2 overflow-hidden rounded-xl border border-border bg-muted/30 p-2 inline-block max-h-40">
                           <img src={q.image_url} alt="Lampiran Soal" className="max-h-36 w-auto object-contain rounded-lg" />
@@ -3296,7 +3301,9 @@ function AdminDashboardPage() {
                             return (
                               <tr key={sIdx} className="border-b border-border/60 hover:bg-muted/20">
                                 <td className="p-2 text-center text-muted-foreground font-semibold">{sIdx + 1}</td>
-                                <td className="p-2 font-medium">{stmt}</td>
+                                <td className="p-2 font-medium">
+                                  <MathRenderer text={stmt} />
+                                </td>
                                 {(q.categories || ["Benar", "Salah"]).map((cat: string, cIdx: number) => {
                                   const isKey = correctCatIdx === cIdx;
                                   return (
@@ -3354,7 +3361,9 @@ function AdminDashboardPage() {
                                 className="h-10 w-10 object-contain rounded-lg border border-border bg-card p-0.5 shrink-0"
                               />
                             )}
-                            <span className="flex-1">{opt} {isAnswer && "✓"}</span>
+                            <span className="flex-1">
+                              <MathRenderer text={opt} /> {isAnswer && "✓"}
+                            </span>
                           </div>
                         );
                       })}
@@ -3525,11 +3534,10 @@ function AdminDashboardPage() {
 
               <label className="block text-xs font-semibold">
                 Teks Pertanyaan / Narasi
-                <textarea
-                  required
+                <MathEditable multiline
                   rows={3}
                   value={newQText}
-                  onChange={(e) => setNewQText(e.target.value)}
+                  onChange={(__v: string) => setNewQText(__v)}
                   placeholder="Ketik pertanyaan atau teks narasi soal di sini..."
                   className={input}
                 />
@@ -3613,13 +3621,12 @@ function AdminDashboardPage() {
                             </div>
                           </div>
 
-                          <textarea
+                          <MathEditable multiline
                             rows={2}
-                            required
                             value={stmt}
-                            onChange={(e) => {
+                            onChange={(__v: string) => {
                               const updated = [...newQStatements];
-                              updated[sIdx] = e.target.value;
+                              updated[sIdx] = __v;
                               setNewQStatements(updated);
                             }}
                             placeholder={`Tuliskan pernyataan ${sIdx + 1} di sini...`}
@@ -3670,13 +3677,11 @@ function AdminDashboardPage() {
                         >
                           {newQKind === "mc" ? (isChecked ? "✓" : "") : label}
                         </button>
-                        <input
-                          type="text"
-                          required
+                        <MathEditable
                           value={newQOpts[idx]}
-                          onChange={(e) => {
+                          onChange={(__v: string) => {
                             const updated = [...newQOpts];
-                            updated[idx] = e.target.value;
+                            updated[idx] = __v;
                             setNewQOpts(updated);
                           }}
                           placeholder={newQKind === "mc" ? `Pilihan jawaban ${idx + 1}` : `Jawaban opsi ${label}`}
@@ -3805,11 +3810,10 @@ function AdminDashboardPage() {
 
               <label className="block text-xs font-semibold">
                 Teks Pertanyaan / Narasi
-                <textarea
-                  required
+                <MathEditable multiline
                   rows={3}
                   value={editQText}
-                  onChange={(e) => setEditQText(e.target.value)}
+                  onChange={(__v: string) => setEditQText(__v)}
                   className={input}
                 />
               </label>
@@ -3892,13 +3896,12 @@ function AdminDashboardPage() {
                             </div>
                           </div>
 
-                          <textarea
+                          <MathEditable multiline
                             rows={2}
-                            required
                             value={stmt}
-                            onChange={(e) => {
+                            onChange={(__v: string) => {
                               const updated = [...editQStatements];
-                              updated[sIdx] = e.target.value;
+                              updated[sIdx] = __v;
                               setEditQStatements(updated);
                             }}
                             placeholder={`Tuliskan pernyataan ${sIdx + 1} di sini...`}
@@ -3949,13 +3952,11 @@ function AdminDashboardPage() {
                         >
                           {editQKind === "mc" ? (isChecked ? "✓" : "") : label}
                         </button>
-                        <input
-                          type="text"
-                          required
+                        <MathEditable
                           value={editQOpts[idx] || ""}
-                          onChange={(e) => {
+                          onChange={(__v: string) => {
                             const updated = [...editQOpts];
-                            updated[idx] = e.target.value;
+                            updated[idx] = __v;
                             setEditQOpts(updated);
                           }}
                           placeholder={editQKind === "mc" ? `Pilihan jawaban ${idx + 1}` : `Pilihan ${label}`}

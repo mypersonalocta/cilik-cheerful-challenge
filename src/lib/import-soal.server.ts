@@ -23,8 +23,18 @@ const schema = z.object({
 
 const COMMON_INSTRUCTIONS = `
 PANDUAN KHUSUS BAHASA ARAB DAN MATEMATIKA:
-- BAHASA ARAB: Pertahankan huruf Arab asli berserta harakat/tanda baca Arabnya secara utuh (contoh: كَيْفَ حَالُكَ؟). Jangan menerjemahkan atau mengubah huruf Arab menjadi huruf latin jika di dokumen tertulis Arab.
-- MATEMATIKA & RUMUS EQUATION: Pertahankan simbol matematika, pangkat (contoh: x^2 atau x²), akar (contoh: √(16) atau √x), pecahan (contoh: 1/2 atau (x+1)/(x-1)), simbol operasi (×, ÷, ±, ≤, ≥, π, °, dll). Jangan hilangkan rumus matematika.
+- BAHASA ARAB & HARAKAT:
+  * Pertahankan huruf Arab asli berserta SELURUH harakatnya (fathah, kasrah, dhammah, sukun, tasydid, tanwin / fathatain ً) secara utuh, rapi, dan benar sesuai kaidah ejaan bahasa Arab standar (contoh: صَبَاحُ الخَيْرِ, أَهْلًا وَسَهْلًا, شُكْرًا, كَيْفَ حَالُكَ؟).
+  * PERHATIKAN HARAKAT FATHAH GANDA / TANWIN (Fathatain):
+    - Pada PDF seringkali tanda fathatain (tanwin -an) terekstrak salah menjadi huruf alif ganda ("اا") atau alif diapit huruf lain (contoh: "شكراا" atau "ش كارا" atau "عفواا" atau "ع ف اوا").
+    - Kamu HARUS memperbaiki kesalahan ekstraksi ini menjadi harakat tanwin (fathatain) yang benar:
+      * "شكراا" / "ش كارا" -> "شُكْرًا" (syukran, dengan huruf ra berharakat fathatain di atas alif: رًا, BUKAN alif ganda "راا").
+      * "عفواا" / "ع ف اوا" -> "عَفْوًا" (afwan, dengan huruf wau berharakat fathatain di atas alif: وًا).
+      * "اهلاا" / "لًها" -> "أَهْلًا" (ahlan).
+  * Seringkali dokumen PDF mengekstrak huruf Arab terpisah-pisah spasi (contoh: "َ هاًل َو َس هاًل" atau "َصبَا ُح ال َخي ر" atau "كارا شُ"). Tugasmu adalah MEREKONSTRUKSI dan MENYATUKAN KEMBALI huruf dan harakat yang terpecah tersebut menjadi kata dan kalimat bahasa Arab yang benar, menyatu, bersambung, dan mudah dibaca (contoh: "أَهْلًا وَسَهْلًا", "صَبَاحُ الخَيْرِ", "شُكْرًا").
+  * Jangan membalik urutan kata/huruf Arab yang terbalik akibat RTL/LTR pada PDF.
+  * Jangan mengganti atau menerjemahkan teks Arab ke huruf latin jika di soal/opsi aslinya berbentuk Arab.
+- MATEMATIKA & RUMUS EQUATION: Rumus dari Equation Word sudah dikonversi menjadi LaTeX yang diapit tanda dolar, contoh: $\\frac{1}{2}$, $x^{2}$, $\\sqrt{16}$. WAJIB salin bagian $...$ tersebut PERSIS apa adanya (termasuk tanda $ dan backslash) ke dalam teks soal/opsi. Untuk rumus yang ditulis biasa (bukan Equation), tuliskan juga sebagai LaTeX dalam $...$, contoh: x² -> $x^{2}$, 3/4 -> $\\frac{3}{4}$, √25 -> $\\sqrt{25}$. Jangan hilangkan rumus matematika.
 `;
 
 const PG_RULES = `Kamu adalah asisten pengajar yang mengekstrak soal ujian sekolah dari teks dokumen Word atau PDF.

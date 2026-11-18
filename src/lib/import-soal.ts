@@ -157,61 +157,136 @@ export function isDraftReady(d: DraftQuestion, kind: ImportKind): boolean {
  * Helper untuk mengonversi tag rumus/equation Word (Office Math Markup Language / OMML)
  * menjadi teks notasi matematika yang dapat dibaca oleh parser dan AI.
  */
-export function convertDocxOmmlToText(xmlContent: string): string {
-  function nodeToMathText(s: string): string {
-    let prev: string;
-    do {
-      prev = s;
-      // Pecahan: <m:f>...<m:num>...</m:num>...<m:den>...</m:den>...</m:f> -> (num/den)
-      s = s.replace(
-        /<m:f[\s>][\s\S]*?<m:num[\s>]([\s\S]*?)<\/m:num>[\s\S]*?<m:den[\s>]([\s\S]*?)<\/m:den>[\s\S]*?<\/m:f>/gi,
-        (_, num, den) => "(" + nodeToMathText(num).trim() + "/" + nodeToMathText(den).trim() + ")",
-      );
-      // Pangkat / Superscript: <m:sSup>...<m:e>...</m:e>...<m:sup>...</m:sup>...</m:sSup> -> e^sup
-      s = s.replace(
-        /<m:sSup[\s>][\s\S]*?<m:e[\s>]([\s\S]*?)<\/m:e>[\s\S]*?<m:sup[\s>]([\s\S]*?)<\/m:sup>[\s\S]*?<\/m:sSup>/gi,
-        (_, e, sup) => nodeToMathText(e).trim() + "^" + nodeToMathText(sup).trim(),
-      );
-      // Subscript: <m:sSub>...<m:e>...</m:e>...<m:sub>...</m:sub>...</m:sSub> -> e_sub
-      s = s.replace(
-        /<m:sSub[\s>][\s\S]*?<m:e[\s>]([\s\S]*?)<\/m:e>[\s\S]*?<m:sub[\s>]([\s\S]*?)<\/m:sub>[\s\S]*?<\/m:sSub>/gi,
-        (_, e, sub) => nodeToMathText(e).trim() + "_" + nodeToMathText(sub).trim(),
-      );
-      // Sub-Superscript: <m:sSubSup>... -> e_sub^sup
-      s = s.replace(
-        /<m:sSubSup[\s>][\s\S]*?<m:e[\s>]([\s\S]*?)<\/m:e>[\s\S]*?<m:sub[\s>]([\s\S]*?)<\/m:sub>[\s\S]*?<m:sup[\s>]([\s\S]*?)<\/m:sup>[\s\S]*?<\/m:sSubSup>/gi,
-        (_, e, sub, sup) =>
-          nodeToMathText(e).trim() + "_" + nodeToMathText(sub).trim() + "^" + nodeToMathText(sup).trim(),
-      );
-      // Bentuk Akar: <m:rad>... -> √(e) atau deg√(e)
-      s = s.replace(
-        /<m:rad[\s>][\s\S]*?<m:deg[\s>]([\s\S]*?)<\/m:deg>[\s\S]*?<m:e[\s>]([\s\S]*?)<\/m:e>[\s\S]*?<\/m:rad>/gi,
-        (_, deg, e) => {
-          const d = nodeToMathText(deg).trim();
-          return (d ? d + "√" : "√") + "(" + nodeToMathText(e).trim() + ")";
-        },
-      );
-      s = s.replace(
-        /<m:rad[\s>][\s\S]*?<m:e[\s>]([\s\S]*?)<\/m:e>[\s\S]*?<\/m:rad>/gi,
-        (_, e) => "√(" + nodeToMathText(e).trim() + ")",
-      );
-      // Delimiter / tanda kurung: <m:d>...<m:e>...</m:e>...</m:d> -> (e)
-      s = s.replace(
-        /<m:d[\s>][\s\S]*?<m:e[\s>]([\s\S]*?)<\/m:e>[\s\S]*?<\/m:d>/gi,
-        (_, e) => "(" + nodeToMathText(e).trim() + ")",
-      );
-    } while (s !== prev);
+type XNode = { tag: string; children: XNode[]; text: string; attrs: string };
 
-    // Ambil semua teks dari <m:t> atau <w:t>
-    return s.replace(/<[mw]:t[^>]*>([\s\S]*?)<\/[mw]:t>/gi, "$1").replace(/<[^>]+>/g, "");
+function parseXmlFragment(xml: string): XNode {
+  const root: XNode = { tag: "#root", children: [], text: "", attrs: "" };
+  const stack: XNode[] = [root];
+  const re = /<(\/?)([\w:.-]+)([^>]*?)(\/?)>|([^<]+)/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(xml))) {
+    const top = stack[stack.length - 1]!;
+    if (m[5] !== undefined) {
+      top.children.push({ tag: "#text", children: [], text: m[5], attrs: "" });
+    } else if (m[1]) {
+      for (let i = stack.length - 1; i > 0; i--) {
+        if (stack[i]!.tag === m[2]) { stack.length = i; break; }
+      }
+    } else {
+      const node: XNode = { tag: m[2]!, children: [], text: "", attrs: m[3] || "" };
+      top.children.push(node);
+      if (!m[4] && !m[2]!.startsWith("?")) stack.push(node);
+    }
   }
+  return root;
+}
 
-  // Ganti seluruh tag math blok <m:oMathPara> atau <m:oMath> menjadi elemen run teks Word biasa <w:r><w:t>
+function decodeXml(t: string): string {
+  return t
+    .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n))
+    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCharCode(parseInt(n, 16)))
+    .replace(/&amp;/g, "&");
+}
+
+const LATEX_SYMBOLS: Record<string, string> = {
+  "×": "\\times ", "÷": "\\div ", "±": "\\pm ", "∓": "\\mp ", "≤": "\\le ", "≥": "\\ge ",
+  "≠": "\\neq ", "≈": "\\approx ", "π": "\\pi ", "°": "^{\\circ}", "∞": "\\infty ",
+  "α": "\\alpha ", "β": "\\beta ", "γ": "\\gamma ", "θ": "\\theta ", "Δ": "\\Delta ",
+  "∑": "\\sum ", "∫": "\\int ", "·": "\\cdot ", "−": "-", "∠": "\\angle ",
+  "%": "\\%", "#": "\\#", "&": "\\&", "{": "\\{", "}": "\\}",
+};
+
+function ommlToLatex(node: XNode): string {
+  const kids = (n: XNode) => n.children.filter((c) => c.tag !== "#text");
+  const child = (n: XNode, tag: string) => kids(n).find((c) => c.tag === tag);
+  const all = (n: XNode | undefined): string => (n ? n.children.map(ommlToLatex).join("") : "");
+  const g = (n: XNode | undefined) => `{${all(n)}}`;
+  const chrVal = (n: XNode | undefined, prTag: string, valTag: string): string | null => {
+    const pr = n && child(n, prTag);
+    const c = pr && child(pr, valTag);
+    if (!c) return null;
+    const mm = c.attrs.match(/m:val="([^"]*)"/);
+    return mm ? decodeXml(mm[1]!) : "";
+  };
+
+  switch (node.tag) {
+    case "#text": return "";
+    case "m:t": {
+      const raw = decodeXml(node.children.map((c) => c.text).join(""));
+      return Array.from(raw).map((ch) => LATEX_SYMBOLS[ch] ?? ch).join("");
+    }
+    case "m:f": {
+      const type = chrVal(node, "m:fPr", "m:type");
+      const num = child(node, "m:num"), den = child(node, "m:den");
+      if (type === "lin") return `${all(num)}/${all(den)}`;
+      if (type === "noBar") return `\\binom${g(num)}${g(den)}`;
+      return `\\frac${g(num)}${g(den)}`;
+    }
+    case "m:sSup": return `{${all(child(node, "m:e"))}}^${g(child(node, "m:sup"))}`;
+    case "m:sSub": return `{${all(child(node, "m:e"))}}_${g(child(node, "m:sub"))}`;
+    case "m:sSubSup":
+      return `{${all(child(node, "m:e"))}}_${g(child(node, "m:sub"))}^${g(child(node, "m:sup"))}`;
+    case "m:sPre":
+      return `{}_${g(child(node, "m:sub"))}^${g(child(node, "m:sup"))}${all(child(node, "m:e"))}`;
+    case "m:rad": {
+      const deg = all(child(node, "m:deg")).trim();
+      const e = g(child(node, "m:e"));
+      return deg ? `\\sqrt[${deg}]${e}` : `\\sqrt${e}`;
+    }
+    case "m:d": {
+      const beg = chrVal(node, "m:dPr", "m:begChr");
+      const end = chrVal(node, "m:dPr", "m:endChr");
+      const sep = chrVal(node, "m:dPr", "m:sepChr") ?? ",";
+      const esc = (c: string) => (c === "{" ? "\\{" : c === "}" ? "\\}" : c === "" ? "." : c);
+      const es = kids(node).filter((c) => c.tag === "m:e").map((e) => all(e));
+      return `\\left${esc(beg ?? "(")}${es.join(sep)}\\right${esc(end ?? ")")}`;
+    }
+    case "m:nary": {
+      const chr = chrVal(node, "m:naryPr", "m:chr") ?? "∫";
+      const op = ({ "∑": "\\sum", "∏": "\\prod", "∫": "\\int", "∬": "\\iint", "∮": "\\oint" } as Record<string, string>)[chr] ?? chr;
+      const sub = all(child(node, "m:sub")), sup = all(child(node, "m:sup"));
+      return `${op}${sub ? `_{${sub}}` : ""}${sup ? `^{${sup}}` : ""}${all(child(node, "m:e"))}`;
+    }
+    case "m:func": return `${all(child(node, "m:fName"))} ${all(child(node, "m:e"))}`;
+    case "m:limLow": return `${all(child(node, "m:e"))}_${g(child(node, "m:lim"))}`;
+    case "m:limUpp": return `${all(child(node, "m:e"))}^${g(child(node, "m:lim"))}`;
+    case "m:bar": return `\\overline${g(child(node, "m:e"))}`;
+    case "m:acc": {
+      const c = chrVal(node, "m:accPr", "m:chr") ?? "̂";
+      const cmd = c === "̄" ? "\\bar" : c === "⃗" || c === "→" ? "\\vec" : c === "̇" ? "\\dot" : "\\hat";
+      return `${cmd}${g(child(node, "m:e"))}`;
+    }
+    case "m:m": {
+      const rows = kids(node).filter((c) => c.tag === "m:mr")
+        .map((r) => kids(r).filter((c) => c.tag === "m:e").map((e) => all(e)).join(" & "));
+      return `\\begin{matrix}${rows.join(" \\\\ ")}\\end{matrix}`;
+    }
+    case "m:eqArr":
+      return `\\begin{aligned}${kids(node).filter((c) => c.tag === "m:e").map((e) => all(e)).join(" \\\\ ")}\\end{aligned}`;
+    default:
+      if (/Pr$/.test(node.tag) || node.tag === "w:rPr") return "";
+      return all(node);
+  }
+}
+
+/**
+ * Helper untuk mengonversi tag rumus/equation Word (Office Math Markup Language / OMML)
+ * menjadi notasi LaTeX ($...$) yang dapat dirender KaTeX di frontend.
+ */
+export function convertDocxOmmlToText(xmlContent: string): string {
   return xmlContent.replace(
     /<m:oMathPara[\s>][\s\S]*?<\/m:oMathPara>|<m:oMath[\s>][\s\S]*?<\/m:oMath>/gi,
     (mathBlock) => {
-      const textMath = nodeToMathText(mathBlock).replace(/\s+/g, " ").trim();
-      return `<w:r><w:t xml:space="preserve"> ${textMath} </w:t></w:r>`;
+      let latex: string;
+      try {
+        latex = ommlToLatex(parseXmlFragment(mathBlock)).replace(/\s+/g, " ").trim();
+      } catch {
+        latex = mathBlock.replace(/<[^>]+>/g, "").trim();
+      }
+      if (!latex) return "";
+      const safe = latex.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      return `<w:r><w:t xml:space="preserve"> $${safe}$ </w:t></w:r>`;
     },
   );
 }
@@ -235,6 +310,15 @@ export function htmlToMarkedText(html: string, preserveImages = false): string {
   return processed
     .replace(/<(strong|b)>/gi, "**").replace(/<\/(strong|b)>/gi, "**")
     .replace(/<u>/gi, "__").replace(/<\/u>/gi, "__")
+    // Superscript/subscript teks biasa Word (bukan Equation): 3<sup>2</sup> -> $3^{2}$
+    .replace(/([A-Za-z0-9)]*)<sup[^>]*>([\s\S]*?)<\/sup>/gi, (_m: string, base: string, sup: string) => {
+      const t = sup.replace(/<[^>]+>/g, "").trim();
+      return t ? `$${base}^{${t}}$` : base;
+    })
+    .replace(/([A-Za-z0-9)]*)<sub[^>]*>([\s\S]*?)<\/sub>/gi, (_m: string, base: string, sub: string) => {
+      const t = sub.replace(/<[^>]+>/g, "").trim();
+      return t ? `$${base}_{${t}}$` : base;
+    })
     .replace(/<li>/gi, "\n- ")
     .replace(/<\/(p|li|h\d|tr)>/gi, "\n")
     .replace(/<(td|th)[^>]*>/gi, " | ")
@@ -245,4 +329,22 @@ export function htmlToMarkedText(html: string, preserveImages = false): string {
     .replace(/[ \t]+/g, " ")
     .replace(/\n\s*\n+/g, "\n")
     .trim();
+}
+
+/**
+ * Normalisasi teks ekstraksi PDF / Word untuk bahasa Arab:
+ * Menggabungkan huruf Arab yang terpisah dengan harakatnya akibat parsing PDF font spacing.
+ */
+export function normalizeExtractedArabicText(text: string): string {
+  if (!text) return "";
+  // 1. Hubungkan huruf Arab dengan harakat yang terpisah spasi (contoh: َصبَا ُح -> صَبَاحُ)
+  let res = text.replace(/([\u0600-\u06FF])\s+([\u064B-\u065F\u0670])/gu, "$1$2");
+  // 2. Hubungkan harakat yang berdiri sendiri di awal kata dengan huruf sebelumnya bila spasi tipis
+  res = res.replace(/([\u064B-\u065F\u0670])\s+([\u0600-\u06FF])/gu, "$1$2");
+  // 3. Normalisasi kesalahan umum ekstraksi tanwin (fathah ganda / fathatain) pada PDF font encoding:
+  // Catatan: regex harus tanpa \b standar ASCII karena batas kata Arab memerlukan lookaround/spasi
+  res = res.replace(/([\u0600-\u06FF])\s*ارا(?=[\s.,!?:;()[\]{}"'\/\\]|$)/gu, "$1رًا");
+  res = res.replace(/([\u0600-\u06FF])\s*اوا(?=[\s.,!?:;()[\]{}"'\/\\]|$)/gu, "$1وًا");
+  res = res.replace(/([\u0600-\u06FF])\s*اا(?=[\s.,!?:;()[\]{}"'\/\\]|$)/gu, "$1ًا");
+  return res;
 }

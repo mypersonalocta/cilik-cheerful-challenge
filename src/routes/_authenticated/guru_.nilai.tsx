@@ -6,6 +6,7 @@ import { showSuccess, showError, showWarning } from "@/lib/swal";
 import { getSessionQuestionsReviewFn } from "@/lib/guru.functions";
 import { formatIdDateTime } from "@/lib/date-format";
 import { generateStudentReportHtml, printPdfDocument } from "@/lib/pdf-export";
+import { MathRenderer } from "@/components/MathRenderer";
 
 export const Route = createFileRoute("/_authenticated/guru_/nilai")({
   beforeLoad: async ({ context }: any) => {
@@ -511,9 +512,10 @@ function SubmissionCard({
                 </div>
 
                 {qObj && (
-                  <p className="text-xs font-medium text-foreground">
-                    <b>Pertanyaan:</b> {qObj.question}
-                  </p>
+                  <div className="text-xs font-medium text-foreground flex items-start gap-1">
+                    <b>Pertanyaan:</b>
+                    <MathRenderer text={qObj.question} />
+                  </div>
                 )}
 
                 {qObj?.image_url && (
@@ -882,9 +884,11 @@ function FullHistoryViewer({
               </div>
 
               {/* Teks Pertanyaan */}
-              <p className="font-medium text-foreground whitespace-pre-wrap mb-2">
-                {q.question}
-              </p>
+              <MathRenderer
+                text={q.question}
+                as="p"
+                className="font-medium text-foreground whitespace-pre-wrap mb-2"
+              />
 
               {/* Gambar Soal jika ada */}
               {q.image_url && (
@@ -933,7 +937,7 @@ function FullHistoryViewer({
                         ) : (
                           <span className="font-bold shrink-0">{optLetter}.</span>
                         )}
-                        <span className="flex-1 whitespace-pre-wrap">{optText}</span>
+                        <MathRenderer text={optText} className="flex-1 whitespace-pre-wrap" />
                         <div className="flex items-center gap-1 shrink-0 font-bold text-[10px]">
                           {isSelectedByStudent && (
                             <span className="rounded bg-primary/20 text-primary px-1.5 py-0.5">
@@ -977,7 +981,9 @@ function FullHistoryViewer({
                         return (
                           <tr key={sIdx} className={isRowCorrect ? "bg-emerald-50/40 dark:bg-emerald-950/20" : studentChoiceIdx === -1 ? "" : "bg-red-50/40 dark:bg-red-950/20"}>
                             <td className="p-2 text-center text-muted-foreground">{sIdx + 1}</td>
-                            <td className="p-2 font-medium">{stmt}</td>
+                            <td className="p-2 font-medium">
+                              <MathRenderer text={stmt} />
+                            </td>
                             <td className={`p-2 text-center font-bold ${studentChoiceIdx === -1 ? "text-muted-foreground" : isRowCorrect ? "text-emerald-700 dark:text-emerald-300" : "text-red-600 dark:text-red-400"}`}>
                               {studentChoiceText}
                             </td>

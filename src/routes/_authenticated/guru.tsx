@@ -7,6 +7,8 @@ import { ImageUploader } from "@/components/ImageUploader";
 import { showSuccess, showError, showWarning, showDeleteConfirm } from "@/lib/swal";
 import { formatIdDate, formatIdTimeRange } from "@/lib/date-format";
 import { sortQuestionsByKind } from "@/lib/exam";
+import { MathRenderer } from "@/components/MathRenderer";
+import { MathEditable } from "@/components/MathEditable";
 
 export const Route = createFileRoute("/_authenticated/guru")({
   beforeLoad: async ({ context }: any) => {
@@ -695,11 +697,10 @@ function GuruPage() {
 
           <label className="block font-semibold">
             Teks Pertanyaan / Narasi
-            <textarea
+            <MathEditable multiline
               rows={3}
-              required
               value={qText}
-              onChange={(e) => setQText(e.target.value)}
+              onChange={(__v: string) => setQText(__v)}
               placeholder="Tulis pertanyaan atau teks narasi soal di sini..."
               className={input}
             />
@@ -781,13 +782,12 @@ function GuruPage() {
                         </div>
                       </div>
 
-                      <textarea
+                      <MathEditable multiline
                         rows={2}
-                        required
                         value={stmt}
-                        onChange={(e) => {
+                        onChange={(__v: string) => {
                           const updated = [...qStatements];
-                          updated[sIdx] = e.target.value;
+                          updated[sIdx] = __v;
                           setQStatements(updated);
                         }}
                         placeholder={`Tuliskan pernyataan ${sIdx + 1} di sini...`}
@@ -835,10 +835,9 @@ function GuruPage() {
                     >
                       {kind === "mc" ? (isSelected ? "✓" : "") : String.fromCharCode(65 + i)}
                     </button>
-                    <input
+                    <MathEditable
                       value={opt}
-                      required
-                      onChange={(e) => setOpts(opts.map((v, j) => (j === i ? e.target.value : v)))}
+                      onChange={(__v: string) => setOpts(opts.map((v, j) => (j === i ? __v : v)))}
                       placeholder={kind === "mc" ? `Pilihan jawaban ${i + 1}` : `Pilihan ${String.fromCharCode(65 + i)}`}
                       className={`${input} mt-0`}
                     />
@@ -921,9 +920,10 @@ function GuruPage() {
                       {it.kind === "pg" ? "Pilihan Ganda" : it.kind === "mc" ? "Multiple Choice" : it.kind === "kategori" ? "Kategori (Benar/Salah)" : "Esai"}
                     </span>
                   </div>
-                  <p className="font-semibold text-base">
-                    {n + 1}. {it.question}
-                  </p>
+                  <div className="font-semibold text-base">
+                    <span>{n + 1}. </span>
+                    <MathRenderer text={it.question} />
+                  </div>
                   {it.image_url && (
                     <div className="mt-2 overflow-hidden rounded-xl border border-border bg-muted/30 p-2 inline-block max-h-40">
                       <img src={it.image_url} alt="Lampiran Soal" className="max-h-36 w-auto object-contain rounded-lg" />
@@ -966,7 +966,9 @@ function GuruPage() {
                         return (
                           <tr key={sIdx} className="border-b border-border/60 hover:bg-muted/20">
                             <td className="p-2 text-center text-muted-foreground font-semibold">{sIdx + 1}</td>
-                            <td className="p-2 font-medium">{stmt}</td>
+                            <td className="p-2 font-medium">
+                              <MathRenderer text={stmt} />
+                            </td>
                             {(it.categories || ["Benar", "Salah"]).map((cat: string, cIdx: number) => {
                               const isKey = correctCatIdx === cIdx;
                               return (
@@ -1024,7 +1026,9 @@ function GuruPage() {
                             className="h-10 w-10 object-contain rounded-lg border border-border bg-card p-0.5 shrink-0"
                           />
                         )}
-                        <span className="flex-1">{o} {isCorrect && "✓ (Kunci)"}</span>
+                        <span className="flex-1">
+                          <MathRenderer text={o} /> {isCorrect && "✓ (Kunci)"}
+                        </span>
                       </li>
                     );
                   })}
@@ -1086,11 +1090,10 @@ function GuruPage() {
 
               <label className="block text-xs font-semibold">
                 Teks Pertanyaan / Narasi
-                <textarea
+                <MathEditable multiline
                   rows={3}
-                  required
                   value={editQText}
-                  onChange={(e) => setEditQText(e.target.value)}
+                  onChange={(__v: string) => setEditQText(__v)}
                   className={input}
                 />
               </label>
@@ -1172,13 +1175,12 @@ function GuruPage() {
                             </div>
                           </div>
 
-                          <textarea
+                          <MathEditable multiline
                             rows={2}
-                            required
                             value={stmt}
-                            onChange={(e) => {
+                            onChange={(__v: string) => {
                               const updated = [...editQStatements];
-                              updated[sIdx] = e.target.value;
+                              updated[sIdx] = __v;
                               setEditQStatements(updated);
                             }}
                             placeholder={`Tuliskan pernyataan ${sIdx + 1} di sini...`}
@@ -1230,13 +1232,11 @@ function GuruPage() {
                         >
                           {editQKind === "mc" ? (isSelected ? "✓" : "") : label}
                         </button>
-                        <input
-                          type="text"
-                          required
+                        <MathEditable
                           value={editQOpts[idx] || ""}
-                          onChange={(e) => {
+                          onChange={(__v: string) => {
                             const updated = [...editQOpts];
-                            updated[idx] = e.target.value;
+                            updated[idx] = __v;
                             setEditQOpts(updated);
                           }}
                           placeholder={editQKind === "mc" ? `Pilihan jawaban ${idx + 1}` : `Pilihan ${label}`}

@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { showConfirm, showSuccess, showWarning } from "@/lib/swal";
 import { supabase } from "@/integrations/supabase/client";
+import { MathRenderer } from "@/components/MathRenderer";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -746,7 +747,9 @@ function IndexExamPage() {
                   {/* Konten Soal */}
                   {currentQuestion ? (
                     <div className="space-y-4">
-                      <p className="text-lg font-semibold whitespace-pre-wrap">{currentQuestion.question}</p>
+                      <div className="text-lg font-semibold whitespace-pre-wrap">
+                        <MathRenderer text={currentQuestion.question} />
+                      </div>
 
                       {/* Lampiran Gambar Soal (Jika ada) */}
                       {currentQuestion.image_url && (
@@ -799,7 +802,7 @@ function IndexExamPage() {
                                         {sIdx + 1}.
                                       </td>
                                       <td className="p-3 font-medium text-foreground whitespace-pre-wrap">
-                                        {stmt}
+                                        <MathRenderer text={stmt} />
                                       </td>
                                       {cats.map((cat: string, cIdx: number) => {
                                         const isChosen = selectedCat === cIdx;
@@ -876,7 +879,9 @@ function IndexExamPage() {
                                       className="h-16 w-16 sm:h-20 sm:w-20 object-contain rounded-xl border border-border bg-card p-1 shrink-0"
                                     />
                                   )}
-                                  <span className="flex-1">{opt}</span>
+                                  <span className="flex-1">
+                                    <MathRenderer text={opt} />
+                                  </span>
                                 </button>
                               );
                             })}
@@ -901,7 +906,9 @@ function IndexExamPage() {
                                     className="h-16 w-16 sm:h-20 sm:w-20 object-contain rounded-xl border border-border bg-card p-1 shrink-0"
                                   />
                                 )}
-                                <span className="flex-1">{opt}</span>
+                                <span className="flex-1">
+                                  <MathRenderer text={opt} />
+                                </span>
                               </button>
                             );
                           })}
@@ -1172,9 +1179,9 @@ function IndexExamPage() {
                             </div>
                           </div>
 
-                          <p className="font-medium text-foreground whitespace-pre-wrap mb-2">
-                            {q.question}
-                          </p>
+                          <div className="font-medium text-foreground whitespace-pre-wrap mb-2">
+                            <MathRenderer text={q.question} />
+                          </div>
 
                           {q.image_url && (
                             <div className="overflow-hidden rounded-xl border border-border bg-background p-2 flex justify-center max-h-44 my-2">
@@ -1223,7 +1230,9 @@ function IndexExamPage() {
                                     ) : (
                                       <span className="font-bold shrink-0">{optLetter}.</span>
                                     )}
-                                    <span className="flex-1 whitespace-pre-wrap">{optText}</span>
+                                    <span className="flex-1 whitespace-pre-wrap">
+                                      <MathRenderer text={optText} />
+                                    </span>
                                     <div className="flex items-center gap-1 shrink-0 font-bold text-[10px]">
                                       {isSelectedByStudent && (
                                         <span className="rounded bg-primary/20 text-primary px-1.5 py-0.5">
@@ -1267,7 +1276,9 @@ function IndexExamPage() {
                                     return (
                                       <tr key={sIdx} className={isRowCorrect ? "bg-emerald-50/40 dark:bg-emerald-950/20" : studentChoiceIdx === -1 ? "" : "bg-red-50/40 dark:bg-red-950/20"}>
                                         <td className="p-2 text-center text-muted-foreground">{sIdx + 1}</td>
-                                        <td className="p-2 font-medium">{stmt}</td>
+                                        <td className="p-2 font-medium">
+                                          <MathRenderer text={stmt} />
+                                        </td>
                                         <td className={`p-2 text-center font-bold ${studentChoiceIdx === -1 ? "text-muted-foreground" : isRowCorrect ? "text-emerald-700 dark:text-emerald-300" : "text-red-600 dark:text-red-400"}`}>
                                           {studentChoiceText}
                                         </td>

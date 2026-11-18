@@ -9,6 +9,7 @@
 @source "../src";
 @import "tw-animate-css";
 @import "sweetalert2/dist/sweetalert2.min.css";
+@import "katex/dist/katex.min.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -58,6 +59,7 @@
   --color-success: var(--success);
   --font-display: "Fredoka", sans-serif;
   --font-sans: "Nunito", sans-serif;
+  --font-arabic: "Traditional Arabic", "Amiri", "Scheherazade New", "Noto Naskh Arabic", "KFGQPC Uthman Taha Naskh", "Tahoma", sans-serif;
   --shadow-pop: var(--shadow-pop);
   --color-input: var(--input);
   --color-ring: var(--ring);

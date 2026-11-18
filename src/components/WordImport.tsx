@@ -2,9 +2,10 @@ import { useRef, useState, useEffect } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
 import { extractQuestionsFromWord } from "@/lib/import-soal.functions";
-import { htmlToMarkedText, isDraftReady, convertDocxOmmlToText, MAX_DOC_CHARS, type DraftQuestion, type ImportKind } from "@/lib/import-soal";
+import { htmlToMarkedText, isDraftReady, convertDocxOmmlToText, normalizeExtractedArabicText, MAX_DOC_CHARS, type DraftQuestion, type ImportKind } from "@/lib/import-soal";
 import { ImageUploader, processImageFile } from "@/components/ImageUploader";
 import { Progress } from "@/components/ui/progress";
+import { MathEditable } from "@/components/MathEditable";
 
 const input = "w-full rounded-xl border-2 border-input bg-background px-3 py-2 outline-none focus:border-ring";
 const chip = (on: boolean) => `rounded-xl border-2 px-3 py-2 text-sm font-semibold ${on ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card"}`;
@@ -137,7 +138,8 @@ export function WordImport({
         const { extractText } = await import("unpdf");
         const arrayBuffer = await file.arrayBuffer();
         const pdfData = await extractText(new Uint8Array(arrayBuffer), { mergePages: true });
-        text = typeof pdfData.text === "string" ? pdfData.text : (Array.isArray(pdfData.text) ? (pdfData.text as string[]).join("\n") : "");
+        const rawPdfText = typeof pdfData.text === "string" ? pdfData.text : (Array.isArray(pdfData.text) ? (pdfData.text as string[]).join("\n") : "");
+        text = normalizeExtractedArabicText(rawPdfText);
       }
       text = text.trim();
       if (!text) {
@@ -303,7 +305,7 @@ export function WordImport({
                   </p>
                   <button type="button" onClick={() => setDrafts(drafts.filter((_, j) => j !== i))} className="text-sm font-semibold text-destructive">Hapus</button>
                 </div>
-                <textarea rows={2} value={d.question} onChange={(e) => update(i, { question: e.target.value })} className={input} aria-label={`Pertanyaan soal ${i + 1}`} />
+                <MathEditable multiline rows={2} value={d.question} onChange={(v) => update(i, { question: v })} className={input} ariaLabel={`Pertanyaan soal ${i + 1}`} />
                 <ImageUploader
                   value={d.image_url}
                   onChange={(url) => update(i, { image_url: url })}
@@ -385,11 +387,12 @@ export function WordImport({
                               </div>
                             </div>
 
-                            <textarea
+                            <MathEditable
+                              multiline
                               rows={2}
                               value={stmt}
-                              onChange={(e) => {
-                                const nextOpts = d.options.map((v, idx) => (idx === sIdx ? e.target.value : v));
+                              onChange={(v) => {
+                                const nextOpts = d.options.map((x, idx) => (idx === sIdx ? v : x));
                                 update(i, { options: nextOpts });
                               }}
                               placeholder={`Tuliskan pernyataan ${sIdx + 1}...`}
@@ -433,7 +436,7 @@ export function WordImport({
                       >
                         {draftKind === "mc" ? (isChecked ? "✓" : "") : letter(k)}
                       </button>
-                      <input value={o} onChange={(e) => update(i, { options: d.options.map((v, j) => (j === k ? e.target.value : v)) })} className={input} aria-label={`Soal ${i + 1} pilihan ${letter(k)}`} />
+                      <MathEditable value={o} onChange={(nv) => update(i, { options: d.options.map((v, j) => (j === k ? nv : v)) })} className={input} ariaLabel={`Soal ${i + 1} pilihan ${letter(k)}`} />
                       <ImageUploader
                         compact
                         value={optImages[k] || null}
