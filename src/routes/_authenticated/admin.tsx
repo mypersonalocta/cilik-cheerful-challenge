@@ -8,6 +8,7 @@ import { WordImport } from "@/components/WordImport";
 import { IndonesianDateTimePicker } from "@/components/IndonesianDateTimePicker";
 import { MathRenderer } from "@/components/MathRenderer";
 import { MathEditable } from "@/components/MathEditable";
+import { RichTextQuestionEditor } from "@/components/RichTextQuestionEditor";
 import {
   showSuccess,
   showError,
@@ -3544,16 +3545,15 @@ function AdminDashboardPage() {
                 </div>
               </label>
 
-              <label className="block text-xs font-semibold">
-                Teks Pertanyaan / Narasi
-                <MathEditable multiline
-                  rows={3}
+              <div>
+                <RichTextQuestionEditor
+                  label="Teks Pertanyaan / Narasi Soal"
+                  rows={4}
                   value={newQText}
-                  onChange={(__v: string) => setNewQText(__v)}
-                  placeholder="Ketik pertanyaan atau teks narasi soal di sini..."
-                  className={input}
+                  onChange={setNewQText}
+                  placeholder="Ketik pertanyaan atau teks narasi soal di sini, gunakan toolbar Equation / Arab jika diperlukan..."
                 />
-              </label>
+              </div>
 
               <ImageUploader
                 value={newQImageUrl}
@@ -3853,15 +3853,15 @@ function AdminDashboardPage() {
                 </div>
               </label>
 
-              <label className="block text-xs font-semibold">
-                Teks Pertanyaan / Narasi
-                <MathEditable multiline
-                  rows={3}
+              <div>
+                <RichTextQuestionEditor
+                  label="Teks Pertanyaan / Narasi Soal"
+                  rows={4}
                   value={editQText}
-                  onChange={(__v: string) => setEditQText(__v)}
-                  className={input}
+                  onChange={setEditQText}
+                  placeholder="Ketik pertanyaan atau teks narasi soal di sini, gunakan toolbar Equation / Arab jika diperlukan..."
                 />
-              </label>
+              </div>
 
               <ImageUploader
                 value={editQImageUrl}

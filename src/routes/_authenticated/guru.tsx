@@ -9,6 +9,7 @@ import { formatIdDate, formatIdTimeRange } from "@/lib/date-format";
 import { sortQuestionsByKind } from "@/lib/exam";
 import { MathRenderer } from "@/components/MathRenderer";
 import { MathEditable } from "@/components/MathEditable";
+import { RichTextQuestionEditor } from "@/components/RichTextQuestionEditor";
 
 export const Route = createFileRoute("/_authenticated/guru")({
   beforeLoad: async ({ context }: any) => {
@@ -715,16 +716,15 @@ function GuruPage() {
             )}
           </div>
 
-          <label className="block font-semibold">
-            Teks Pertanyaan / Narasi
-            <MathEditable multiline
-              rows={3}
+          <div>
+            <RichTextQuestionEditor
+              label="Teks Pertanyaan / Narasi Soal"
+              rows={4}
               value={qText}
-              onChange={(__v: string) => setQText(__v)}
-              placeholder="Tulis pertanyaan atau teks narasi soal di sini..."
-              className={input}
+              onChange={setQText}
+              placeholder="Tulis pertanyaan soal di sini, gunakan toolbar Equation / Arab jika diperlukan..."
             />
-          </label>
+          </div>
 
           <ImageUploader
             value={qImageUrl}
@@ -1140,15 +1140,15 @@ function GuruPage() {
                 )}
               </div>
 
-              <label className="block text-xs font-semibold">
-                Teks Pertanyaan / Narasi
-                <MathEditable multiline
-                  rows={3}
+              <div>
+                <RichTextQuestionEditor
+                  label="Teks Pertanyaan / Narasi Soal"
+                  rows={4}
                   value={editQText}
-                  onChange={(__v: string) => setEditQText(__v)}
-                  className={input}
+                  onChange={setEditQText}
+                  placeholder="Ketik soal, atau gunakan toolbar Equation/Arab..."
                 />
-              </label>
+              </div>
 
               <ImageUploader
                 value={editQImageUrl}
