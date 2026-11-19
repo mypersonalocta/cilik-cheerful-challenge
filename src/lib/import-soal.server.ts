@@ -38,13 +38,16 @@ PANDUAN KHUSUS BAHASA ARAB DAN MATEMATIKA:
 - TABEL DAN GAMBAR SOAL:
   * TABEL: Jika teks soal memiliki data tabel (tabel markdown dengan tanda pipe '|' dan baris divider '|---|'), PERTAHANKAN seluruh isi struktur tabel tersebut secara utuh di dalam teks "question". Jangan menghapus atau menghilangkan tabel karena siswa memerlukan tabel untuk membaca soal!
   * GAMBAR LAMPIRAN: Jika pada soal ada penanda [GAMBAR: id] (contoh: [GAMBAR: img_1]), masukkan nilai "img_1" tersebut ke dalam field "image_ref", dan HAPUS tag teks [GAMBAR: ...] dari pertanyaan agar teks rapi.
+- KELENGKAPAN NARASI / STIMULUS SOAL (SANGAT PENTING):
+  * Jika sebuah soal memiliki beberapa baris atau beberapa paragraf (misalnya: paragraf 1 berisi cerita/wacana/data seperti "Pak Tono memiliki sebidang kebun...", diikuti paragraf 2 berisi instruksi/pertanyaan seperti "Berdasarkan keterangan tersebut..."), WAJIB sertakan SEMUA baris dan paragraf tersebut secara UTUH ke dalam field "question" (gunakan baris baru "\\n" antar paragraf).
+  * DILARANG KERAS memotong, meringkas, atau membuang kalimat/paragraf pengantar di atas kata "Berdasarkan...", "Dari teks tersebut...", "Perhatikan...", dll.
 `;
 
 const PG_RULES = `Kamu adalah asisten pengajar yang mengekstrak soal ujian sekolah dari teks dokumen Word atau PDF.
 Tugas: Ekstrak SEMUA soal pilihan ganda (jawaban tunggal) dari dokumen guru berikut, berapa pun formatnya.
 ${COMMON_INSTRUCTIONS}
 Aturan:
-- "question": teks pertanyaan saja, tanpa nomor soal di depannya dan TANPA tag [GAMBAR: id] di dalam redaksi teks pertanyaan.
+- "question": SELURUH teks soal secara utuh termasuk semua paragraf cerita/wacana/stimulus pengantar dan kalimat pertanyaannya, tanpa nomor soal di depannya dan TANPA tag [GAMBAR: id] di dalam redaksi teks pertanyaan.
 - "options": daftar pilihan jawaban sesuai urutan di file (bisa A-C, A-D, atau A-E), tanpa huruf opsi "A." / "a)" di depannya.
 - "answer": indeks (angka mulai 0, di mana A=0, B=1, C=2, dst) dari jawaban benar HANYA jika file secara eksplisit menuliskan kunci jawaban (mis. "Kunci Jawaban: 1. B", "Jawaban: C", tanda checklist/bintang, atau teks tebal/garis bawah). Jika tidak ada kunci untuk soal itu, isi null. Jangan menebak jawaban!
 - "image_ref": jika pada butir soal terdapat tag/tanda lampiran gambar seperti [GAMBAR: img_1] atau [GAMBAR: id], ambil dan isi id tersebut (misal "img_1"). Jika tidak ada gambar pada soal, isi null.
@@ -55,7 +58,7 @@ const MC_RULES = `Kamu adalah asisten pengajar yang mengekstrak soal ujian sekol
 Tugas: Ekstrak SEMUA soal Multiple Choice / Pilihan Ganda Kompleks (di mana jawaban benar bisa LEBIH DARI SATU) dari dokumen guru.
 ${COMMON_INSTRUCTIONS}
 Aturan:
-- "question": teks pertanyaan saja, tanpa nomor soal di depannya dan TANPA tag [GAMBAR: id] di dalam redaksi teks pertanyaan.
+- "question": SELURUH teks soal secara utuh termasuk semua paragraf cerita/wacana/stimulus pengantar dan kalimat pertanyaannya, tanpa nomor soal di depannya dan TANPA tag [GAMBAR: id] di dalam redaksi teks pertanyaan.
 - "options": daftar pilihan jawaban sesuai urutan di file (A, B, C, D, dst), tanpa huruf opsi di depannya.
 - "answers": array indeks angka (mulai 0, di mana A=0, B=1, C=2, dst) dari SEMUA jawaban benar yang tertera di dokumen (misal kunci jawaban: "A dan C" -> [0, 2], atau beberapa opsi bertanda centang/tebal). Jika kunci tidak tertera, isi array kosong [].
 - "image_ref": jika pada butir soal terdapat tag/tanda lampiran gambar seperti [GAMBAR: img_1] atau [GAMBAR: id], ambil dan isi id tersebut (misal "img_1"). Jika tidak ada gambar pada soal, isi null.
@@ -66,7 +69,7 @@ const ESAI_RULES = `Kamu adalah asisten pengajar yang mengekstrak soal ujian sek
 Tugas: Ekstrak SEMUA soal esai/uraian/isian dari dokumen guru berikut, berapa pun formatnya.
 ${COMMON_INSTRUCTIONS}
 Aturan:
-- "question": teks pertanyaan saja, tanpa nomor soal di depannya dan TANPA tag [GAMBAR: id] di dalam redaksi teks pertanyaan.
+- "question": SELURUH teks soal secara utuh termasuk semua paragraf cerita/wacana/stimulus pengantar dan kalimat pertanyaannya, tanpa nomor soal di depannya dan TANPA tag [GAMBAR: id] di dalam redaksi teks pertanyaan.
 - "options": selalu array kosong [].
 - "answer": selalu null.
 - "image_ref": jika pada butir soal terdapat tag/tanda lampiran gambar seperti [GAMBAR: img_1] atau [GAMBAR: id], ambil dan isi id tersebut (misal "img_1"). Jika tidak ada gambar pada soal, isi null.
@@ -77,7 +80,7 @@ const KATEGORI_RULES = `Kamu adalah asisten pengajar yang mengekstrak soal ujian
 Tugas: Ekstrak SEMUA soal tipe Kategori / Matriks Benar-Salah (tabel pernyataan vs pilihan Benar/Salah atau kategori lainnya) dari dokumen guru.
 ${COMMON_INSTRUCTIONS}
 Aturan:
-- "question": teks narasi/pengantar soal atau instruksi soal (contoh: "Perhatikan pernyataan berikut tentang pengaruh gaya terhadap benda!"), tanpa nomor soal utama di depannya dan TANPA tag [GAMBAR: id] di dalam redaksi teks.
+- "question": WAJIB berisi SELURUH teks soal secara utuh sebelum tabel pernyataan, menggabungkan SEMUA paragraf cerita/stimulus/data awal DAN kalimat instruksi/perintah soal (contoh: "Pak Tono memiliki sebidang kebun. Sebanyak 0,45 bagian ditanami jagung, $\\frac{2}{5}$ bagian ditanami cabai, dan 15% bagian ditanami singkong.\\nBerdasarkan keterangan tersebut, berilah tanda centang (V) pada kolom Benar atau Salah untuk setiap pernyataan berikut."), tanpa nomor soal utama di depannya dan TANPA tag [GAMBAR: id]. JANGAN PERNAH membuang paragraf cerita/stimulus di atas kata "Berdasarkan..."!
 - "options": array teks baris-baris pernyataan yang akan dikategorikan (contoh: ["Gaya dapat mengubah bentuk benda.", "Gaya dapat mengubah arah gerak benda.", "Gaya tidak dapat membuat benda diam menjadi bergerak."]).
 - "categories": array nama kategori kolom (biasanya ["Benar", "Salah"]). Jika dokumen menggunakan kategori lain seperti ["Sesuai", "Tidak Sesuai"] atau ["Fakta", "Opini"], gunakan nama tersebut.
 - "answers": array indeks kategori (angka mulai 0) yang merupakan kunci jawaban benar untuk SETIAP baris pernyataan. Indeks 0 merujuk ke kategori pertama (misal Benar), indeks 1 merujuk ke kategori kedua (misal Salah). Contoh: jika pernyataan 1 Benar, pernyataan 2 Benar, pernyataan 3 Salah, maka answers = [0, 0, 1]. Jika kunci tidak tertulis di dokumen, default-kan [0, 0, ...].

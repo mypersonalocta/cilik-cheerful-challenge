@@ -81,19 +81,31 @@ function NilaiPage() {
   });
   const essayEnabled = appSettings["essay_enabled"] !== false;
 
-  const isSubjectTeacher = profile?.teacher_type === "bidang";
-  const assignedClasses = useMemo(() => {
-    if (isSubjectTeacher) {
-      if (subjectTeacherClassRows.length > 0) {
-        const allowedIds = new Set(subjectTeacherClassRows.map((r: any) => r.class_id));
-        return allClasses.filter((c: any) => allowedIds.has(c.id));
+  // Query mata pelajaran yang diampu guru
+  const { data: teacherSubjectRows = [] } = useQuery<any[]>({
+    queryKey: ["guru-teacher-subjects", user?.id],
+    queryFn: async () => {
+      const { data, error } = await (supabase.from("teacher_subjects") as any)
+        .select("subject_id")
+        .eq("teacher_id", user?.id);
+      if (error) {
+        console.warn("Gagal load teacher_subjects:", error);
+        return [];
       }
-      return allClasses; // Defaultnya semua kelas jika guru bidang belum dipetakan
-    }
+      return data || [];
+    },
+  });
 
-    const homeroomClasses = allClasses.filter((c: any) => c.homeroom_teacher_id === user?.id);
-    return homeroomClasses.length > 0 ? homeroomClasses : allClasses;
-  }, [allClasses, isSubjectTeacher, subjectTeacherClassRows, user?.id]);
+  const assignedClasses = useMemo(() => {
+    const allowedIds = new Set<string>(subjectTeacherClassRows.map((r: any) => r.class_id));
+    allClasses.forEach((c: any) => {
+      if (c.homeroom_teacher_id === user?.id) allowedIds.add(c.id);
+    });
+    if (allowedIds.size > 0) {
+      return allClasses.filter((c: any) => allowedIds.has(c.id));
+    }
+    return [];
+  }, [allClasses, subjectTeacherClassRows, user?.id]);
 
   const classes = assignedClasses;
 
@@ -103,8 +115,13 @@ function NilaiPage() {
 
   // 2. Ambil data sesi ujian / nilai siswa
   const { data: sessions = [], isLoading } = useQuery<any[]>({
-    queryKey: ["submissions-guru", selectedClassId, filterStatus, assignedClasses.length],
+    queryKey: ["submissions-guru", selectedClassId, filterStatus, assignedClasses.length, teacherSubjectRows.length],
     queryFn: async () => {
+      // Jika guru belum dipetakan ke kelas atau mapel mana pun, tidak tampilkan data sesi ujian
+      if (assignedClasses.length === 0 || teacherSubjectRows.length === 0) {
+        return [];
+      }
+
       let q = supabase
         .from("exam_sessions")
         .select(`
@@ -123,11 +140,11 @@ function NilaiPage() {
       if (error) throw error;
       let res = data || [];
 
-      // Jika guru memiliki kelas binaan, batasi hanya murid di kelasnya
-      if (assignedClasses.length > 0) {
-        const allowedClassIds = new Set(assignedClasses.map((c) => c.id));
-        res = res.filter((s: any) => allowedClassIds.has(s.students?.class_id));
-      }
+      const allowedClassIds = new Set(assignedClasses.map((c) => c.id));
+      res = res.filter((s: any) => allowedClassIds.has(s.students?.class_id));
+
+      const allowedSubjectIds = new Set(teacherSubjectRows.map((r: any) => r.subject_id));
+      res = res.filter((s: any) => allowedSubjectIds.has(s.exam_schedules?.subject_id));
 
       // Filter lokal berdasarkan class_id jika dropdown dipilih spesifik
       if (selectedClassId !== "all") {

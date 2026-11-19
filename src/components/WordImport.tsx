@@ -351,16 +351,17 @@ export function WordImport({
           const opList = await page.getOperatorList();
 
           type FlowItem =
-            | { type: "text"; text: string; y: number }
-            | { type: "image"; imgId: string; y: number };
+            | { type: "text"; text: string; x: number; y: number }
+            | { type: "image"; imgId: string; x: number; y: number };
 
           const flowItems: FlowItem[] = [];
 
-          // Kumpulkan teks beserta koordinat vertikal (top-down)
+          // Kumpulkan teks beserta koordinat (x, y top-down)
           for (const item of textContent.items as any[]) {
             if (item.str && item.str.trim()) {
+              const xLeft = item.transform[4] ?? 0;
               const yTop = pageH - item.transform[5];
-              flowItems.push({ type: "text", text: item.str, y: yTop });
+              flowItems.push({ type: "text", text: item.str, x: xLeft, y: yTop });
             }
           }
 
@@ -470,7 +471,7 @@ export function WordImport({
                       pdfImgCounter++;
                       const imgId = `img_${pdfImgCounter}`;
                       imageMap[imgId] = dataUrl;
-                      flowItems.push({ type: "image", imgId, y: yTop });
+                      flowItems.push({ type: "image", imgId, x: ctm[4] ?? 0, y: yTop });
                     }
                   }
                 }
@@ -498,12 +499,13 @@ export function WordImport({
           }
           if (currentLine.length > 0) lines.push(currentLine);
 
-          // Format teks halaman
-          const pageLines = lines.map((line) =>
-            line
+          // Format teks halaman (urutkan item di tiap baris dari kiri ke kanan berdasarkan x)
+          const pageLines = lines.map((line) => {
+            const sortedLine = [...line].sort((a, b) => a.x - b.x);
+            return sortedLine
               .map((it) => (it.type === "image" ? `\n[GAMBAR: ${it.imgId}]\n` : it.text))
-              .join(" ")
-          );
+              .join(" ");
+          });
           pageTextParts.push(pageLines.join("\n"));
         }
 

@@ -92,6 +92,13 @@ function GuruPage() {
           qc.invalidateQueries({ queryKey: ["guru-teacher-classes", user.id] });
         }
       )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "teacher_subjects", filter: `teacher_id=eq.${user.id}` },
+        () => {
+          qc.invalidateQueries({ queryKey: ["guru-teacher-subjects", user.id] });
+        }
+      )
       .subscribe();
 
     return () => {
@@ -109,7 +116,7 @@ function GuruPage() {
     },
   });
 
-  // Query kelas guru bidang jika teacher_type === 'bidang'
+  // Query kelas yang diampu guru (berlaku untuk guru kelas maupun guru bidang)
   const { data: subjectTeacherClassRows = [] } = useQuery<any[]>({
     queryKey: ["guru-teacher-classes", user?.id],
     queryFn: async () => {
@@ -125,27 +132,38 @@ function GuruPage() {
     },
   });
 
-  // Tentukan kelas yang diampu guru:
-  // - Guru Bidang: jika dipetakan di teacher_classes, gunakan itu; jika belum dipetakan (kosong), defaultnya semua kelas.
-  // - Guru Kelas: kelas dengan homeroom_teacher_id = user.id. Jika belum diplot, fallback ke allClasses.
+  // Query mata pelajaran yang diampu guru
+  const { data: teacherSubjectRows = [] } = useQuery<any[]>({
+    queryKey: ["guru-teacher-subjects", user?.id],
+    queryFn: async () => {
+      const { data, error } = await (supabase.from("teacher_subjects") as any)
+        .select("subject_id")
+        .eq("teacher_id", user?.id);
+      if (error) {
+        console.warn("Gagal load teacher_subjects:", error);
+        return [];
+      }
+      return data || [];
+    },
+  });
+
+  // Tentukan kelas yang diampu guru (gabungan teacher_classes dan homeroom_teacher_id; default kosong jika belum dipetakan)
   const isSubjectTeacher = profile?.teacher_type === "bidang";
   const assignedClasses = useMemo(() => {
-    if (isSubjectTeacher) {
-      if (subjectTeacherClassRows.length > 0) {
-        const allowedIds = new Set(subjectTeacherClassRows.map((r: any) => r.class_id));
-        return allClasses.filter((c: any) => allowedIds.has(c.id));
-      }
-      return allClasses; // Defaultnya semua kelas jika guru bidang belum dipetakan
+    const allowedIds = new Set<string>(subjectTeacherClassRows.map((r: any) => r.class_id));
+    allClasses.forEach((c: any) => {
+      if (c.homeroom_teacher_id === user?.id) allowedIds.add(c.id);
+    });
+    if (allowedIds.size > 0) {
+      return allClasses.filter((c: any) => allowedIds.has(c.id));
     }
-
-    const homeroomClasses = allClasses.filter((c: any) => c.homeroom_teacher_id === user?.id);
-    return homeroomClasses.length > 0 ? homeroomClasses : allClasses;
-  }, [allClasses, isSubjectTeacher, subjectTeacherClassRows, user?.id]);
+    return [];
+  }, [allClasses, subjectTeacherClassRows, user?.id]);
 
   const classes = assignedClasses;
 
-  // 2. Ambil daftar mata pelajaran (Semua Mapel)
-  const { data: subjects = [] } = useQuery<any[]>({
+  // 2. Ambil daftar mata pelajaran (filter sesuai teacher_subjects; default kosong jika belum dipetakan)
+  const { data: allSubjects = [] } = useQuery<any[]>({
     queryKey: ["subjects"],
     queryFn: async () => {
       const { data, error } = await supabase.from("subjects").select("*").order("sort_order");
@@ -153,6 +171,14 @@ function GuruPage() {
       return data || [];
     },
   });
+
+  const subjects = useMemo(() => {
+    if (teacherSubjectRows.length > 0) {
+      const allowedSubjectIds = new Set<string>(teacherSubjectRows.map((r: any) => r.subject_id));
+      return allSubjects.filter((s: any) => allowedSubjectIds.has(s.id));
+    }
+    return [];
+  }, [allSubjects, teacherSubjectRows]);
 
   // 3. Ambil jadwal ujian yang dibuat admin untuk kelas-kelas yang diampu guru ini (sebagai informasi tambahan)
   const assignedClassIds = useMemo(() => classes.map((c: any) => c.id), [classes]);
@@ -368,7 +394,7 @@ function GuruPage() {
 
     const targetClassIds = Array.from(new Set([activeClassId, ...extraClassIds].filter(Boolean)));
     const rowsToInsert = targetClassIds.map((cid) => ({ ...insertPayload, class_id: cid }));
-    const { error } = await supabase.from("questions").insert(rowsToInsert);
+    const { error } = await (supabase.from("questions") as any).insert(rowsToInsert);
     setSaving(false);
 
     if (error) {
@@ -604,35 +630,47 @@ function GuruPage() {
         {/* Pilihan Tombol Kelas */}
         <div className="space-y-2">
           <label className="text-xs font-bold text-muted-foreground block">Kelas:</label>
-          <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6">
-            {classes.map((c: any) => (
-              <button
-                key={c.id}
-                type="button"
-                onClick={() => setSelectedClassId(c.id)}
-                className={chip(((activeClass as any)?.id || "") === c.id)}
-              >
-                Kelas {c.name}
-              </button>
-            ))}
-          </div>
+          {classes.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-border bg-muted/30 p-3 text-xs text-muted-foreground">
+              Belum ada kelas yang dipetakan untuk akun Anda. Silakan hubungi administrator.
+            </p>
+          ) : (
+            <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6">
+              {classes.map((c: any) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => setSelectedClassId(c.id)}
+                  className={chip(((activeClass as any)?.id || "") === c.id)}
+                >
+                  Kelas {c.name}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Pilihan Tombol Mata Pelajaran */}
         <div className="space-y-2 pt-2 border-t border-border/60">
           <label className="text-xs font-bold text-muted-foreground block">Mata Pelajaran:</label>
-          <div className="flex flex-wrap gap-2">
-            {subjects.map((s: any) => (
-              <button
-                key={s.id}
-                type="button"
-                onClick={() => setSelectedSubjectId(s.id)}
-                className={chip(((activeSubject as any)?.id || "") === s.id)}
-              >
-                {s.name}
-              </button>
-            ))}
-          </div>
+          {subjects.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-border bg-muted/30 p-3 text-xs text-muted-foreground">
+              Belum ada mata pelajaran yang dipetakan untuk akun Anda. Silakan hubungi administrator.
+            </p>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              {subjects.map((s: any) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => setSelectedSubjectId(s.id)}
+                  className={chip(((activeSubject as any)?.id || "") === s.id)}
+                >
+                  {s.name}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Status Keterhubungan Jadwal Ujian */}
