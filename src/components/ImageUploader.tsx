@@ -83,13 +83,11 @@ export function ImageUploader({
 }: ImageUploaderProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
+  const handleImageFile = async (file: File) => {
     if (!file.type.startsWith("image/")) {
-      showError("Format Tidak Didukung", "Harap pilih file gambar (JPG, PNG, WebP, GIF).");
+      showError("Format Tidak Didukung", "Harap pilih atau tempel file gambar (JPG, PNG, WebP, GIF).");
       return;
     }
 
@@ -104,16 +102,79 @@ export function ImageUploader({
       onChange(url);
     } catch (err: any) {
       console.error(err);
-      showError("Gagal Mengunggah", err?.message || "Terjadi kesalahan saat memproses gambar.");
+      showError("Gagal Memproses Gambar", err?.message || "Terjadi kesalahan saat memproses gambar.");
     } finally {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
     }
   };
 
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    await handleImageFile(file);
+  };
+
+  const handlePasteEvent = async (e: React.ClipboardEvent) => {
+    if (disabled || uploading) return;
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      if (item && item.type.startsWith("image/")) {
+        e.preventDefault();
+        const file = item.getAsFile();
+        if (file) await handleImageFile(file);
+        return;
+      }
+    }
+  };
+
+  const handlePasteButtonClick = async () => {
+    if (disabled || uploading) return;
+    try {
+      if (!navigator.clipboard || !navigator.clipboard.read) {
+        showError("Gunakan Ctrl+V", "Browser Anda tidak mendukung tombol tempel otomatis. Klik kotak gambar lalu tekan Ctrl+V.");
+        return;
+      }
+      const clipboardItems = await navigator.clipboard.read();
+      for (const item of clipboardItems) {
+        const imgType = item.types.find((t) => t.startsWith("image/"));
+        if (imgType) {
+          const blob = await item.getType(imgType);
+          const ext = imgType.split("/")[1] || "png";
+          const file = new File([blob], `pasted_${Date.now()}.${ext}`, { type: imgType });
+          await handleImageFile(file);
+          return;
+        }
+      }
+      showError("Clipboard Kosong", "Tidak ada gambar di clipboard. Salin gambar terlebih dahulu (Copy / Screenshot), lalu tempel.");
+    } catch {
+      showError("Gunakan Ctrl+V", "Izin clipboard diblokir browser. Klik area kotak gambar lalu tekan Ctrl+V (atau Cmd+V) untuk menempel gambar.");
+    }
+  };
+
+  const handleDrop = async (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragging(false);
+    if (disabled || uploading) return;
+    const file = e.dataTransfer?.files?.[0];
+    if (file) await handleImageFile(file);
+  };
+
   if (compact) {
     return (
-      <div className="flex items-center gap-1.5">
+      <div
+        className="flex items-center gap-1.5"
+        tabIndex={0}
+        onPaste={handlePasteEvent}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setIsDragging(true);
+        }}
+        onDragLeave={() => setIsDragging(false)}
+        onDrop={handleDrop}
+      >
         <input
           ref={fileInputRef}
           type="file"
@@ -141,31 +202,54 @@ export function ImageUploader({
             </button>
           </div>
         ) : (
-          <button
-            type="button"
-            disabled={disabled || uploading}
-            onClick={() => fileInputRef.current?.click()}
-            className="flex h-10 items-center gap-1 rounded-xl border border-input bg-background px-2.5 text-xs font-semibold text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
-            title={label}
-          >
-            {uploading ? (
-              <span className="h-3.5 w-3.5 rounded-full border-2 border-primary border-t-transparent animate-spin" />
-            ) : (
-              <>
-                <svg className="w-4 h-4 text-primary" fill="none" viewBox="0 0 24 24" strokeWidth="2" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="m2.25 15.75 5.159-5.159a2.25 2.25 0 0 1 3.182 0l5.159 5.159m-1.5-1.5 1.409-1.409a2.25 2.25 0 0 1 3.182 0l2.909 2.909m-18 3.75h16.5a1.5 1.5 0 0 0 1.5-1.5V6a1.5 1.5 0 0 0-1.5-1.5H3.75A1.5 1.5 0 0 0 2.25 6v12a1.5 1.5 0 0 0 1.5 1.5Zm10.5-11.25h.008v.008h-.008V8.25Zm.375 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Z" />
-                </svg>
-                <span>Gambar</span>
-              </>
-            )}
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              disabled={disabled || uploading}
+              onClick={() => fileInputRef.current?.click()}
+              className={`flex h-10 items-center gap-1 rounded-xl border px-2.5 text-xs font-semibold text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50 ${
+                isDragging ? "border-primary bg-primary/10" : "border-input bg-background"
+              }`}
+              title={`${label} (klik untuk pilih file atau Ctrl+V)`}
+            >
+              {uploading ? (
+                <span className="h-3.5 w-3.5 rounded-full border-2 border-primary border-t-transparent animate-spin" />
+              ) : (
+                <>
+                  <svg className="w-4 h-4 text-primary" fill="none" viewBox="0 0 24 24" strokeWidth="2" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="m2.25 15.75 5.159-5.159a2.25 2.25 0 0 1 3.182 0l5.159 5.159m-1.5-1.5 1.409-1.409a2.25 2.25 0 0 1 3.182 0l2.909 2.909m-18 3.75h16.5a1.5 1.5 0 0 0 1.5-1.5V6a1.5 1.5 0 0 0-1.5-1.5H3.75A1.5 1.5 0 0 0 2.25 6v12a1.5 1.5 0 0 0 1.5 1.5Zm10.5-11.25h.008v.008h-.008V8.25Zm.375 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Z" />
+                  </svg>
+                  <span>Gambar</span>
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              disabled={disabled || uploading}
+              onClick={handlePasteButtonClick}
+              className="flex h-10 items-center rounded-xl border border-input bg-background px-2 text-xs font-semibold text-primary hover:bg-primary/10 disabled:opacity-50"
+              title="Tempel gambar dari clipboard (Ctrl+V)"
+            >
+              Tempel
+            </button>
+          </div>
         )}
       </div>
     );
   }
 
   return (
-    <div className="space-y-2">
+    <div
+      className="space-y-2 outline-none"
+      tabIndex={0}
+      onPaste={handlePasteEvent}
+      onDragOver={(e) => {
+        e.preventDefault();
+        setIsDragging(true);
+      }}
+      onDragLeave={() => setIsDragging(false)}
+      onDrop={handleDrop}
+    >
       <input
         ref={fileInputRef}
         type="file"
@@ -197,26 +281,47 @@ export function ImageUploader({
           </div>
         </div>
       ) : (
-        <button
-          type="button"
-          disabled={disabled || uploading}
-          onClick={() => fileInputRef.current?.click()}
-          className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-input bg-muted/30 px-4 py-3 text-xs font-bold text-muted-foreground hover:border-primary hover:bg-muted/60 hover:text-foreground transition-all disabled:opacity-50"
+        <div
+          className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-dashed px-4 py-3 text-xs transition-all ${
+            isDragging
+              ? "border-primary bg-primary/10"
+              : "border-input bg-muted/30 hover:border-primary/60 focus-within:border-primary"
+          }`}
         >
           {uploading ? (
-            <span className="flex items-center gap-2">
+            <span className="flex w-full items-center justify-center gap-2 font-bold text-muted-foreground py-1">
               <span className="h-3.5 w-3.5 rounded-full border-2 border-primary border-t-transparent animate-spin" />
               Memproses gambar...
             </span>
           ) : (
-            <span className="flex items-center gap-2">
-              <svg className="w-4 h-4 text-primary" fill="none" viewBox="0 0 24 24" strokeWidth="2" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" d="m2.25 15.75 5.159-5.159a2.25 2.25 0 0 1 3.182 0l5.159 5.159m-1.5-1.5 1.409-1.409a2.25 2.25 0 0 1 3.182 0l2.909 2.909m-18 3.75h16.5a1.5 1.5 0 0 0 1.5-1.5V6a1.5 1.5 0 0 0-1.5-1.5H3.75A1.5 1.5 0 0 0 2.25 6v12a1.5 1.5 0 0 0 1.5 1.5Zm10.5-11.25h.008v.008h-.008V8.25Zm.375 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Z" />
-              </svg>
-              + {label}
-            </span>
+            <>
+              <button
+                type="button"
+                disabled={disabled || uploading}
+                onClick={() => fileInputRef.current?.click()}
+                className="flex items-center gap-2 font-bold text-muted-foreground hover:text-foreground disabled:opacity-50"
+              >
+                <svg className="w-4 h-4 text-primary shrink-0" fill="none" viewBox="0 0 24 24" strokeWidth="2" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="m2.25 15.75 5.159-5.159a2.25 2.25 0 0 1 3.182 0l5.159 5.159m-1.5-1.5 1.409-1.409a2.25 2.25 0 0 1 3.182 0l2.909 2.909m-18 3.75h16.5a1.5 1.5 0 0 0 1.5-1.5V6a1.5 1.5 0 0 0-1.5-1.5H3.75A1.5 1.5 0 0 0 2.25 6v12a1.5 1.5 0 0 0 1.5 1.5Zm10.5-11.25h.008v.008h-.008V8.25Zm.375 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Z" />
+                </svg>
+                <span>+ {label}</span>
+              </button>
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] text-muted-foreground hidden sm:inline">
+                  atau tempel (Ctrl+V) / seret gambar
+                </span>
+                <button
+                  type="button"
+                  disabled={disabled || uploading}
+                  onClick={handlePasteButtonClick}
+                  className="rounded-xl border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs font-bold text-primary hover:bg-primary/20 transition disabled:opacity-50"
+                >
+                  Tempel Gambar
+                </button>
+              </div>
+            </>
           )}
-        </button>
+        </div>
       )}
     </div>
   );
