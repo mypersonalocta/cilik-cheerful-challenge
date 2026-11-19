@@ -35,6 +35,9 @@ PANDUAN KHUSUS BAHASA ARAB DAN MATEMATIKA:
   * Jangan membalik urutan kata/huruf Arab yang terbalik akibat RTL/LTR pada PDF.
   * Jangan mengganti atau menerjemahkan teks Arab ke huruf latin jika di soal/opsi aslinya berbentuk Arab.
 - MATEMATIKA & RUMUS EQUATION: Rumus dari Equation Word sudah dikonversi menjadi LaTeX yang diapit tanda dolar, contoh: $\\frac{1}{2}$, $x^{2}$, $\\sqrt{16}$. WAJIB salin bagian $...$ tersebut PERSIS apa adanya (termasuk tanda $ dan backslash) ke dalam teks soal/opsi. Untuk rumus yang ditulis biasa (bukan Equation), tuliskan juga sebagai LaTeX dalam $...$, contoh: x² -> $x^{2}$, 3/4 -> $\\frac{3}{4}$, √25 -> $\\sqrt{25}$. Jangan hilangkan rumus matematika.
+- TABEL DAN GAMBAR SOAL:
+  * TABEL: Jika teks soal memiliki data tabel (tabel markdown dengan tanda pipe '|' dan baris divider '|---|'), PERTAHANKAN seluruh isi struktur tabel tersebut secara utuh di dalam teks "question". Jangan menghapus atau menghilangkan tabel karena siswa memerlukan tabel untuk membaca soal!
+  * GAMBAR LAMPIRAN: Jika pada soal ada penanda [GAMBAR: id] (contoh: [GAMBAR: img_1]), masukkan nilai "img_1" tersebut ke dalam field "image_ref", dan HAPUS tag teks [GAMBAR: ...] dari pertanyaan agar teks rapi.
 `;
 
 const PG_RULES = `Kamu adalah asisten pengajar yang mengekstrak soal ujian sekolah dari teks dokumen Word atau PDF.

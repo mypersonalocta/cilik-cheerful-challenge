@@ -45,12 +45,17 @@ export function normalizeQuestions(
     let resolvedImage: string | null = r.image_url || null;
     if (r.image_ref && imageMap && imageMap[r.image_ref]) {
       resolvedImage = imageMap[r.image_ref] ?? null;
+    } else if (r.image_ref && !imageMap) {
+      // Tanpa imageMap (resolusi dilakukan di klien): simpan id referensinya
+      resolvedImage = r.image_ref.trim();
     }
     const tagMatch = question.match(/\[GAMBAR:\s*([^\]]+)\]/i);
     if (tagMatch) {
       const ref = tagMatch[1]?.trim();
       if (ref && imageMap && imageMap[ref]) {
         resolvedImage = imageMap[ref] ?? null;
+      } else if (ref && !imageMap) {
+        resolvedImage = ref;
       }
       question = question
         .replace(/\[GAMBAR:\s*[^\]]+\]/gi, "")
@@ -296,6 +301,45 @@ export function convertDocxOmmlToText(xmlContent: string): string {
  *  If preserveImages is true, <img data-img-id="..."> will be converted to [GAMBAR: id]. */
 export function htmlToMarkedText(html: string, preserveImages = false): string {
   let processed = html;
+
+  // Konversi tabel HTML (Word Table) menjadi format Markdown Table yang terstruktur rapi
+  processed = processed.replace(/<table[^>]*>([\s\S]*?)<\/table>/gi, (_, tableContent) => {
+    const rows: string[][] = [];
+    const trRegex = /<tr[^>]*>([\s\S]*?)<\/tr>/gi;
+    let trMatch: RegExpExecArray | null;
+    while ((trMatch = trRegex.exec(tableContent))) {
+      const cells: string[] = [];
+      const rowContent = trMatch[1] || "";
+      const cellRegex = /<(?:td|th)[^>]*>([\s\S]*?)<\/(?:td|th)>/gi;
+      let cellMatch: RegExpExecArray | null;
+      while ((cellMatch = cellRegex.exec(rowContent))) {
+        // Ambil isi teks sel (tetap pertahankan tag img jika ada gambar di dalam tabel)
+        const cellRaw = cellMatch[1] || "";
+        let cellText = cellRaw
+          .replace(/<img[^>]*data-img-id=["']([^"']+)["'][^>]*>/gi, " [GAMBAR: $1] ")
+          .replace(/<img[^>]*src=["'](img_[^"']+)["'][^>]*>/gi, " [GAMBAR: $1] ")
+          .replace(/<[^>]+>/g, " ")
+          .replace(/\s+/g, " ")
+          .trim();
+        cells.push(cellText || "-");
+      }
+      if (cells.length > 0) rows.push(cells);
+    }
+    if (rows.length === 0) return "";
+
+    const maxCols = Math.max(...rows.map((r) => r.length));
+    const padRows = rows.map((r) => {
+      while (r.length < maxCols) r.push("-");
+      return "| " + r.join(" | ") + " |";
+    });
+
+    const headerDivider = "| " + Array(maxCols).fill("---").join(" | ") + " |";
+    if (padRows.length >= 2) {
+      return "\n\n" + padRows[0] + "\n" + headerDivider + "\n" + padRows.slice(1).join("\n") + "\n\n";
+    }
+    return "\n\n" + padRows.join("\n") + "\n\n";
+  });
+
   if (preserveImages) {
     // Tangkap data-img-id atau id atau alt
     processed = processed.replace(/<img[^>]*data-img-id=["']([^"']+)["'][^>]*>/gi, "\n[GAMBAR: $1]\n");

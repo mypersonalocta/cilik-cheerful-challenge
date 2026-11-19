@@ -130,6 +130,31 @@ export function MathRenderer({
       }
     });
 
+    // 3. Render tabel markdown menjadi HTML table jika ada
+    const tableRegex = /(?:(?:^|\n)\|[^\n]+\|\n\|(?:\s*[-:]+[-| :]*)\|\n(?:\|[^\n]+\|\n?)+)/g;
+    content = content.replace(tableRegex, (match) => {
+      const lines = match.trim().split("\n").map((l) => l.trim()).filter(Boolean);
+      if (lines.length < 2 || !lines[0]) return match;
+      const headerCells = lines[0].slice(1, -1).split("|").map((c) => c.trim());
+      const dataLines = lines.slice(2);
+
+      let html = `<div class="my-3 overflow-x-auto rounded-xl border border-border"><table class="w-full border-collapse text-left text-xs sm:text-sm"><thead><tr class="bg-muted/60 border-b border-border">`;
+      for (const h of headerCells) {
+        html += `<th class="p-2.5 font-bold">${h}</th>`;
+      }
+      html += `</tr></thead><tbody class="divide-y divide-border">`;
+      for (const row of dataLines) {
+        const cells = row.slice(1, -1).split("|").map((c) => c.trim());
+        html += `<tr class="hover:bg-muted/30">`;
+        for (const cell of cells) {
+          html += `<td class="p-2.5">${cell}</td>`;
+        }
+        html += `</tr>`;
+      }
+      html += `</tbody></table></div>`;
+      return html;
+    });
+
     return content;
   }, [text]);
 
