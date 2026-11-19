@@ -10,11 +10,8 @@ import { MathRenderer } from "@/components/MathRenderer";
 
 export const Route = createFileRoute("/_authenticated/guru_/nilai")({
   beforeLoad: async ({ context }: any) => {
-    // Hanya akun dengan peran guru (role === "guru") yang boleh mengakses rekap nilai guru
-    if (context.role !== "guru") {
-      if (context.role === "admin") {
-        throw redirect({ to: "/admin" });
-      }
+    // Hanya Guru Pengampu dan Administrator yang boleh melihat riwayat & rekap ujian siswa (bukan Pengawas murni)
+    if (context.role !== "guru" && context.role !== "admin") {
       if (context.role === "pegawai" || Boolean(context.profile?.is_proctor)) {
         throw redirect({ to: "/pengawas" });
       }
@@ -23,8 +20,8 @@ export const Route = createFileRoute("/_authenticated/guru_/nilai")({
   },
   head: () => ({
     meta: [
-      { title: "Rekap Nilai Siswa — Portal Guru" },
-      { name: "description", content: "Penilaian esai murid, rekap nilai ujian per kelas, review pekerjaan siswa, dan export ke Excel / CSV." },
+      { title: "Riwayat & Rekap Ujian Siswa" },
+      { name: "description", content: "Penilaian esai murid, rekap nilai ujian per kelas, review pekerjaan siswa, dan export ke Excel / PDF." },
     ],
   }),
   component: NilaiPage,
@@ -35,10 +32,11 @@ const chip = (on: boolean) =>
   }`;
 
 function NilaiPage() {
-  const { user, profile } = Route.useRouteContext() as { user: any; profile: any };
+  const { user, profile, role } = Route.useRouteContext() as { user: any; profile: any; role?: string };
+  const isAdmin = role === "admin" || profile?.role === "admin";
   const qc = useQueryClient();
 
-  // 1. Ambil daftar kelas untuk dropdown filter
+  // 1. Ambil daftar kelas & mata pelajaran untuk dropdown filter
   const { data: allClasses = [] } = useQuery<any[]>({
     queryKey: ["classes"],
     queryFn: async () => {
@@ -47,9 +45,18 @@ function NilaiPage() {
     },
   });
 
-  // Query kelas guru bidang jika teacher_type === 'bidang'
+  const { data: allSubjects = [] } = useQuery<any[]>({
+    queryKey: ["subjects"],
+    queryFn: async () => {
+      const { data } = await supabase.from("subjects").select("*").order("sort_order");
+      return data || [];
+    },
+  });
+
+  // Query kelas yang diampu guru
   const { data: subjectTeacherClassRows = [] } = useQuery<any[]>({
     queryKey: ["guru-teacher-classes", user?.id],
+    enabled: !isAdmin && !!user?.id,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("teacher_classes")
@@ -57,6 +64,22 @@ function NilaiPage() {
         .eq("teacher_id", user?.id);
       if (error) {
         console.warn("Gagal load teacher_classes:", error);
+        return [];
+      }
+      return data || [];
+    },
+  });
+
+  // Query daftar (class_id, subject_id) dari soal yang diupload oleh guru ini
+  const { data: uploadedQuestionRows = [] } = useQuery<any[]>({
+    queryKey: ["guru-uploaded-question-pairs", user?.id],
+    enabled: !isAdmin && !!user?.id,
+    queryFn: async () => {
+      const { data, error } = await (supabase.from("questions") as any)
+        .select("class_id, subject_id")
+        .eq("created_by", user?.id);
+      if (error) {
+        console.warn("Gagal load uploaded questions:", error);
         return [];
       }
       return data || [];
@@ -84,6 +107,7 @@ function NilaiPage() {
   // Query mata pelajaran yang diampu guru
   const { data: teacherSubjectRows = [] } = useQuery<any[]>({
     queryKey: ["guru-teacher-subjects", user?.id],
+    enabled: !isAdmin && !!user?.id,
     queryFn: async () => {
       const { data, error } = await (supabase.from("teacher_subjects") as any)
         .select("subject_id")
@@ -96,29 +120,56 @@ function NilaiPage() {
     },
   });
 
+  // Kelas yang dapat dilihat: Admin melihat semua kelas; Guru melihat kelas yang diampu / pernah diupload soalnya
   const assignedClasses = useMemo(() => {
+    if (isAdmin) return allClasses;
     const allowedIds = new Set<string>(subjectTeacherClassRows.map((r: any) => r.class_id));
     allClasses.forEach((c: any) => {
       if (c.homeroom_teacher_id === user?.id) allowedIds.add(c.id);
+    });
+    uploadedQuestionRows.forEach((r: any) => {
+      if (r.class_id) allowedIds.add(r.class_id);
     });
     if (allowedIds.size > 0) {
       return allClasses.filter((c: any) => allowedIds.has(c.id));
     }
     return [];
-  }, [allClasses, subjectTeacherClassRows, user?.id]);
+  }, [isAdmin, allClasses, subjectTeacherClassRows, uploadedQuestionRows, user?.id]);
+
+  // Mata pelajaran yang dapat dilihat: Admin melihat semua mapel; Guru melihat mapel yang diampu / pernah diupload soalnya
+  const visibleSubjects = useMemo(() => {
+    if (isAdmin) return allSubjects;
+    const allowedIds = new Set<string>(teacherSubjectRows.map((r: any) => r.subject_id));
+    uploadedQuestionRows.forEach((r: any) => {
+      if (r.subject_id) allowedIds.add(r.subject_id);
+    });
+    if (allowedIds.size > 0) {
+      return allSubjects.filter((s: any) => allowedIds.has(s.id));
+    }
+    return [];
+  }, [isAdmin, allSubjects, teacherSubjectRows, uploadedQuestionRows]);
 
   const classes = assignedClasses;
 
-  // Filter Kelas & Status
+  // Filter Kelas, Mapel & Status
   const [selectedClassId, setSelectedClassId] = useState<string>("all");
+  const [selectedSubjectId, setSelectedSubjectId] = useState<string>("all");
   const [filterStatus, setFilterStatus] = useState<"belum" | "semua">("semua");
 
   // 2. Ambil data sesi ujian / nilai siswa
   const { data: sessions = [], isLoading } = useQuery<any[]>({
-    queryKey: ["submissions-guru", selectedClassId, filterStatus, assignedClasses.length, teacherSubjectRows.length],
+    queryKey: [
+      "submissions-guru",
+      isAdmin,
+      selectedClassId,
+      selectedSubjectId,
+      filterStatus,
+      assignedClasses.length,
+      teacherSubjectRows.length,
+      uploadedQuestionRows.length,
+    ],
     queryFn: async () => {
-      // Jika guru belum dipetakan ke kelas atau mapel mana pun, tidak tampilkan data sesi ujian
-      if (assignedClasses.length === 0 || teacherSubjectRows.length === 0) {
+      if (!isAdmin && assignedClasses.length === 0) {
         return [];
       }
 
@@ -140,15 +191,32 @@ function NilaiPage() {
       if (error) throw error;
       let res = data || [];
 
-      const allowedClassIds = new Set(assignedClasses.map((c) => c.id));
-      res = res.filter((s: any) => allowedClassIds.has(s.students?.class_id));
+      // Untuk Guru: hanya tampilkan riwayat ujian yang diampu (kelas+mapel dipetakan) ATAU soalnya diupload oleh guru ini
+      if (!isAdmin) {
+        const mappedClassIds = new Set<string>(subjectTeacherClassRows.map((r: any) => r.class_id));
+        allClasses.forEach((c: any) => {
+          if (c.homeroom_teacher_id === user?.id) mappedClassIds.add(c.id);
+        });
+        const mappedSubjectIds = new Set<string>(teacherSubjectRows.map((r: any) => r.subject_id));
+        const uploadedPairs = new Set<string>(
+          uploadedQuestionRows.map((r: any) => `${r.class_id}::${r.subject_id}`)
+        );
 
-      const allowedSubjectIds = new Set(teacherSubjectRows.map((r: any) => r.subject_id));
-      res = res.filter((s: any) => allowedSubjectIds.has(s.exam_schedules?.subject_id));
+        res = res.filter((s: any) => {
+          const cid = s.students?.class_id || s.exam_schedules?.class_id;
+          const sid = s.exam_schedules?.subject_id;
+          if (!cid || !sid) return false;
+          if (uploadedPairs.has(`${cid}::${sid}`)) return true;
+          return mappedClassIds.has(cid) && mappedSubjectIds.has(sid);
+        });
+      }
 
-      // Filter lokal berdasarkan class_id jika dropdown dipilih spesifik
+      // Filter lokal berdasarkan class_id & subject_id jika dropdown dipilih spesifik
       if (selectedClassId !== "all") {
         res = res.filter((s: any) => s.students?.class_id === selectedClassId);
+      }
+      if (selectedSubjectId !== "all") {
+        res = res.filter((s: any) => s.exam_schedules?.subject_id === selectedSubjectId);
       }
       return res;
     },
@@ -275,14 +343,18 @@ function NilaiPage() {
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-b pb-4">
         <div>
-          <Link to="/guru" className="text-sm font-semibold text-primary hover:underline">
-            ← Kembali ke Kelola Soal
+          <Link to={isAdmin ? "/admin" : "/guru"} className="text-sm font-semibold text-primary hover:underline">
+            {isAdmin ? "← Kembali ke Dashboard Admin" : "← Kembali ke Kelola Soal"}
           </Link>
-          <h1 className="text-2xl md:text-3xl font-bold mt-1">Rekap Nilai Siswa</h1>
+          <h1 className="text-2xl md:text-3xl font-bold mt-1">
+            {isAdmin ? "Riwayat & Rekap Ujian (Semua Kelas)" : "Riwayat & Rekap Nilai Siswa"}
+          </h1>
           <p className="text-xs text-muted-foreground">
-            {essayEnabled
-              ? "Periksa lembar jawaban siswa, nilai soal esai, dan unduh laporan hasil ujian."
-              : "Periksa lembar jawaban siswa dan unduh laporan hasil ujian."}
+            {isAdmin
+              ? "Administrator dapat memeriksa seluruh riwayat pekerjaan siswa, menilai esai, dan mengunduh rekap nilai semua kelas & mapel."
+              : essayEnabled
+                ? "Periksa lembar jawaban siswa pada kelas & mapel yang Anda ampu, nilai soal esai, dan unduh laporan hasil ujian."
+                : "Periksa lembar jawaban siswa pada kelas & mapel yang Anda ampu dan unduh laporan hasil ujian."}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -303,7 +375,7 @@ function NilaiPage() {
         </div>
       </div>
 
-      {/* Filter Kelas & Status */}
+      {/* Filter Kelas, Mapel & Status */}
       <section className="space-y-3 rounded-3xl border-2 border-border bg-card p-5 shadow-pop">
         <h2 className="font-bold text-sm text-muted-foreground">Pilih Kelas:</h2>
         <div className="flex flex-wrap gap-2">
@@ -316,6 +388,22 @@ function NilaiPage() {
             </button>
           ))}
         </div>
+
+        {visibleSubjects.length > 0 && (
+          <>
+            <h2 className="font-bold text-sm text-muted-foreground pt-2">Pilih Mata Pelajaran:</h2>
+            <div className="flex flex-wrap gap-2">
+              <button onClick={() => setSelectedSubjectId("all")} className={chip(selectedSubjectId === "all")}>
+                Semua Mapel
+              </button>
+              {visibleSubjects.map((s) => (
+                <button key={s.id} onClick={() => setSelectedSubjectId(s.id)} className={chip(selectedSubjectId === s.id)}>
+                  {s.name}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
 
         {essayEnabled && (
           <>

@@ -548,6 +548,8 @@ export function WordImport({
     if (!drafts?.length) return;
     if (missing > 0) { setErr(`${missing} soal belum lengkap (kunci jawaban atau pilihan kosong). Lengkapi atau hapus dulu.`); return; }
     setErr(null); setBusy("save");
+    const { data: authData } = await supabase.auth.getUser();
+    const uploaderId = authData?.user?.id || null;
     const classIds = targetClassIds.length > 0 ? targetClassIds : [classId];
     const rows = classIds.flatMap((cid) =>
       drafts.map((d) => {
@@ -561,6 +563,7 @@ export function WordImport({
                 options: d.options.map((o) => o.trim()),
                 answer: d.answer,
                 answers: null,
+                created_by: uploaderId,
               }
             : draftKind === "mc"
             ? {
@@ -572,6 +575,7 @@ export function WordImport({
                 categories: null,
                 answer: null,
                 answers: d.answers || [],
+                created_by: uploaderId,
               }
             : draftKind === "kategori"
             ? {
@@ -583,6 +587,7 @@ export function WordImport({
                 categories: d.categories || ["Benar", "Salah"],
                 answers: d.options.map((_, idx) => (Array.isArray(d.answers) ? d.answers[idx] ?? 0 : 0)),
                 answer: null,
+                created_by: uploaderId,
               }
             : {
                 class_id: cid,
@@ -593,6 +598,7 @@ export function WordImport({
                 categories: null,
                 answer: null,
                 answers: null,
+                created_by: uploaderId,
               };
         if (d.image_url) row.image_url = d.image_url;
         if ((draftKind === "pg" || draftKind === "mc") && d.option_images?.some(Boolean)) {

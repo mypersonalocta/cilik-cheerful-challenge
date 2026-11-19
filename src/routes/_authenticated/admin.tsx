@@ -1774,6 +1774,12 @@ function AdminDashboardPage() {
           <p className="text-xs text-muted-foreground">{user?.email}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Link
+            to="/guru/nilai"
+            className="rounded-xl bg-primary px-3.5 py-2 text-xs font-bold text-primary-foreground shadow-sm hover:opacity-90 transition"
+          >
+            Riwayat & Rekap Ujian
+          </Link>
           {(() => {
             const isAssignedProctor = proctors.some((pr: any) => pr.proctor_id === user?.id);
             const isProctorActive = Boolean(currentAdminProfile?.is_proctor || profile?.is_proctor || isAssignedProctor);

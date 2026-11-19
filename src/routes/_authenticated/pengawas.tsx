@@ -150,7 +150,7 @@ function PengawasPage() {
         .from("exam_sessions")
         .select(`
           id, student_id, schedule_id, status, violation_count, unlock_code,
-          started_at, deadline_at, last_seen_at, finished_at, mc_correct, mc_total, final_score,
+          started_at, deadline_at, last_seen_at, finished_at,
           students (id, nis, name)
         `)
         .eq("schedule_id", currentSchedule.id)
@@ -493,11 +493,10 @@ function PengawasPage() {
                           </div>
                         )}
 
-                        {/* Keterangan Skor jika Selesai */}
+                        {/* Info selesai tanpa menampilkan skor/riwayat jawaban (hanya untuk guru pengampu & admin) */}
                         {isFinished && (
-                          <div className="text-xs font-semibold text-muted-foreground flex justify-between">
-                            <span>Benar PG: {sess.mc_correct}/{sess.mc_total}</span>
-                            <span>Nilai: <b>{sess.final_score != null ? sess.final_score : "Menunggu Esai"}</b></span>
+                          <div className="text-xs font-medium text-muted-foreground">
+                            Ujian telah selesai dikumpulkan.
                           </div>
                         )}
 
