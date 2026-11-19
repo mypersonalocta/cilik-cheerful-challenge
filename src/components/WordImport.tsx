@@ -16,6 +16,7 @@ export function WordImport({
   className,
   subjectId,
   subjectName,
+  availableClasses,
   essayEnabled = true,
   onSaved,
 }: {
@@ -23,6 +24,7 @@ export function WordImport({
   className: string;
   subjectId: string;
   subjectName: string;
+  availableClasses?: { id: string; name: string }[];
   essayEnabled?: boolean;
   onSaved: () => void;
 }) {
@@ -37,6 +39,21 @@ export function WordImport({
   const [draftKind, setDraftKind] = useState<ImportKind>("pg");
   const [progress, setProgress] = useState(0);
   const [progressStage, setProgressStage] = useState("");
+  const [targetClassIds, setTargetClassIds] = useState<string[]>([classId]);
+
+  useEffect(() => {
+    setTargetClassIds([classId]);
+  }, [classId]);
+
+  const toggleTargetClass = (id: string) => {
+    setTargetClassIds((prev) => {
+      if (prev.includes(id)) {
+        if (prev.length <= 1) return prev; // Minimal 1 kelas tetap terpilih
+        return prev.filter((c) => c !== id);
+      }
+      return [...prev, id];
+    });
+  };
 
   useEffect(() => {
     let timer: any;
@@ -529,56 +546,59 @@ export function WordImport({
     if (!drafts?.length) return;
     if (missing > 0) { setErr(`${missing} soal belum lengkap (kunci jawaban atau pilihan kosong). Lengkapi atau hapus dulu.`); return; }
     setErr(null); setBusy("save");
-    const rows = drafts.map((d) => {
-      const row: any =
-        draftKind === "pg"
-          ? {
-              class_id: classId,
-              subject_id: subjectId,
-              kind: "pg" as const,
-              question: d.question.trim(),
-              options: d.options.map((o) => o.trim()),
-              answer: d.answer,
-              answers: null,
-            }
-          : draftKind === "mc"
-          ? {
-              class_id: classId,
-              subject_id: subjectId,
-              kind: "mc" as const,
-              question: d.question.trim(),
-              options: d.options.map((o) => o.trim()),
-              categories: null,
-              answer: null,
-              answers: d.answers || [],
-            }
-          : draftKind === "kategori"
-          ? {
-              class_id: classId,
-              subject_id: subjectId,
-              kind: "kategori" as const,
-              question: d.question.trim(),
-              options: d.options.map((o) => o.trim()),
-              categories: d.categories || ["Benar", "Salah"],
-              answers: d.options.map((_, idx) => (Array.isArray(d.answers) ? d.answers[idx] ?? 0 : 0)),
-              answer: null,
-            }
-          : {
-              class_id: classId,
-              subject_id: subjectId,
-              kind: "esai" as const,
-              question: d.question.trim(),
-              options: null,
-              categories: null,
-              answer: null,
-              answers: null,
-            };
-      if (d.image_url) row.image_url = d.image_url;
-      if ((draftKind === "pg" || draftKind === "mc") && d.option_images?.some(Boolean)) {
-        row.option_images = d.option_images;
-      }
-      return row;
-    });
+    const classIds = targetClassIds.length > 0 ? targetClassIds : [classId];
+    const rows = classIds.flatMap((cid) =>
+      drafts.map((d) => {
+        const row: any =
+          draftKind === "pg"
+            ? {
+                class_id: cid,
+                subject_id: subjectId,
+                kind: "pg" as const,
+                question: d.question.trim(),
+                options: d.options.map((o) => o.trim()),
+                answer: d.answer,
+                answers: null,
+              }
+            : draftKind === "mc"
+            ? {
+                class_id: cid,
+                subject_id: subjectId,
+                kind: "mc" as const,
+                question: d.question.trim(),
+                options: d.options.map((o) => o.trim()),
+                categories: null,
+                answer: null,
+                answers: d.answers || [],
+              }
+            : draftKind === "kategori"
+            ? {
+                class_id: cid,
+                subject_id: subjectId,
+                kind: "kategori" as const,
+                question: d.question.trim(),
+                options: d.options.map((o) => o.trim()),
+                categories: d.categories || ["Benar", "Salah"],
+                answers: d.options.map((_, idx) => (Array.isArray(d.answers) ? d.answers[idx] ?? 0 : 0)),
+                answer: null,
+              }
+            : {
+                class_id: cid,
+                subject_id: subjectId,
+                kind: "esai" as const,
+                question: d.question.trim(),
+                options: null,
+                categories: null,
+                answer: null,
+                answers: null,
+              };
+        if (d.image_url) row.image_url = d.image_url;
+        if ((draftKind === "pg" || draftKind === "mc") && d.option_images?.some(Boolean)) {
+          row.option_images = d.option_images;
+        }
+        return row;
+      })
+    );
     const { error } = await (supabase.from("questions") as any).insert(rows);
     setBusy(null);
     if (error) {
@@ -590,7 +610,14 @@ export function WordImport({
       }
       return;
     }
-    setMsg(`${rows.length} soal berhasil ditambahkan ke ${className} · ${subjectName}.`);
+    const targetNames = availableClasses
+      ? classIds.map((cid) => availableClasses.find((c) => c.id === cid)?.name || cid)
+      : [className];
+    setMsg(
+      classIds.length > 1
+        ? `${drafts.length} soal berhasil ditambahkan ke ${classIds.length} kelas (${targetNames.join(", ")}) · ${subjectName}.`
+        : `${drafts.length} soal berhasil ditambahkan ke ${className} · ${subjectName}.`
+    );
     setDrafts(null);
     onSaved();
   };
@@ -600,9 +627,59 @@ export function WordImport({
       <div>
         <h2 className="text-xl font-bold">Impor Soal dari Dokumen</h2>
         <p className="text-sm text-muted-foreground">
-          Soal akan disimpan ke <b>{className} · {subjectName}</b>. Unggah file Word (.docx) atau PDF (.pdf) untuk mengekstrak soal dan kunci jawaban secara otomatis.
+          Soal akan disimpan ke <b>{targetClassIds.length > 1 ? `${targetClassIds.length} kelas terpilih` : className} · {subjectName}</b>. Unggah file Word (.docx) atau PDF (.pdf) untuk mengekstrak soal dan kunci jawaban secara otomatis.
         </p>
       </div>
+
+      {availableClasses && availableClasses.length > 1 && (
+        <div className="space-y-2 rounded-2xl border border-border bg-muted/30 p-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold text-foreground">
+              Simpan ke Kelas ({targetClassIds.length} dipilih):
+            </span>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={!!busy}
+                onClick={() => setTargetClassIds(availableClasses.map((c) => c.id))}
+                className="text-xs font-semibold text-primary hover:underline disabled:opacity-50"
+              >
+                Pilih Semua
+              </button>
+              {targetClassIds.length > 1 && (
+                <button
+                  type="button"
+                  disabled={!!busy}
+                  onClick={() => setTargetClassIds([classId])}
+                  className="text-xs font-semibold text-muted-foreground hover:underline disabled:opacity-50"
+                >
+                  Hanya {className}
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {availableClasses.map((c) => {
+              const selected = targetClassIds.includes(c.id);
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  disabled={!!busy}
+                  onClick={() => toggleTargetClass(c.id)}
+                  className={`rounded-xl border px-2.5 py-1 text-xs font-semibold transition ${
+                    selected
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "border-border bg-card text-foreground hover:bg-muted"
+                  }`}
+                >
+                  {selected ? "✓ " : ""}{c.name}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
       <div className="flex flex-wrap gap-2">
         <button type="button" disabled={!!busy} onClick={() => setKind("pg")} className={chip(kind === "pg")}>Pilihan Ganda</button>
         <button type="button" disabled={!!busy} onClick={() => setKind("mc")} className={chip(kind === "mc")}>Pilihan Ganda Kompleks</button>

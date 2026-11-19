@@ -221,6 +221,7 @@ function GuruPage() {
   // Form State Tambah Manual
   const [kind, setKind] = useState<"pg" | "esai" | "mc" | "kategori">("pg");
   const [qText, setQText] = useState("");
+  const [extraClassIds, setExtraClassIds] = useState<string[]>([]);
   const [opts, setOpts] = useState(["", "", "", ""]);
   const [answer, setAnswer] = useState(0);
   const [answers, setAnswers] = useState<number[]>([0]);
@@ -365,7 +366,9 @@ function GuruPage() {
       insertPayload.option_images = qOptionImages;
     }
 
-    const { error } = await supabase.from("questions").insert(insertPayload);
+    const targetClassIds = Array.from(new Set([activeClassId, ...extraClassIds].filter(Boolean)));
+    const rowsToInsert = targetClassIds.map((cid) => ({ ...insertPayload, class_id: cid }));
+    const { error } = await supabase.from("questions").insert(rowsToInsert);
     setSaving(false);
 
     if (error) {
@@ -666,6 +669,7 @@ function GuruPage() {
           className={(activeClass as any).name}
           subjectId={(activeSubject as any).id}
           subjectName={(activeSubject as any).name}
+          availableClasses={classes.map((c: any) => ({ id: c.id, name: c.name }))}
           essayEnabled={essayEnabled}
           onSaved={() => qc.invalidateQueries({ queryKey })}
         />
@@ -677,6 +681,59 @@ function GuruPage() {
           <h2 className="text-xl font-bold">
             Tambah Soal Manual · {(activeSubject as any).name} (Kelas {(activeClass as any).name})
           </h2>
+
+          {classes.length > 1 && (
+            <div className="space-y-2 rounded-2xl border border-border bg-muted/30 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-foreground">
+                  Salin juga ke kelas lain ({1 + extraClassIds.filter((id) => id !== (activeClass as any).id).length} kelas):
+                </span>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setExtraClassIds(classes.map((c: any) => c.id).filter((id: string) => id !== (activeClass as any).id))}
+                    className="text-xs font-semibold text-primary hover:underline"
+                  >
+                    Pilih Semua
+                  </button>
+                  {extraClassIds.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setExtraClassIds([])}
+                      className="text-xs font-semibold text-muted-foreground hover:underline"
+                    >
+                      Reset
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {classes.map((c: any) => {
+                  const isMain = c.id === (activeClass as any).id;
+                  const selected = isMain || extraClassIds.includes(c.id);
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      disabled={isMain}
+                      onClick={() =>
+                        setExtraClassIds((prev) =>
+                          prev.includes(c.id) ? prev.filter((id) => id !== c.id) : [...prev, c.id]
+                        )
+                      }
+                      className={`rounded-xl border px-2.5 py-1 text-xs font-semibold transition ${
+                        selected
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "border-border bg-card text-foreground hover:bg-muted"
+                      } ${isMain ? "opacity-80 cursor-default" : ""}`}
+                    >
+                      {selected ? "✓ " : ""}{c.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <div className="flex flex-wrap gap-2">
             <button

@@ -1331,6 +1331,7 @@ function AdminDashboardPage() {
   const [importClassId, setImportClassId] = useState("");
   const [importSubjectId, setImportSubjectId] = useState("");
   const [newQClassId, setNewQClassId] = useState("");
+  const [newQExtraClassIds, setNewQExtraClassIds] = useState<string[]>([]);
   const [newQSubjectId, setNewQSubjectId] = useState("");
   const [newQKind, setNewQKind] = useState<"pg" | "esai" | "mc" | "kategori">("pg");
   const [newQText, setNewQText] = useState("");
@@ -1427,7 +1428,9 @@ function AdminDashboardPage() {
       insertPayload.option_images = newQOptionImages;
     }
 
-    const { error } = await supabase.from("questions").insert(insertPayload);
+    const targetClassIds = Array.from(new Set([newQClassId, ...newQExtraClassIds].filter(Boolean)));
+    const rowsToInsert = targetClassIds.map((cid) => ({ ...insertPayload, class_id: cid }));
+    const { error } = await supabase.from("questions").insert(rowsToInsert);
     setSavingQuestion(false);
 
     if (error) {
@@ -3433,6 +3436,7 @@ function AdminDashboardPage() {
                 className={classes.find((c) => c.id === importClassId)?.name || ""}
                 subjectId={importSubjectId}
                 subjectName={subjects.find((s) => s.id === importSubjectId)?.name || ""}
+                availableClasses={classes.map((c) => ({ id: c.id, name: c.name }))}
                 essayEnabled={essayEnabled}
                 onSaved={() => {
                   qc.invalidateQueries({ queryKey: ["admin-questions"] });
@@ -3491,6 +3495,59 @@ function AdminDashboardPage() {
                   </select>
                 </label>
               </div>
+
+              {classes.length > 1 && (
+                <div className="space-y-1.5 rounded-2xl border border-border bg-muted/30 p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-foreground">
+                      Terapkan juga ke kelas lain ({new Set([newQClassId, ...newQExtraClassIds].filter(Boolean)).size} kelas):
+                    </span>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setNewQExtraClassIds(classes.map((c) => c.id).filter((id) => id !== newQClassId))}
+                        className="text-xs font-semibold text-primary hover:underline"
+                      >
+                        Pilih Semua
+                      </button>
+                      {newQExtraClassIds.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setNewQExtraClassIds([])}
+                          className="text-xs font-semibold text-muted-foreground hover:underline"
+                        >
+                          Reset
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {classes.map((c) => {
+                      const isMain = c.id === newQClassId;
+                      const selected = isMain || newQExtraClassIds.includes(c.id);
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          disabled={isMain}
+                          onClick={() =>
+                            setNewQExtraClassIds((prev) =>
+                              prev.includes(c.id) ? prev.filter((id) => id !== c.id) : [...prev, c.id]
+                            )
+                          }
+                          className={`rounded-xl border px-2.5 py-1 text-xs font-semibold transition ${
+                            selected
+                              ? "border-primary bg-primary text-primary-foreground"
+                              : "border-border bg-card text-foreground hover:bg-muted"
+                          } ${isMain ? "opacity-80 cursor-default" : ""}`}
+                        >
+                          {selected ? "✓ " : ""}{c.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               <label className="block text-xs font-semibold">
                 Jenis Soal
