@@ -77,7 +77,16 @@ function AdminDashboardPage() {
   }, [currentAdminProfile?.role, currentAdminProfile?.is_proctor, navigate]);
 
   // Tab Menu Admin
-  const [activeTab, setActiveTab] = useState<"schedules" | "students" | "proctors" | "users" | "questions">("schedules");
+  const [activeTab, setActiveTab] = useState<"schedules" | "students" | "proctors" | "users" | "subjects" | "questions">("schedules");
+
+  // State CRUD Mata Pelajaran
+  const [newSubjectName, setNewSubjectName] = useState("");
+  const [newSubjectSortOrder, setNewSubjectSortOrder] = useState<string>("");
+  const [savingSubject, setSavingSubject] = useState(false);
+  const [editingSubject, setEditingSubject] = useState<{ id: string; name: string; sort_order: number } | null>(null);
+  const [editSubjectName, setEditSubjectName] = useState("");
+  const [editSubjectSortOrder, setEditSubjectSortOrder] = useState<string>("0");
+  const [updatingSubject, setUpdatingSubject] = useState(false);
 
   // ==========================================
   // KELAS & MATA PELAJARAN (MASTER)
@@ -348,6 +357,101 @@ function AdminDashboardPage() {
       showError("Gagal Mendaftarkan", err.message);
     } finally {
       setCreatingUser(false);
+    }
+  };
+
+  // === HANDLER CRUD MATA PELAJARAN ===
+  const handleCreateSubject = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedName = newSubjectName.trim();
+    if (!trimmedName) return;
+
+    // Buat slug ID valid sesuai constraint ^[a-z0-9_]+$
+    let baseSlug = trimmedName
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "");
+    if (!baseSlug) baseSlug = `mapel_${Date.now()}`;
+
+    const existingIds = new Set(subjects.map((s) => s.id));
+    let finalId = baseSlug;
+    let suffix = 2;
+    while (existingIds.has(finalId)) {
+      finalId = `${baseSlug}_${suffix++}`;
+    }
+
+    const maxSort = subjects.reduce((max, s: any) => Math.max(max, Number(s.sort_order) || 0), 0);
+    const sortOrder = newSubjectSortOrder.trim() !== "" ? Number(newSubjectSortOrder) || 0 : maxSort + 1;
+
+    setSavingSubject(true);
+    try {
+      const { error } = await (supabase.from("subjects") as any).insert({
+        id: finalId,
+        name: trimmedName,
+        sort_order: sortOrder,
+      });
+      if (error) {
+        showError("Gagal Menambah Mapel", error.message);
+      } else {
+        showSuccess("Mapel Ditambahkan", `Mata pelajaran "${trimmedName}" berhasil ditambahkan.`);
+        setNewSubjectName("");
+        setNewSubjectSortOrder("");
+        qc.invalidateQueries({ queryKey: ["subjects"] });
+      }
+    } finally {
+      setSavingSubject(false);
+    }
+  };
+
+  const handleUpdateSubject = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingSubject) return;
+    const trimmedName = editSubjectName.trim();
+    if (!trimmedName) return;
+
+    setUpdatingSubject(true);
+    try {
+      const { error } = await (supabase.from("subjects") as any)
+        .update({
+          name: trimmedName,
+          sort_order: Number(editSubjectSortOrder) || 0,
+        })
+        .eq("id", editingSubject.id);
+
+      if (error) {
+        showError("Gagal Memperbarui Mapel", error.message);
+      } else {
+        showSuccess("Mapel Diperbarui", `Mata pelajaran "${trimmedName}" berhasil diperbarui.`);
+        setEditingSubject(null);
+        qc.invalidateQueries({ queryKey: ["subjects"] });
+      }
+    } finally {
+      setUpdatingSubject(false);
+    }
+  };
+
+  const handleDeleteSubject = async (subj: { id: string; name: string }) => {
+    const confirmed = await confirmAction(
+      "Hapus Mata Pelajaran?",
+      `Anda yakin ingin menghapus mata pelajaran "${subj.name}"? Mapel yang masih memiliki bank soal atau jadwal ujian tidak dapat dihapus sebelum data terkait dibersihkan.`,
+      "Ya, Hapus"
+    );
+    if (!confirmed) return;
+
+    const { error } = await (supabase.from("subjects") as any).delete().eq("id", subj.id);
+    if (error) {
+      if (error.message.toLowerCase().includes("foreign key") || error.code === "23503") {
+        showError(
+          "Tidak Dapat Menghapus Mapel",
+          `Mata pelajaran "${subj.name}" masih digunakan oleh bank soal atau jadwal ujian. Hapus soal/jadwal terkait terlebih dahulu.`
+        );
+      } else {
+        showError("Gagal Menghapus Mapel", error.message);
+      }
+    } else {
+      showSuccess("Mapel Dihapus", `Mata pelajaran "${subj.name}" berhasil dihapus.`);
+      qc.invalidateQueries({ queryKey: ["subjects"] });
+      qc.invalidateQueries({ queryKey: ["admin-teacher-subjects"] });
     }
   };
 
@@ -1697,6 +1801,7 @@ function AdminDashboardPage() {
           { id: "students", label: "Data Siswa", desc: "Daftar & kelas siswa" },
           { id: "proctors", label: "Pengawas Ruangan", desc: "Penugasan pengawas" },
           { id: "users", label: "Akun Guru & Staf", desc: "Kelola akun & kelas binaan" },
+          { id: "subjects", label: "Mata Pelajaran", desc: "Kelola daftar mapel sekolah" },
           { id: "questions", label: "Bank Soal", desc: "Daftar seluruh soal ujian" },
         ].map((tab) => (
           <button
@@ -3243,6 +3348,173 @@ function AdminDashboardPage() {
               </div>
             </form>
           </div>
+        </div>
+      )}
+
+      {/* ============================================================== */}
+      {/* TAB: MANAJEMEN MATA PELAJARAN (CRUD MAPEL)                     */}
+      {/* ============================================================== */}
+      {activeTab === "subjects" && (
+        <div className="grid gap-6 lg:grid-cols-3">
+          {/* Form Tambah Mapel */}
+          <section className="rounded-3xl border-2 border-border bg-card p-5 shadow-pop space-y-4 h-fit">
+            <div>
+              <h2 className="text-lg font-bold">Tambah Mata Pelajaran</h2>
+              <p className="text-xs text-muted-foreground">
+                Tambahkan nama mata pelajaran baru yang diajarkan di sekolah.
+              </p>
+            </div>
+            <form onSubmit={handleCreateSubject} className="space-y-3">
+              <label className="block text-xs font-semibold">
+                Nama Mata Pelajaran
+                <input
+                  required
+                  value={newSubjectName}
+                  onChange={(e) => setNewSubjectName(e.target.value)}
+                  placeholder="Contoh: Matematika, Bahasa Arab, PJOK"
+                  className={input}
+                />
+              </label>
+
+              <label className="block text-xs font-semibold">
+                Urutan Tampil (Opsional)
+                <input
+                  type="number"
+                  min={0}
+                  value={newSubjectSortOrder}
+                  onChange={(e) => setNewSubjectSortOrder(e.target.value)}
+                  placeholder="Otomatis di urutan terakhir"
+                  className={input}
+                />
+              </label>
+
+              <button
+                type="submit"
+                disabled={savingSubject}
+                className="w-full rounded-2xl bg-primary px-4 py-3 text-sm font-bold text-primary-foreground shadow-pop disabled:opacity-60"
+              >
+                {savingSubject ? "Menyimpan..." : "+ Tambah Mata Pelajaran"}
+              </button>
+            </form>
+          </section>
+
+          {/* Daftar Mata Pelajaran */}
+          <section className="lg:col-span-2 rounded-3xl border-2 border-border bg-card p-5 shadow-pop space-y-4">
+            <div className="flex items-center justify-between gap-2 border-b pb-3">
+              <div>
+                <h2 className="text-lg font-bold">Daftar Mata Pelajaran ({subjects.length})</h2>
+                <p className="text-xs text-muted-foreground">
+                  Daftar ini digunakan pada pemetaan guru, jadwal ujian, dan bank soal.
+                </p>
+              </div>
+            </div>
+
+            {subjects.length === 0 ? (
+              <p className="py-8 text-center text-sm text-muted-foreground">
+                Belum ada mata pelajaran terdaftar.
+              </p>
+            ) : (
+              <div className="divide-y divide-border rounded-2xl border border-border overflow-hidden">
+                {subjects.map((s: any, idx: number) => (
+                  <div
+                    key={s.id}
+                    className="flex items-center justify-between gap-3 bg-card px-4 py-3 hover:bg-muted/30 transition"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-xs font-bold text-primary">
+                        {s.sort_order ?? idx + 1}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="font-bold text-sm truncate">{s.name}</p>
+                        <p className="text-[11px] font-mono text-muted-foreground truncate">
+                          ID: {s.id}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingSubject({
+                            id: s.id,
+                            name: s.name,
+                            sort_order: Number(s.sort_order) || 0,
+                          });
+                          setEditSubjectName(s.name);
+                          setEditSubjectSortOrder(String(s.sort_order ?? 0));
+                        }}
+                        className="rounded-xl border border-border bg-background px-3 py-1.5 text-xs font-semibold hover:border-primary hover:text-primary transition"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteSubject({ id: s.id, name: s.name })}
+                        className="rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-1.5 text-xs font-semibold text-destructive hover:bg-destructive hover:text-destructive-foreground transition"
+                      >
+                        Hapus
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* Modal Edit Mata Pelajaran */}
+          {editingSubject && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+              <div className="w-full max-w-md rounded-3xl border-2 border-border bg-card p-6 shadow-pop space-y-4">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-lg font-bold">Edit Mata Pelajaran</h2>
+                  <button
+                    type="button"
+                    onClick={() => setEditingSubject(null)}
+                    className="text-xs text-muted-foreground hover:text-foreground"
+                  >
+                    Tutup
+                  </button>
+                </div>
+                <form onSubmit={handleUpdateSubject} className="space-y-3">
+                  <label className="block text-xs font-semibold">
+                    Nama Mata Pelajaran
+                    <input
+                      required
+                      value={editSubjectName}
+                      onChange={(e) => setEditSubjectName(e.target.value)}
+                      className={input}
+                    />
+                  </label>
+                  <label className="block text-xs font-semibold">
+                    Urutan Tampil
+                    <input
+                      type="number"
+                      min={0}
+                      value={editSubjectSortOrder}
+                      onChange={(e) => setEditSubjectSortOrder(e.target.value)}
+                      className={input}
+                    />
+                  </label>
+                  <div className="grid grid-cols-2 gap-2 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setEditingSubject(null)}
+                      className="rounded-2xl border-2 border-border bg-card px-4 py-2.5 text-sm font-bold"
+                    >
+                      Batal
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={updatingSubject}
+                      className="rounded-2xl bg-primary px-4 py-2.5 text-sm font-bold text-primary-foreground shadow-pop disabled:opacity-60"
+                    >
+                      {updatingSubject ? "Menyimpan..." : "Simpan Perubahan"}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
