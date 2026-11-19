@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { showSuccess, showError, showConfirm, showWarning } from "@/lib/swal";
 import { formatIdTimeRange, formatIdTimeSeconds } from "@/lib/date-format";
+import { AppLoader } from "@/components/AppLoader";
 
 export const Route = createFileRoute("/_authenticated/pengawas")({
   beforeLoad: async ({ context }: any) => {
@@ -268,7 +269,7 @@ function PengawasPage() {
         <div className="md:col-span-2 rounded-3xl border-2 border-border bg-card p-5 shadow-pop space-y-3">
           <h2 className="text-lg font-bold">Pilih Jadwal Ujian</h2>
           {loadingSchedules ? (
-            <p className="text-sm text-muted-foreground">Memuat jadwal...</p>
+            <AppLoader label="Memuat jadwal..." />
           ) : schedules.length === 0 ? (
             <p className="text-sm text-muted-foreground">Belum ada jadwal ujian yang berlangsung.</p>
           ) : (
@@ -420,7 +421,7 @@ function PengawasPage() {
               </div>
 
               {loadingSessions || loadingClassStudents ? (
-                <p className="text-muted-foreground">Memuat peserta…</p>
+                <AppLoader label="Memuat peserta…" />
               ) : combinedList.length === 0 ? (
                 <div className="rounded-2xl border-2 border-border bg-card p-6 text-center text-muted-foreground">
                   Tidak ada data siswa untuk jadwal ujian ini.

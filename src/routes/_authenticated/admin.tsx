@@ -8,6 +8,7 @@ import { WordImport } from "@/components/WordImport";
 import { IndonesianDateTimePicker } from "@/components/IndonesianDateTimePicker";
 import { MathRenderer } from "@/components/MathRenderer";
 import { MathEditable } from "@/components/MathEditable";
+import { AppLoader } from "@/components/AppLoader";
 import {
   showSuccess,
   showError,
@@ -431,10 +432,9 @@ function AdminDashboardPage() {
   };
 
   const handleDeleteSubject = async (subj: { id: string; name: string }) => {
-    const confirmed = await confirmAction(
+    const confirmed = await showDeleteConfirm(
       "Hapus Mata Pelajaran?",
-      `Anda yakin ingin menghapus mata pelajaran "${subj.name}"? Mapel yang masih memiliki bank soal atau jadwal ujian tidak dapat dihapus sebelum data terkait dibersihkan.`,
-      "Ya, Hapus"
+      `Anda yakin ingin menghapus mata pelajaran "${subj.name}"? Mapel yang masih memiliki bank soal atau jadwal ujian tidak dapat dihapus sebelum data terkait dibersihkan.`
     );
     if (!confirmed) return;
 
@@ -1752,8 +1752,12 @@ function AdminDashboardPage() {
     if (error) {
       showError("Gagal Menghapus Soal", error.message);
     } else {
+      // Hapus langsung dari cache agar soal hilang seketika tanpa perlu refresh halaman
+      qc.setQueriesData({ queryKey: ["admin-questions"] }, (old: any) =>
+        Array.isArray(old) ? old.filter((q: any) => q.id !== id) : old
+      );
+      await qc.invalidateQueries({ queryKey: ["admin-questions"], refetchType: "all" });
       showSuccess("Soal Dihapus", "Soal berhasil dihapus dari bank soal.");
-      qc.invalidateQueries({ queryKey: ["admin-questions"] });
     }
   };
 
@@ -1958,7 +1962,7 @@ function AdminDashboardPage() {
             </div>
 
             {loadingSchedules ? (
-              <p className="text-sm text-muted-foreground">Memuat jadwal…</p>
+              <AppLoader label="Memuat jadwal…" />
             ) : filteredSchedules.length === 0 ? (
               <div className="rounded-2xl bg-muted p-6 text-center text-muted-foreground text-xs">
                 Tidak ada jadwal ujian yang cocok dengan filter.
@@ -2271,7 +2275,7 @@ function AdminDashboardPage() {
             </div>
 
             {loadingStudents ? (
-              <p className="text-sm text-muted-foreground">Memuat data siswa…</p>
+              <AppLoader label="Memuat data siswa…" />
             ) : filteredStudents.length === 0 ? (
               <div className="rounded-2xl bg-muted p-6 text-center text-muted-foreground text-xs">
                 Tidak ada data siswa yang cocok dengan filter atau pencarian.
@@ -3006,7 +3010,7 @@ function AdminDashboardPage() {
             </div>
 
             {loadingProfiles ? (
-              <p className="text-sm text-muted-foreground">Memuat data pengguna…</p>
+              <AppLoader label="Memuat data pengguna…" />
             ) : filteredProfiles.length === 0 ? (
               <div className="rounded-2xl bg-muted p-6 text-center text-muted-foreground text-xs">
                 Tidak ada akun pengguna yang cocok dengan filter ini.
@@ -3616,7 +3620,7 @@ function AdminDashboardPage() {
           </div>
 
           {loadingQuestions ? (
-            <p className="text-sm text-muted-foreground">Memuat bank soal…</p>
+            <AppLoader label="Memuat bank soal…" />
           ) : filteredQuestions.length === 0 ? (
             <div className="rounded-2xl bg-muted p-8 text-center text-muted-foreground text-sm">
               Tidak ada soal yang ditemukan pada filter ini.

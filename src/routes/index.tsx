@@ -23,6 +23,7 @@ import {
 import { showConfirm, showSuccess, showWarning } from "@/lib/swal";
 import { supabase } from "@/integrations/supabase/client";
 import { MathRenderer } from "@/components/MathRenderer";
+import { AppLoader } from "@/components/AppLoader";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -458,7 +459,7 @@ function IndexExamPage() {
   if (initialLoading) {
     return (
       <main className="flex min-h-screen items-center justify-center">
-        <p className="text-lg font-bold text-muted-foreground animate-pulse">Memuat sistem ujian…</p>
+        <AppLoader label="Memuat sistem ujian…" />
       </main>
     );
   }

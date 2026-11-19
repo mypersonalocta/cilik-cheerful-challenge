@@ -17,6 +17,7 @@ export function WordImport({
   subjectId,
   subjectName,
   availableClasses,
+  externalTargetClassIds,
   essayEnabled = true,
   onSaved,
 }: {
@@ -25,6 +26,7 @@ export function WordImport({
   subjectId: string;
   subjectName: string;
   availableClasses?: { id: string; name: string }[];
+  externalTargetClassIds?: string[];
   essayEnabled?: boolean;
   onSaved: () => void;
 }) {
@@ -550,7 +552,8 @@ export function WordImport({
     setErr(null); setBusy("save");
     const { data: authData } = await supabase.auth.getUser();
     const uploaderId = authData?.user?.id || null;
-    const classIds = targetClassIds.length > 0 ? targetClassIds : [classId];
+    const activeTargets = externalTargetClassIds && externalTargetClassIds.length > 0 ? externalTargetClassIds : targetClassIds;
+    const classIds = activeTargets.length > 0 ? activeTargets : [classId];
     const rows = classIds.flatMap((cid) =>
       drafts.map((d) => {
         const row: any =
@@ -630,16 +633,29 @@ export function WordImport({
     onSaved();
   };
 
+  const effectiveTargetIds = externalTargetClassIds && externalTargetClassIds.length > 0 ? externalTargetClassIds : targetClassIds;
+  const effectiveTargetLabel =
+    effectiveTargetIds.length > 1
+      ? availableClasses
+        ? effectiveTargetIds.map((cid) => availableClasses.find((c) => c.id === cid)?.name || cid).join(", ")
+        : `${effectiveTargetIds.length} kelas terpilih`
+      : className;
+
   return (
     <section className="space-y-4 rounded-3xl border-2 border-border bg-card p-5 shadow-pop">
-      <div>
-        <h2 className="text-xl font-bold">Impor Soal dari Dokumen</h2>
+      <div className="space-y-1">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-xl font-bold">Impor Soal dari Dokumen · {subjectName}</h2>
+          <span className="rounded-xl bg-muted px-3 py-1 text-xs font-semibold text-muted-foreground">
+            Target: Kelas {effectiveTargetLabel}
+          </span>
+        </div>
         <p className="text-sm text-muted-foreground">
-          Soal akan disimpan ke <b>{targetClassIds.length > 1 ? `${targetClassIds.length} kelas terpilih` : className} · {subjectName}</b>. Unggah file Word (.docx) atau PDF (.pdf) untuk mengekstrak soal dan kunci jawaban secara otomatis.
+          Unggah file Word (.docx) atau PDF (.pdf) untuk mengekstrak soal dan kunci jawaban secara otomatis.
         </p>
       </div>
 
-      {availableClasses && availableClasses.length > 1 && (
+      {!externalTargetClassIds && availableClasses && availableClasses.length > 1 && (
         <div className="space-y-2 rounded-2xl border border-border bg-muted/30 p-3">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-bold text-foreground">

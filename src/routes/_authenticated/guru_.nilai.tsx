@@ -7,6 +7,7 @@ import { getSessionQuestionsReviewFn } from "@/lib/guru.functions";
 import { formatIdDateTime } from "@/lib/date-format";
 import { generateStudentReportHtml, printPdfDocument } from "@/lib/pdf-export";
 import { MathRenderer } from "@/components/MathRenderer";
+import { AppLoader } from "@/components/AppLoader";
 
 export const Route = createFileRoute("/_authenticated/guru_/nilai")({
   beforeLoad: async ({ context }: any) => {
@@ -151,12 +152,14 @@ function NilaiPage() {
 
   const classes = assignedClasses;
 
-  // Filter Kelas, Mapel & Status
+  // Filter Kelas, Mapel, Pencarian & Status
   const [selectedClassId, setSelectedClassId] = useState<string>("all");
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>("all");
   const [filterStatus, setFilterStatus] = useState<"belum" | "semua">("semua");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [visibleCount, setVisibleCount] = useState(20);
 
-  // 2. Ambil data sesi ujian / nilai siswa
+  // 2. Ambil data sesi ujian / nilai siswa (tanpa menarik kolom berat question_ids; filter di server bila spesifik)
   const { data: sessions = [], isLoading } = useQuery<any[]>({
     queryKey: [
       "submissions-guru",
@@ -168,23 +171,37 @@ function NilaiPage() {
       teacherSubjectRows.length,
       uploadedQuestionRows.length,
     ],
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
     queryFn: async () => {
       if (!isAdmin && assignedClasses.length === 0) {
         return [];
       }
 
+      const useInnerSchedule = selectedSubjectId !== "all" || selectedClassId !== "all";
+      const scheduleSelect = useInnerSchedule
+        ? "exam_schedules!inner (id, subject_id, subjects (id, name), class_id)"
+        : "exam_schedules (id, subject_id, subjects (id, name), class_id)";
+
       let q = supabase
         .from("exam_sessions")
         .select(`
-          id, student_id, schedule_id, status, mc_correct, mc_total, essay_scores, final_score, graded_at, finished_at, answers, question_ids,
+          id, student_id, schedule_id, status, mc_correct, mc_total, essay_scores, final_score, graded_at, finished_at, answers,
           students (id, nis, name, class_id, classes (id, name, grade)),
-          exam_schedules (id, subject_id, subjects (id, name), class_id)
+          ${scheduleSelect}
         `)
         .eq("status", "finished")
-        .order("finished_at", { ascending: false });
+        .order("finished_at", { ascending: false })
+        .limit(500);
 
       if (filterStatus === "belum") {
         q = q.is("final_score", null);
+      }
+      if (selectedSubjectId !== "all") {
+        q = q.eq("exam_schedules.subject_id", selectedSubjectId);
+      }
+      if (selectedClassId !== "all") {
+        q = q.eq("exam_schedules.class_id", selectedClassId);
       }
 
       const { data, error } = await q;
@@ -211,16 +228,25 @@ function NilaiPage() {
         });
       }
 
-      // Filter lokal berdasarkan class_id & subject_id jika dropdown dipilih spesifik
-      if (selectedClassId !== "all") {
-        res = res.filter((s: any) => s.students?.class_id === selectedClassId);
-      }
-      if (selectedSubjectId !== "all") {
-        res = res.filter((s: any) => s.exam_schedules?.subject_id === selectedSubjectId);
-      }
       return res;
     },
   });
+
+  // Filter pencarian lokal (nama / NIS) + batasi jumlah kartu yang dirender agar DOM tetap ringan
+  const filteredSessions = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return sessions;
+    return sessions.filter((s: any) => {
+      const name = (s.students?.name || "").toLowerCase();
+      const nis = (s.students?.nis || "").toLowerCase();
+      return name.includes(q) || nis.includes(q);
+    });
+  }, [sessions, searchQuery]);
+
+  const displayedSessions = useMemo(
+    () => filteredSessions.slice(0, visibleCount),
+    [filteredSessions, visibleCount]
+  );
 
   // 3. Export Data ke Format Asli Excel (.xlsx)
   const handleExportExcel = async () => {
@@ -422,26 +448,48 @@ function NilaiPage() {
 
       {/* List Hasil Ujian & Penilaian */}
       <section className="space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-xl font-bold">Hasil Ujian ({sessions.length})</h2>
-          <span className="text-xs text-muted-foreground">Klik tombol riwayat untuk melihat rincian jawaban siswa</span>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-xl font-bold">Hasil Ujian ({filteredSessions.length})</h2>
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setVisibleCount(20);
+            }}
+            placeholder="Cari nama atau NIS siswa..."
+            className="w-full sm:w-64 rounded-xl border-2 border-input bg-background px-3 py-1.5 text-xs outline-none focus:border-ring"
+          />
         </div>
 
         {isLoading ? (
-          <p className="text-muted-foreground">Memuat data nilai…</p>
-        ) : sessions.length === 0 ? (
+          <AppLoader label="Memuat data nilai…" />
+        ) : filteredSessions.length === 0 ? (
           <div className="rounded-2xl bg-muted p-6 text-center text-muted-foreground">
             Belum ada hasil ujian yang sesuai dengan filter yang dipilih.
           </div>
         ) : (
-          sessions.map((sess: any) => (
-            <SubmissionCard
-              key={sess.id}
-              session={sess}
-              essayEnabled={essayEnabled}
-              onSaved={() => qc.invalidateQueries({ queryKey: ["submissions-guru"] })}
-            />
-          ))
+          <>
+            {displayedSessions.map((sess: any) => (
+              <SubmissionCard
+                key={sess.id}
+                session={sess}
+                essayEnabled={essayEnabled}
+                onSaved={() => qc.invalidateQueries({ queryKey: ["submissions-guru"] })}
+              />
+            ))}
+            {filteredSessions.length > visibleCount && (
+              <div className="flex justify-center pt-2">
+                <button
+                  type="button"
+                  onClick={() => setVisibleCount((c) => c + 20)}
+                  className="rounded-2xl border-2 border-primary bg-primary/10 px-6 py-2.5 text-sm font-bold text-primary hover:bg-primary/20 transition"
+                >
+                  Muat Lebih Banyak ({filteredSessions.length - visibleCount} tersisa)
+                </button>
+              </div>
+            )}
+          </>
         )}
       </section>
     </main>
@@ -468,10 +516,12 @@ function SubmissionCard({
   // State Accordion untuk melihat detail pekerjaan lengkap siswa
   const [showFullHistory, setShowFullHistory] = useState(false);
 
-  // Query teks soal dan jawaban siswa untuk soal esai
+  // Query teks soal dan jawaban siswa untuk soal esai (di-cache agar tidak refetch berulang)
   const { data: essayQuestions = [] } = useQuery<any[]>({
     queryKey: ["essay-questions-detail", session.id],
     enabled: hasEssay,
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
     queryFn: async () => {
       if (essayQuestionIds.length === 0) return [];
       const { data } = await supabase
@@ -697,7 +747,7 @@ function FullHistoryViewer({
   if (isLoading) {
     return (
       <div className="rounded-2xl border-2 border-dashed border-border bg-muted/20 p-6 text-center text-xs text-muted-foreground">
-        Memuat riwayat pekerjaan siswa...
+        <AppLoader label="Memuat riwayat pekerjaan siswa..." className="py-6" />
       </div>
     );
   }

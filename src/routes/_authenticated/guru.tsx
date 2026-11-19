@@ -9,6 +9,7 @@ import { formatIdDate, formatIdTimeRange } from "@/lib/date-format";
 import { sortQuestionsByKind } from "@/lib/exam";
 import { MathRenderer } from "@/components/MathRenderer";
 import { MathEditable } from "@/components/MathEditable";
+import { AppLoader } from "@/components/AppLoader";
 
 export const Route = createFileRoute("/_authenticated/guru")({
   beforeLoad: async ({ context }: any) => {
@@ -248,6 +249,7 @@ function GuruPage() {
   const [kind, setKind] = useState<"pg" | "esai" | "mc" | "kategori">("pg");
   const [qText, setQText] = useState("");
   const [extraClassIds, setExtraClassIds] = useState<string[]>([]);
+  const [showCopyClasses, setShowCopyClasses] = useState(false);
   const [opts, setOpts] = useState(["", "", "", ""]);
   const [answer, setAnswer] = useState(0);
   const [answers, setAnswers] = useState<number[]>([0]);
@@ -627,51 +629,144 @@ function GuruPage() {
           )}
         </div>
 
-        {/* Pilihan Tombol Kelas */}
-        <div className="space-y-2">
-          <label className="text-xs font-bold text-muted-foreground block">Kelas:</label>
-          {classes.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-border bg-muted/30 p-3 text-xs text-muted-foreground">
-              Belum ada kelas yang dipetakan untuk akun Anda. Silakan hubungi administrator.
-            </p>
-          ) : (
-            <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6">
-              {classes.map((c: any) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  onClick={() => setSelectedClassId(c.id)}
-                  className={chip(((activeClass as any)?.id || "") === c.id)}
+        {/* Pemilih Kelas & Mata Pelajaran yang Ringkas */}
+        {classes.length === 0 || subjects.length === 0 ? (
+          <div className="space-y-2">
+            {classes.length === 0 && (
+              <p className="rounded-xl border border-dashed border-border bg-muted/30 p-3 text-xs text-muted-foreground">
+                Belum ada kelas yang dipetakan untuk akun Anda. Silakan hubungi administrator.
+              </p>
+            )}
+            {subjects.length === 0 && (
+              <p className="rounded-xl border border-dashed border-border bg-muted/30 p-3 text-xs text-muted-foreground">
+                Belum ada mata pelajaran yang dipetakan untuk akun Anda. Silakan hubungi administrator.
+              </p>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block text-xs font-bold text-muted-foreground">
+                Kelas Aktif
+                <select
+                  value={(activeClass as any)?.id || ""}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    setSelectedClassId(nextId);
+                    setExtraClassIds((prev) => prev.filter((id) => id !== nextId));
+                  }}
+                  className="mt-1 w-full rounded-xl border-2 border-input bg-background px-3 py-2.5 text-sm font-semibold text-foreground outline-none focus:border-ring"
                 >
-                  Kelas {c.name}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
+                  {classes.map((c: any) => (
+                    <option key={c.id} value={c.id}>
+                      Kelas {c.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
 
-        {/* Pilihan Tombol Mata Pelajaran */}
-        <div className="space-y-2 pt-2 border-t border-border/60">
-          <label className="text-xs font-bold text-muted-foreground block">Mata Pelajaran:</label>
-          {subjects.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-border bg-muted/30 p-3 text-xs text-muted-foreground">
-              Belum ada mata pelajaran yang dipetakan untuk akun Anda. Silakan hubungi administrator.
-            </p>
-          ) : (
-            <div className="flex flex-wrap gap-2">
-              {subjects.map((s: any) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => setSelectedSubjectId(s.id)}
-                  className={chip(((activeSubject as any)?.id || "") === s.id)}
+              <label className="block text-xs font-bold text-muted-foreground">
+                Mata Pelajaran
+                <select
+                  value={(activeSubject as any)?.id || ""}
+                  onChange={(e) => setSelectedSubjectId(e.target.value)}
+                  className="mt-1 w-full rounded-xl border-2 border-input bg-background px-3 py-2.5 text-sm font-semibold text-foreground outline-none focus:border-ring"
                 >
-                  {s.name}
-                </button>
-              ))}
+                  {subjects.map((s: any) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
             </div>
-          )}
-        </div>
+
+            {/* Opsi Ringkas: Salin Soal Baru ke Kelas Lain (Berlaku untuk Impor & Manual sekaligus) */}
+            {classes.length > 1 && activeClass && (
+              <div className="rounded-2xl border border-border bg-muted/30 px-3.5 py-2.5 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs">
+                    <span className="font-bold text-foreground">Salin soal baru ke kelas lain:</span>{" "}
+                    <span className="text-muted-foreground">
+                      {extraClassIds.length === 0
+                        ? `Hanya Kelas ${(activeClass as any).name}`
+                        : `Kelas ${(activeClass as any).name}, ${extraClassIds
+                            .map((id) => classes.find((c: any) => c.id === id)?.name)
+                            .filter(Boolean)
+                            .join(", ")}`}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {extraClassIds.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setExtraClassIds([])}
+                        className="text-xs font-semibold text-muted-foreground hover:underline"
+                      >
+                        Reset
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setShowCopyClasses((v) => !v)}
+                      className="rounded-lg border border-primary/40 bg-primary/10 px-2.5 py-1 text-xs font-bold text-primary hover:bg-primary/20 transition"
+                    >
+                      {showCopyClasses ? "Tutup" : extraClassIds.length > 0 ? "Ubah Kelas" : "+ Pilih Kelas"}
+                    </button>
+                  </div>
+                </div>
+
+                {showCopyClasses && (
+                  <div className="pt-2 border-t border-border/60 space-y-2">
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const others = classes
+                            .map((c: any) => c.id)
+                            .filter((id: string) => id !== (activeClass as any).id);
+                          setExtraClassIds(extraClassIds.length === others.length ? [] : others);
+                        }}
+                        className="text-[11px] font-bold text-primary hover:underline"
+                      >
+                        {extraClassIds.length === classes.length - 1 ? "Batal Pilih Semua" : "Pilih Semua Kelas"}
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+                      {classes
+                        .filter((c: any) => c.id !== (activeClass as any).id)
+                        .map((c: any) => {
+                          const checked = extraClassIds.includes(c.id);
+                          return (
+                            <label
+                              key={c.id}
+                              className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 text-xs font-semibold cursor-pointer transition ${
+                                checked
+                                  ? "border-primary bg-primary/10 text-primary"
+                                  : "border-border bg-card hover:bg-muted"
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={(e) =>
+                                  setExtraClassIds((prev) =>
+                                    e.target.checked ? [...prev, c.id] : prev.filter((id) => id !== c.id)
+                                  )
+                                }
+                                className="h-3.5 w-3.5 rounded accent-primary"
+                              />
+                              <span>{c.name}</span>
+                            </label>
+                          );
+                        })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Status Keterhubungan Jadwal Ujian */}
         <div className={`mt-2 rounded-xl border p-3 text-xs flex flex-wrap items-center justify-between gap-2 ${matchedSchedule && new Date((matchedSchedule as any).ends_at).getTime() < Date.now() ? "border-2 border-red-500/70 bg-muted/70" : "bg-muted/40 border-border"}`}>
@@ -708,6 +803,7 @@ function GuruPage() {
           subjectId={(activeSubject as any).id}
           subjectName={(activeSubject as any).name}
           availableClasses={classes.map((c: any) => ({ id: c.id, name: c.name }))}
+          externalTargetClassIds={Array.from(new Set([(activeClass as any).id, ...extraClassIds]))}
           essayEnabled={essayEnabled}
           onSaved={() => qc.invalidateQueries({ queryKey })}
         />
@@ -716,62 +812,18 @@ function GuruPage() {
       {/* Form Tambah Soal Manual (Create) */}
       {activeClass && activeSubject && (
         <form onSubmit={handleAddQuestion} className="space-y-4 rounded-3xl border-2 border-border bg-card p-5 shadow-pop">
-          <h2 className="text-xl font-bold">
-            Tambah Soal Manual · {(activeSubject as any).name} (Kelas {(activeClass as any).name})
-          </h2>
-
-          {classes.length > 1 && (
-            <div className="space-y-2 rounded-2xl border border-border bg-muted/30 p-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-foreground">
-                  Salin juga ke kelas lain ({1 + extraClassIds.filter((id) => id !== (activeClass as any).id).length} kelas):
-                </span>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setExtraClassIds(classes.map((c: any) => c.id).filter((id: string) => id !== (activeClass as any).id))}
-                    className="text-xs font-semibold text-primary hover:underline"
-                  >
-                    Pilih Semua
-                  </button>
-                  {extraClassIds.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setExtraClassIds([])}
-                      className="text-xs font-semibold text-muted-foreground hover:underline"
-                    >
-                      Reset
-                    </button>
-                  )}
-                </div>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {classes.map((c: any) => {
-                  const isMain = c.id === (activeClass as any).id;
-                  const selected = isMain || extraClassIds.includes(c.id);
-                  return (
-                    <button
-                      key={c.id}
-                      type="button"
-                      disabled={isMain}
-                      onClick={() =>
-                        setExtraClassIds((prev) =>
-                          prev.includes(c.id) ? prev.filter((id) => id !== c.id) : [...prev, c.id]
-                        )
-                      }
-                      className={`rounded-xl border px-2.5 py-1 text-xs font-semibold transition ${
-                        selected
-                          ? "border-primary bg-primary text-primary-foreground"
-                          : "border-border bg-card text-foreground hover:bg-muted"
-                      } ${isMain ? "opacity-80 cursor-default" : ""}`}
-                    >
-                      {selected ? "✓ " : ""}{c.name}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-xl font-bold">
+              Tambah Soal Manual · {(activeSubject as any).name}
+            </h2>
+            <span className="rounded-xl bg-muted px-3 py-1 text-xs font-semibold text-muted-foreground">
+              Target: Kelas{" "}
+              {Array.from(new Set([(activeClass as any).id, ...extraClassIds]))
+                .map((id) => classes.find((c: any) => c.id === id)?.name)
+                .filter(Boolean)
+                .join(", ")}
+            </span>
+          </div>
 
           <div className="flex flex-wrap gap-2">
             <button
@@ -1043,7 +1095,7 @@ function GuruPage() {
         </div>
 
         {isLoading ? (
-          <p className="text-muted-foreground text-sm">Memuat soal...</p>
+          <AppLoader label="Memuat soal..." />
         ) : filteredQuestions.length === 0 ? (
           <div className="rounded-2xl bg-muted p-6 text-center text-muted-foreground text-sm">
             {questionList.length === 0
