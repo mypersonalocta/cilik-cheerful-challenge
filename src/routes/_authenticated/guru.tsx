@@ -100,6 +100,13 @@ function GuruPage() {
           qc.invalidateQueries({ queryKey: ["guru-teacher-subjects", user.id] });
         }
       )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "teacher_assignments", filter: `teacher_id=eq.${user.id}` },
+        () => {
+          qc.invalidateQueries({ queryKey: ["guru-teacher-assignments", user.id] });
+        }
+      )
       .subscribe();
 
     return () => {
@@ -148,22 +155,34 @@ function GuruPage() {
     },
   });
 
-  // Tentukan kelas yang diampu guru (gabungan teacher_classes dan homeroom_teacher_id; default kosong jika belum dipetakan)
+  // Query penugasan ketat (class_id, subject_id) untuk guru ini
+  const { data: teacherAssignments = [] } = useQuery<any[]>({
+    queryKey: ["guru-teacher-assignments", user?.id],
+    queryFn: async () => {
+      const { data, error } = await (supabase.from("teacher_assignments") as any)
+        .select("class_id, subject_id")
+        .eq("teacher_id", user?.id);
+      if (error) {
+        console.warn("Gagal load teacher_assignments:", error);
+        return [];
+      }
+      return data || [];
+    },
+  });
+
+  // Tentukan kelas yang diampu guru dari teacher_assignments (default kosong jika belum dipetakan)
   const isSubjectTeacher = profile?.teacher_type === "bidang";
   const assignedClasses = useMemo(() => {
-    const allowedIds = new Set<string>(subjectTeacherClassRows.map((r: any) => r.class_id));
-    allClasses.forEach((c: any) => {
-      if (c.homeroom_teacher_id === user?.id) allowedIds.add(c.id);
-    });
+    const allowedIds = new Set<string>(teacherAssignments.map((r: any) => r.class_id));
     if (allowedIds.size > 0) {
       return allClasses.filter((c: any) => allowedIds.has(c.id));
     }
     return [];
-  }, [allClasses, subjectTeacherClassRows, user?.id]);
+  }, [allClasses, teacherAssignments]);
 
   const classes = assignedClasses;
 
-  // 2. Ambil daftar mata pelajaran (filter sesuai teacher_subjects; default kosong jika belum dipetakan)
+  // 2. Ambil daftar semua mata pelajaran
   const { data: allSubjects = [] } = useQuery<any[]>({
     queryKey: ["subjects"],
     queryFn: async () => {
@@ -173,13 +192,35 @@ function GuruPage() {
     },
   });
 
+  // State Pilihan Kelas & Mapel (Guru dapat memilih kelas & mapel langsung tanpa harus ada jadwal)
+  const [selectedClassId, setSelectedClassId] = useState<string>("");
+  const [selectedSubjectId, setSelectedSubjectId] = useState<string>("");
+
+  const activeClass = classes.find((c: any) => c.id === selectedClassId) || classes[0] || null;
+
+  // Mapel yang tersedia HANYA mapel yang dipasangkan dengan activeClass di teacher_assignments!
   const subjects = useMemo(() => {
-    if (teacherSubjectRows.length > 0) {
-      const allowedSubjectIds = new Set<string>(teacherSubjectRows.map((r: any) => r.subject_id));
-      return allSubjects.filter((s: any) => allowedSubjectIds.has(s.id));
-    }
-    return [];
-  }, [allSubjects, teacherSubjectRows]);
+    if (!activeClass || teacherAssignments.length === 0) return [];
+    const allowedSubjectIds = new Set<string>(
+      teacherAssignments
+        .filter((r: any) => r.class_id === (activeClass as any).id)
+        .map((r: any) => r.subject_id)
+    );
+    return allSubjects.filter((s: any) => allowedSubjectIds.has(s.id));
+  }, [allSubjects, teacherAssignments, activeClass]);
+
+  const activeSubject = subjects.find((s: any) => s.id === selectedSubjectId) || subjects[0] || null;
+
+  // Kelas lain yang boleh menerima salinan soal HANYA kelas yang juga diampu untuk activeSubject!
+  const copyableClasses = useMemo(() => {
+    if (!activeClass || !activeSubject) return [];
+    const allowedForSubject = new Set<string>(
+      teacherAssignments
+        .filter((r: any) => r.subject_id === (activeSubject as any).id)
+        .map((r: any) => r.class_id)
+    );
+    return classes.filter((c: any) => c.id !== (activeClass as any).id && allowedForSubject.has(c.id));
+  }, [classes, teacherAssignments, activeClass, activeSubject]);
 
   // 3. Ambil jadwal ujian yang dibuat admin untuk kelas-kelas yang diampu guru ini (sebagai informasi tambahan)
   const assignedClassIds = useMemo(() => classes.map((c: any) => c.id), [classes]);
@@ -204,13 +245,6 @@ function GuruPage() {
     },
     refetchInterval: 5000,
   });
-
-  // State Pilihan Kelas & Mapel (Guru dapat memilih kelas & mapel langsung tanpa harus ada jadwal)
-  const [selectedClassId, setSelectedClassId] = useState<string>("");
-  const [selectedSubjectId, setSelectedSubjectId] = useState<string>("");
-
-  const activeClass = classes.find((c: any) => c.id === selectedClassId) || classes[0] || null;
-  const activeSubject = subjects.find((s: any) => s.id === selectedSubjectId) || subjects[0] || null;
 
   // Cek apakah ada jadwal ujian yang cocok dengan kelas & mapel yang sedang dipilih
   const matchedSchedule = useMemo(() => {
@@ -250,6 +284,12 @@ function GuruPage() {
   const [qText, setQText] = useState("");
   const [extraClassIds, setExtraClassIds] = useState<string[]>([]);
   const [showCopyClasses, setShowCopyClasses] = useState(false);
+
+  // Pastikan extraClassIds selalu hanya berisi kelas yang memang valid untuk activeSubject
+  useEffect(() => {
+    const validIds = new Set(copyableClasses.map((c: any) => c.id));
+    setExtraClassIds((prev) => prev.filter((id) => validIds.has(id)));
+  }, [copyableClasses]);
   const [opts, setOpts] = useState(["", "", "", ""]);
   const [answer, setAnswer] = useState(0);
   const [answers, setAnswers] = useState<number[]>([0]);
@@ -681,8 +721,8 @@ function GuruPage() {
               </label>
             </div>
 
-            {/* Opsi Ringkas: Salin Soal Baru ke Kelas Lain (Berlaku untuk Impor & Manual sekaligus) */}
-            {classes.length > 1 && activeClass && (
+            {/* Opsi Ringkas: Salin Soal Baru ke Kelas Lain (Hanya kelas yang juga diampu untuk mapel ini) */}
+            {copyableClasses.length > 0 && activeClass && (
               <div className="rounded-2xl border border-border bg-muted/30 px-3.5 py-2.5 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="text-xs">
@@ -691,7 +731,7 @@ function GuruPage() {
                       {extraClassIds.length === 0
                         ? `Hanya Kelas ${(activeClass as any).name}`
                         : `Kelas ${(activeClass as any).name}, ${extraClassIds
-                            .map((id) => classes.find((c: any) => c.id === id)?.name)
+                            .map((id) => copyableClasses.find((c: any) => c.id === id)?.name)
                             .filter(Boolean)
                             .join(", ")}`}
                     </span>
@@ -722,44 +762,40 @@ function GuruPage() {
                       <button
                         type="button"
                         onClick={() => {
-                          const others = classes
-                            .map((c: any) => c.id)
-                            .filter((id: string) => id !== (activeClass as any).id);
+                          const others = copyableClasses.map((c: any) => c.id);
                           setExtraClassIds(extraClassIds.length === others.length ? [] : others);
                         }}
                         className="text-[11px] font-bold text-primary hover:underline"
                       >
-                        {extraClassIds.length === classes.length - 1 ? "Batal Pilih Semua" : "Pilih Semua Kelas"}
+                        {extraClassIds.length === copyableClasses.length ? "Batal Pilih Semua" : "Pilih Semua Kelas"}
                       </button>
                     </div>
                     <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
-                      {classes
-                        .filter((c: any) => c.id !== (activeClass as any).id)
-                        .map((c: any) => {
-                          const checked = extraClassIds.includes(c.id);
-                          return (
-                            <label
-                              key={c.id}
-                              className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 text-xs font-semibold cursor-pointer transition ${
-                                checked
-                                  ? "border-primary bg-primary/10 text-primary"
-                                  : "border-border bg-card hover:bg-muted"
-                              }`}
-                            >
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                onChange={(e) =>
-                                  setExtraClassIds((prev) =>
-                                    e.target.checked ? [...prev, c.id] : prev.filter((id) => id !== c.id)
-                                  )
-                                }
-                                className="h-3.5 w-3.5 rounded accent-primary"
-                              />
-                              <span>{c.name}</span>
-                            </label>
-                          );
-                        })}
+                      {copyableClasses.map((c: any) => {
+                        const checked = extraClassIds.includes(c.id);
+                        return (
+                          <label
+                            key={c.id}
+                            className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 text-xs font-semibold cursor-pointer transition ${
+                              checked
+                                ? "border-primary bg-primary/10 text-primary"
+                                : "border-border bg-card hover:bg-muted"
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(e) =>
+                                setExtraClassIds((prev) =>
+                                  e.target.checked ? [...prev, c.id] : prev.filter((id) => id !== c.id)
+                                )
+                              }
+                              className="h-3.5 w-3.5 rounded accent-primary"
+                            />
+                            <span>{c.name}</span>
+                          </label>
+                        );
+                      })}
                     </div>
                   </div>
                 )}

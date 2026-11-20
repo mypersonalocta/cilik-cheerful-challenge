@@ -9,6 +9,7 @@ import { IndonesianDateTimePicker } from "@/components/IndonesianDateTimePicker"
 import { MathRenderer } from "@/components/MathRenderer";
 import { MathEditable } from "@/components/MathEditable";
 import { AppLoader } from "@/components/AppLoader";
+import { TeacherAssignmentPicker, type TeacherAssignmentItem } from "@/components/TeacherAssignmentPicker";
 import {
   showSuccess,
   showError,
@@ -146,6 +147,19 @@ function AdminDashboardPage() {
     },
   });
 
+  // Query teacher_assignments mapping ketat per pasangan (teacher_id, class_id, subject_id)
+  const { data: allTeacherAssignments = [] } = useQuery<any[]>({
+    queryKey: ["admin-teacher-assignments"],
+    queryFn: async () => {
+      const { data, error } = await (supabase.from("teacher_assignments") as any).select("teacher_id, class_id, subject_id");
+      if (error) {
+        console.warn("teacher_assignments query error:", error);
+        return [];
+      }
+      return data || [];
+    },
+  });
+
   // Pengaturan Aplikasi Global
   const { data: appSettings = {}, refetch: refetchSettings } = useQuery({
     queryKey: ["app_settings"],
@@ -220,6 +234,7 @@ function AdminDashboardPage() {
   const [newAssignedClassId, setNewAssignedClassId] = useState("");
   const [newSubjectClassIds, setNewSubjectClassIds] = useState<string[]>([]);
   const [newAssignedSubjectIds, setNewAssignedSubjectIds] = useState<string[]>([]);
+  const [newAssignments, setNewAssignments] = useState<TeacherAssignmentItem[]>([]);
   const [newProctorScheduleIds, setNewProctorScheduleIds] = useState<string[]>([]);
   const [creatingUser, setCreatingUser] = useState(false);
 
@@ -231,6 +246,7 @@ function AdminDashboardPage() {
   const [editClassId, setEditClassId] = useState("");
   const [editSubjectClassIds, setEditSubjectClassIds] = useState<string[]>([]);
   const [editAssignedSubjectIds, setEditAssignedSubjectIds] = useState<string[]>([]);
+  const [editAssignments, setEditAssignments] = useState<TeacherAssignmentItem[]>([]);
   const [editProctorScheduleIds, setEditProctorScheduleIds] = useState<string[]>([]);
   const [editPassword, setEditPassword] = useState("");
   const [updatingUser, setUpdatingUser] = useState(false);
@@ -263,6 +279,11 @@ function AdminDashboardPage() {
       .map((ts: any) => ts.subject_id);
     setEditAssignedSubjectIds(tSubjects);
 
+    const tAssignments: TeacherAssignmentItem[] = allTeacherAssignments
+      .filter((ta: any) => ta.teacher_id === p.id)
+      .map((ta: any) => ({ class_id: ta.class_id, subject_id: ta.subject_id }));
+    setEditAssignments(tAssignments);
+
     // Ambil jadwal ujian yang ditugaskan ke guru ini sebagai pengawas
     const assignedSchedIds = proctors
       .filter((pr: any) => pr.proctor_id === p.id)
@@ -285,13 +306,14 @@ function AdminDashboardPage() {
         p_user_id: editingUser.id,
         p_full_name: editFullName.trim(),
         p_role: finalRole,
-        p_class_id: teacherType === "kelas" ? (editSubjectClassIds[0] || editClassId || null) : null,
+        p_class_id: teacherType === "kelas" ? (editAssignments[0]?.class_id || editClassId || null) : null,
         p_password: editPassword.trim() || null,
         p_is_proctor: editIsProctor,
         p_teacher_type: teacherType,
-        p_assigned_class_ids: finalRole === "guru" && editSubjectClassIds.length > 0 ? editSubjectClassIds : null,
+        p_assigned_class_ids: null,
         p_proctor_schedule_ids: editIsProctor && editProctorScheduleIds.length > 0 ? editProctorScheduleIds : null,
-        p_assigned_subject_ids: finalRole === "guru" && editAssignedSubjectIds.length > 0 ? editAssignedSubjectIds : null,
+        p_assigned_subject_ids: null,
+        p_assignments: finalRole === "guru" && editAssignments.length > 0 ? editAssignments : null,
       });
 
       if (rpcErr) {
@@ -303,6 +325,7 @@ function AdminDashboardPage() {
         qc.invalidateQueries({ queryKey: ["classes"] });
         qc.invalidateQueries({ queryKey: ["admin-teacher-classes"] });
         qc.invalidateQueries({ queryKey: ["admin-teacher-subjects"] });
+        qc.invalidateQueries({ queryKey: ["admin-teacher-assignments"] });
         qc.invalidateQueries({ queryKey: ["admin-proctors"] });
       }
     } catch (err: any) {
@@ -325,12 +348,13 @@ function AdminDashboardPage() {
         p_password: newPassword,
         p_full_name: newFullName.trim(),
         p_role: finalRole,
-        p_class_id: teacherType === "kelas" ? (newSubjectClassIds[0] || newAssignedClassId || null) : null,
+        p_class_id: teacherType === "kelas" ? (newAssignments[0]?.class_id || newAssignedClassId || null) : null,
         p_is_proctor: newIsProctor,
         p_teacher_type: teacherType,
-        p_assigned_class_ids: newSubjectClassIds.length > 0 ? newSubjectClassIds : null,
+        p_assigned_class_ids: null,
         p_proctor_schedule_ids: newIsProctor && newProctorScheduleIds.length > 0 ? newProctorScheduleIds : null,
-        p_assigned_subject_ids: newAssignedSubjectIds.length > 0 ? newAssignedSubjectIds : null,
+        p_assigned_subject_ids: null,
+        p_assignments: newAssignments.length > 0 ? newAssignments : null,
       });
 
       if (!rpcErr) {
@@ -343,11 +367,13 @@ function AdminDashboardPage() {
         setNewAssignedClassId("");
         setNewSubjectClassIds([]);
         setNewAssignedSubjectIds([]);
+        setNewAssignments([]);
         setNewProctorScheduleIds([]);
         qc.invalidateQueries({ queryKey: ["admin-profiles"] });
         qc.invalidateQueries({ queryKey: ["classes"] });
         qc.invalidateQueries({ queryKey: ["admin-teacher-classes"] });
         qc.invalidateQueries({ queryKey: ["admin-teacher-subjects"] });
+        qc.invalidateQueries({ queryKey: ["admin-teacher-assignments"] });
         qc.invalidateQueries({ queryKey: ["admin-proctors"] });
         setCreatingUser(false);
         return;
@@ -899,6 +925,13 @@ function AdminDashboardPage() {
         { event: "*", schema: "public", table: "teacher_subjects" },
         () => {
           qc.invalidateQueries({ queryKey: ["admin-teacher-subjects"] });
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "teacher_assignments" },
+        () => {
+          qc.invalidateQueries({ queryKey: ["admin-teacher-assignments"] });
         }
       )
       .subscribe();
@@ -2742,7 +2775,7 @@ function AdminDashboardPage() {
       {activeTab === "users" && (
         <div className="grid gap-6 lg:grid-cols-3">
           {/* Form Registrasi Pengguna */}
-          <div className="rounded-3xl border-2 border-border bg-card p-5 shadow-pop space-y-4">
+          <div className="rounded-3xl border-2 border-border bg-card p-5 shadow-pop space-y-4 h-fit self-start">
             <h2 className="text-lg font-bold">Daftarkan Pengguna Baru</h2>
             <form onSubmit={handleCreateUser} className="space-y-3">
               <label className="block text-xs font-semibold">
@@ -2858,107 +2891,13 @@ function AdminDashboardPage() {
                 </div>
               )}
 
-              {/* Pemetaan Multi-Kelas (untuk Guru Kelas maupun Guru Bidang) */}
-              <div className="space-y-1.5 rounded-xl border border-border bg-background p-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold">
-                    Pemetaan Kelas yang Diampu ({newSubjectClassIds.length} dipilih):
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (newSubjectClassIds.length === classes.length) {
-                        setNewSubjectClassIds([]);
-                      } else {
-                        setNewSubjectClassIds(classes.map((c) => c.id));
-                      }
-                    }}
-                    className="text-[11px] font-bold text-primary hover:underline"
-                  >
-                    {newSubjectClassIds.length === classes.length ? "Batal Pilih Semua" : "Pilih Semua Kelas"}
-                  </button>
-                </div>
-                <p className="text-[11px] text-muted-foreground">
-                  Bisa memilih lebih dari 1 kelas. Jika tidak ada yang dicentang, guru <b>belum memiliki akses kelas</b> sampai dipetakan.
-                </p>
-                <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 pt-1 max-h-36 overflow-y-auto">
-                  {classes.map((c) => {
-                    const isChecked = newSubjectClassIds.includes(c.id);
-                    return (
-                      <label
-                        key={c.id}
-                        className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 text-xs font-semibold cursor-pointer transition ${isChecked ? "border-primary bg-primary/10 text-primary" : "border-border bg-card"
-                          }`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={isChecked}
-                          onChange={(e) => {
-                            if (e.target.checked) {
-                              setNewSubjectClassIds((prev) => [...prev, c.id]);
-                            } else {
-                              setNewSubjectClassIds((prev) => prev.filter((id) => id !== c.id));
-                            }
-                          }}
-                          className="h-3.5 w-3.5 rounded accent-primary"
-                        />
-                        <span>Kelas {c.name}</span>
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Pemetaan Multi-Mapel (untuk Guru Kelas maupun Guru Bidang) */}
-              <div className="space-y-1.5 rounded-xl border border-border bg-background p-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold">
-                    Pemetaan Mata Pelajaran yang Diampu ({newAssignedSubjectIds.length} dipilih):
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (newAssignedSubjectIds.length === subjects.length) {
-                        setNewAssignedSubjectIds([]);
-                      } else {
-                        setNewAssignedSubjectIds(subjects.map((s) => s.id));
-                      }
-                    }}
-                    className="text-[11px] font-bold text-primary hover:underline"
-                  >
-                    {newAssignedSubjectIds.length === subjects.length ? "Batal Pilih Semua" : "Pilih Semua Mapel"}
-                  </button>
-                </div>
-                <p className="text-[11px] text-muted-foreground">
-                  Bisa memilih lebih dari 1 mata pelajaran. Jika tidak ada yang dicentang, guru <b>belum memiliki akses mapel</b> sampai dipetakan.
-                </p>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1 max-h-40 overflow-y-auto">
-                  {subjects.map((s) => {
-                    const isChecked = newAssignedSubjectIds.includes(s.id);
-                    return (
-                      <label
-                        key={s.id}
-                        className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 text-xs font-semibold cursor-pointer transition ${isChecked ? "border-primary bg-primary/10 text-primary" : "border-border bg-card"
-                          }`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={isChecked}
-                          onChange={(e) => {
-                            if (e.target.checked) {
-                              setNewAssignedSubjectIds((prev) => [...prev, s.id]);
-                            } else {
-                              setNewAssignedSubjectIds((prev) => prev.filter((id) => id !== s.id));
-                            }
-                          }}
-                          className="h-3.5 w-3.5 rounded accent-primary"
-                        />
-                        <span className="truncate">{s.name}</span>
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
+              {/* Pemetaan Ketat Mapel & Kelas (Guru Kelas maupun Guru Bidang) */}
+              <TeacherAssignmentPicker
+                classes={classes.map((c) => ({ id: c.id, name: c.name }))}
+                subjects={subjects.map((s) => ({ id: s.id, name: s.name }))}
+                value={newAssignments}
+                onChange={setNewAssignments}
+              />
 
               <button
                 type="submit"
@@ -3067,26 +3006,34 @@ function AdminDashboardPage() {
                         </div>
                         <p className="text-xs text-muted-foreground truncate">{p.email}</p>
 
-                        {isGuru && (
-                          <div className="space-y-0.5 mt-1">
-                            <p className="text-xs font-medium text-primary">
-                              Kelas:{" "}
-                              <b>
-                                {mappedClasses.length > 0
-                                  ? `Kelas ${mappedClasses.join(", ")}`
-                                  : "Belum dipetakan"}
-                              </b>
-                            </p>
-                            <p className="text-xs font-medium text-indigo-600 dark:text-indigo-400">
-                              Mapel:{" "}
-                              <b>
-                                {mappedSubjects.length > 0
-                                  ? mappedSubjects.join(", ")
-                                  : "Belum dipetakan"}
-                              </b>
-                            </p>
-                          </div>
-                        )}
+                        {isGuru && (() => {
+                          const userAssigns = allTeacherAssignments.filter((ta: any) => ta.teacher_id === p.id);
+                          const bySubj = new Map<string, string[]>();
+                          userAssigns.forEach((ta: any) => {
+                            const sName = subjects.find((s) => s.id === ta.subject_id)?.name || ta.subject_id;
+                            const cName = classes.find((c) => c.id === ta.class_id)?.name;
+                            if (!cName) return;
+                            const list = bySubj.get(sName) || [];
+                            if (!list.includes(cName)) list.push(cName);
+                            bySubj.set(sName, list);
+                          });
+                          const entries = Array.from(bySubj.entries());
+                          return (
+                            <div className="space-y-0.5 mt-1">
+                              {entries.length === 0 ? (
+                                <p className="text-xs font-medium text-muted-foreground">
+                                  Penugasan: <b>Belum dipetakan</b>
+                                </p>
+                              ) : (
+                                entries.map(([sName, cList]) => (
+                                  <p key={sName} className="text-xs font-medium text-primary">
+                                    {sName}: <b>Kelas {cList.join(", ")}</b>
+                                  </p>
+                                ))
+                              )}
+                            </div>
+                          );
+                        })()}
 
                         {Boolean(p.is_proctor) && (
                           <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400 mt-1">
@@ -3226,107 +3173,12 @@ function AdminDashboardPage() {
               )}
 
               {(editRoleCategory === "guru_kelas" || editRoleCategory === "guru_bidang") && (
-                <>
-                  <div className="space-y-1.5 rounded-xl border border-border bg-background p-3">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold">
-                        Pemetaan Kelas yang Diampu ({editSubjectClassIds.length} dipilih):
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (editSubjectClassIds.length === classes.length) {
-                            setEditSubjectClassIds([]);
-                          } else {
-                            setEditSubjectClassIds(classes.map((c) => c.id));
-                          }
-                        }}
-                        className="text-[11px] font-bold text-primary hover:underline"
-                      >
-                        {editSubjectClassIds.length === classes.length ? "Batal Pilih Semua" : "Pilih Semua Kelas"}
-                      </button>
-                    </div>
-                    <p className="text-[11px] text-muted-foreground">
-                      Bisa memilih lebih dari 1 kelas. Jika tidak ada yang dicentang, guru <b>belum memiliki akses kelas</b> sampai dipetakan.
-                    </p>
-                    <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 pt-1 max-h-36 overflow-y-auto">
-                      {classes.map((c) => {
-                        const isChecked = editSubjectClassIds.includes(c.id);
-                        return (
-                          <label
-                            key={c.id}
-                            className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 text-xs font-semibold cursor-pointer transition ${isChecked ? "border-primary bg-primary/10 text-primary" : "border-border bg-card"
-                              }`}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={isChecked}
-                              onChange={(e) => {
-                                if (e.target.checked) {
-                                  setEditSubjectClassIds((prev) => [...prev, c.id]);
-                                } else {
-                                  setEditSubjectClassIds((prev) => prev.filter((id) => id !== c.id));
-                                }
-                              }}
-                              className="h-3.5 w-3.5 rounded accent-primary"
-                            />
-                            <span>Kelas {c.name}</span>
-                          </label>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div className="space-y-1.5 rounded-xl border border-border bg-background p-3">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold">
-                        Pemetaan Mata Pelajaran yang Diampu ({editAssignedSubjectIds.length} dipilih):
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (editAssignedSubjectIds.length === subjects.length) {
-                            setEditAssignedSubjectIds([]);
-                          } else {
-                            setEditAssignedSubjectIds(subjects.map((s) => s.id));
-                          }
-                        }}
-                        className="text-[11px] font-bold text-primary hover:underline"
-                      >
-                        {editAssignedSubjectIds.length === subjects.length ? "Batal Pilih Semua" : "Pilih Semua Mapel"}
-                      </button>
-                    </div>
-                    <p className="text-[11px] text-muted-foreground">
-                      Bisa memilih lebih dari 1 mata pelajaran. Jika tidak ada yang dicentang, guru <b>belum memiliki akses mapel</b> sampai dipetakan.
-                    </p>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1 max-h-40 overflow-y-auto">
-                      {subjects.map((s) => {
-                        const isChecked = editAssignedSubjectIds.includes(s.id);
-                        return (
-                          <label
-                            key={s.id}
-                            className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 text-xs font-semibold cursor-pointer transition ${isChecked ? "border-primary bg-primary/10 text-primary" : "border-border bg-card"
-                              }`}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={isChecked}
-                              onChange={(e) => {
-                                if (e.target.checked) {
-                                  setEditAssignedSubjectIds((prev) => [...prev, s.id]);
-                                } else {
-                                  setEditAssignedSubjectIds((prev) => prev.filter((id) => id !== s.id));
-                                }
-                              }}
-                              className="h-3.5 w-3.5 rounded accent-primary"
-                            />
-                            <span className="truncate">{s.name}</span>
-                          </label>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </>
+                <TeacherAssignmentPicker
+                  classes={classes.map((c) => ({ id: c.id, name: c.name }))}
+                  subjects={subjects.map((s) => ({ id: s.id, name: s.name }))}
+                  value={editAssignments}
+                  onChange={setEditAssignments}
+                />
               )}
 
               <label className="block text-xs font-semibold">

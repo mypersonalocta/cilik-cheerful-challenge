@@ -41,11 +41,29 @@ function PengawasPage() {
   const [rotating, setRotating] = useState(false);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
 
-  // 1. Ambil jadwal ujian yang ditugaskan ke pengawas ini (atau semua jika admin)
-  const { data: schedules = [], isLoading: loadingSchedules } = useQuery({
-    queryKey: ["pengawas-schedules"],
+  // Query penugasan di exam_proctors terlebih dahulu agar jadwal pengawas disaring ketat sesuai penugasan
+  const { data: proctorAssignments = [], isLoading: loadingAssignments } = useQuery({
+    queryKey: ["current-proctor-assignments", user?.id],
+    enabled: !!user?.id,
     queryFn: async () => {
-      const { data, error } = await supabase
+      const { data } = await supabase.from("exam_proctors").select("schedule_id").eq("proctor_id", user?.id);
+      return data || [];
+    },
+    refetchInterval: 3000,
+  });
+
+  const assignedScheduleIds = proctorAssignments.map((p: any) => p.schedule_id).filter(Boolean);
+
+  // 1. Ambil jadwal ujian HANYA yang ditugaskan ke pengawas ini di exam_proctors (atau semua jika admin)
+  const { data: schedules = [], isLoading: loadingSchedules } = useQuery({
+    queryKey: ["pengawas-schedules", role, assignedScheduleIds],
+    enabled: role === "admin" || !loadingAssignments,
+    queryFn: async () => {
+      if (role !== "admin" && assignedScheduleIds.length === 0) {
+        return [];
+      }
+
+      let q = supabase
         .from("exam_schedules")
         .select(`
           id, class_id, subject_id, starts_at, ends_at, duration_minutes, room, access_token,
@@ -54,6 +72,11 @@ function PengawasPage() {
         `)
         .order("starts_at", { ascending: false });
 
+      if (role !== "admin") {
+        q = q.in("id", assignedScheduleIds);
+      }
+
+      const { data, error } = await q;
       if (error) {
         console.error("Error loading schedules:", error);
         return [];
@@ -71,16 +94,6 @@ function PengawasPage() {
       return data || profile;
     },
     initialData: profile,
-    refetchInterval: 3000,
-  });
-
-  // Query penugasan di exam_proctors
-  const { data: proctorAssignments = [] } = useQuery({
-    queryKey: ["current-proctor-assignments", user?.id],
-    queryFn: async () => {
-      const { data } = await supabase.from("exam_proctors").select("schedule_id").eq("proctor_id", user?.id);
-      return data || [];
-    },
     refetchInterval: 3000,
   });
 
@@ -129,6 +142,7 @@ function PengawasPage() {
         () => {
           qc.invalidateQueries({ queryKey: ["current-proctor-assignments", user?.id] });
           qc.invalidateQueries({ queryKey: ["current-proctor-profile", user?.id] });
+          qc.invalidateQueries({ queryKey: ["pengawas-schedules"] });
         }
       )
       .subscribe();

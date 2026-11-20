@@ -74,60 +74,28 @@ export const getSessionQuestionsReviewFn = createServerFn({ method: "POST" })
       throw new Error(`Gagal memuat soal: ${qErr.message}`);
     }
 
-    // 3. Otorisasi ketat untuk Guru (Admin boleh melihat semua riwayat ujian)
+    // 3. Otorisasi KETAT untuk Guru berdasarkan tabel teacher_assignments (Admin boleh melihat semua riwayat ujian)
     if (role !== "admin") {
       const sessClassId = session.students?.class_id || session.exam_schedules?.class_id;
       const sessSubjectId = session.exam_schedules?.subject_id;
 
-      // Cek apakah guru ini yang mengupload minimal 1 soal pada sesi ini
-      const uploadedSessionQuestion = (questions || []).some((q: any) => q.created_by === user.id);
-
-      let isAllowed = uploadedSessionQuestion;
-
-      if (!isAllowed && sessClassId && sessSubjectId) {
-        // Cek apakah guru ini mengupload soal untuk kombinasi (class_id, subject_id) ini
-        const { data: uploadedForPair } = await (admin.from("questions") as any)
-          .select("id")
-          .eq("created_by", user.id)
+      let isAllowed = false;
+      if (sessClassId && sessSubjectId) {
+        const { data: ta } = await (admin.from("teacher_assignments") as any)
+          .select("class_id")
+          .eq("teacher_id", user.id)
           .eq("class_id", sessClassId)
           .eq("subject_id", sessSubjectId)
           .limit(1);
 
-        if (uploadedForPair && uploadedForPair.length > 0) {
-          isAllowed = true;
-        }
-      }
-
-      if (!isAllowed && sessClassId && sessSubjectId) {
-        // Cek pemetaan resmi guru pengampu (teacher_classes/homeroom + teacher_subjects)
-        const [{ data: tc }, { data: hr }, { data: ts }] = await Promise.all([
-          (admin.from("teacher_classes") as any)
-            .select("class_id")
-            .eq("teacher_id", user.id)
-            .eq("class_id", sessClassId)
-            .limit(1),
-          (admin.from("classes") as any)
-            .select("id")
-            .eq("id", sessClassId)
-            .eq("homeroom_teacher_id", user.id)
-            .limit(1),
-          (admin.from("teacher_subjects") as any)
-            .select("subject_id")
-            .eq("teacher_id", user.id)
-            .eq("subject_id", sessSubjectId)
-            .limit(1),
-        ]);
-
-        const hasClass = Boolean((tc && tc.length > 0) || (hr && hr.length > 0));
-        const hasSubject = Boolean(ts && ts.length > 0);
-        if (hasClass && hasSubject) {
+        if (ta && ta.length > 0) {
           isAllowed = true;
         }
       }
 
       if (!isAllowed) {
         throw new Error(
-          "Akses ditolak: Hanya guru pengampu (pembuat soal) atau administrator yang dapat melihat riwayat pekerjaan siswa untuk ujian ini."
+          "Akses ditolak: Anda tidak dipetakan sebagai guru pengampu untuk kelas dan mata pelajaran ujian ini."
         );
       }
     }
@@ -172,11 +140,27 @@ export const getSessionsScoreBreakdownsFn = createServerFn({ method: "POST" })
       .parse(data)
   )
   .handler(async ({ data }): Promise<Record<string, ScoreBreakdown>> => {
-    const { admin } = await verifyTeacherOrAdminAuth();
+    const { user, role, admin } = await verifyTeacherOrAdminAuth();
     if (data.sessionIds.length === 0) return {};
 
+    // Untuk Guru, ambil daftar pasangan ketat teacher_assignments agar tidak bisa meminta breakdown sesi kelas/mapel lain
+    let allowedPairs: Set<string> | null = null;
+    if (role !== "admin") {
+      const { data: taRows } = await (admin.from("teacher_assignments") as any)
+        .select("class_id, subject_id")
+        .eq("teacher_id", user.id);
+      allowedPairs = new Set<string>(
+        (taRows || []).map((r: any) => `${r.class_id}::${r.subject_id}`)
+      );
+      if (allowedPairs.size === 0) return {};
+    }
+
     const { data: sessRows } = await (admin.from("exam_sessions") as any)
-      .select("id, question_ids, answers, essay_scores, score_breakdown")
+      .select(`
+        id, question_ids, answers, essay_scores, score_breakdown,
+        students (class_id),
+        exam_schedules (class_id, subject_id)
+      `)
       .in("id", data.sessionIds);
 
     const result: Record<string, ScoreBreakdown> = {};
@@ -184,6 +168,11 @@ export const getSessionsScoreBreakdownsFn = createServerFn({ method: "POST" })
     const allQIds = new Set<string>();
 
     for (const s of sessRows || []) {
+      if (allowedPairs) {
+        const cid = s.students?.class_id || s.exam_schedules?.class_id;
+        const sid = s.exam_schedules?.subject_id;
+        if (!cid || !sid || !allowedPairs.has(`${cid}::${sid}`)) continue;
+      }
       if (s.score_breakdown) {
         result[s.id] = s.score_breakdown;
       } else {
