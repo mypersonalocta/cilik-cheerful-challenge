@@ -589,7 +589,14 @@ export async function unlockStudentExamSession(
  */
 export async function finishStudentExamSession(
   sessionToken: string
-): Promise<{ success: boolean; mcCorrect?: number; mcTotal?: number; score?: number | null; error?: string }> {
+): Promise<{
+  success: boolean;
+  mcCorrect?: number;
+  mcTotal?: number;
+  score?: number | null;
+  scoreBreakdown?: ScoreBreakdown;
+  error?: string;
+}> {
   const admin = getSupabaseAdmin();
   const secretHash = crypto.createHash("sha256").update(sessionToken).digest("hex");
 

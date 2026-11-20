@@ -36,8 +36,8 @@ function AuthenticatedLayout() {
         if (!authData?.user) return;
         setUser(authData.user);
 
-        const { data: prof, error } = await supabase
-          .from("profiles")
+        const { data: prof, error } = await (supabase
+          .from("profiles") as any)
           .select("*")
           .eq("id", authData.user.id)
           .maybeSingle();
@@ -89,8 +89,8 @@ function AuthenticatedLayout() {
       if (rpcError) {
         console.warn("RPC complete_forced_password_change gagal, mencoba update langsung:", rpcError);
         // Fallback update tabel profiles
-        const { error: profileError } = await supabase
-          .from("profiles")
+        const { error: profileError } = await (supabase
+          .from("profiles") as any)
           .update({ must_change_password: false })
           .eq("id", user.id);
         if (profileError) {

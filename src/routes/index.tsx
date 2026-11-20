@@ -411,7 +411,7 @@ function IndexExamPage() {
         const res = await getStudentSessionFn();
         if (cancelled || !res.sessionInfo) return;
         const nextQuestions = res.sessionInfo.questions || [];
-        setSession((prev) => {
+        setSession((prev: any) => {
           if (!prev) return prev;
           const prevSig = JSON.stringify(prev.questions || []);
           const nextSig = JSON.stringify(nextQuestions);
