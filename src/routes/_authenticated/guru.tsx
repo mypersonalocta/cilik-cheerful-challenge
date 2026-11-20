@@ -170,7 +170,7 @@ function GuruPage() {
     },
   });
 
-  // Tentukan kelas yang diampu guru dari teacher_assignments (default kosong jika belum dipetakan)
+  // Tentukan kelas & mapel yang diampu guru dari teacher_assignments (default kosong jika belum dipetakan)
   const isSubjectTeacher = profile?.teacher_type === "bidang";
   const assignedClasses = useMemo(() => {
     const allowedIds = new Set<string>(teacherAssignments.map((r: any) => r.class_id));
@@ -192,13 +192,24 @@ function GuruPage() {
     },
   });
 
-  // State Pilihan Kelas & Mapel (Guru dapat memilih kelas & mapel langsung tanpa harus ada jadwal)
+  const allAssignedSubjects = useMemo(() => {
+    const allowedIds = new Set<string>(teacherAssignments.map((r: any) => r.subject_id));
+    if (allowedIds.size > 0) {
+      return allSubjects.filter((s: any) => allowedIds.has(s.id));
+    }
+    return [];
+  }, [allSubjects, teacherAssignments]);
+
+  // State Pilihan Kelas & Mapel (selalu dijaga agar membentuk pasangan valid di teacher_assignments)
   const [selectedClassId, setSelectedClassId] = useState<string>("");
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>("");
 
-  const activeClass = classes.find((c: any) => c.id === selectedClassId) || classes[0] || null;
+  const activeClass = useMemo(
+    () => classes.find((c: any) => c.id === selectedClassId) || classes[0] || null,
+    [classes, selectedClassId]
+  );
 
-  // Mapel yang tersedia HANYA mapel yang dipasangkan dengan activeClass di teacher_assignments!
+  // Mapel yang tersedia untuk activeClass berdasarkan teacher_assignments
   const subjects = useMemo(() => {
     if (!activeClass || teacherAssignments.length === 0) return [];
     const allowedSubjectIds = new Set<string>(
@@ -209,18 +220,67 @@ function GuruPage() {
     return allSubjects.filter((s: any) => allowedSubjectIds.has(s.id));
   }, [allSubjects, teacherAssignments, activeClass]);
 
-  const activeSubject = subjects.find((s: any) => s.id === selectedSubjectId) || subjects[0] || null;
+  const activeSubject = useMemo(
+    () => subjects.find((s: any) => s.id === selectedSubjectId) || subjects[0] || null,
+    [subjects, selectedSubjectId]
+  );
 
-  // Kelas lain yang boleh menerima salinan soal HANYA kelas yang juga diampu untuk activeSubject!
-  const copyableClasses = useMemo(() => {
-    if (!activeClass || !activeSubject) return [];
-    const allowedForSubject = new Set<string>(
+  // Kelas yang dipetakan untuk activeSubject berdasarkan teacher_assignments
+  const classesForActiveSubject = useMemo(() => {
+    if (!activeSubject || teacherAssignments.length === 0) return [];
+    const allowedClassIds = new Set<string>(
       teacherAssignments
         .filter((r: any) => r.subject_id === (activeSubject as any).id)
         .map((r: any) => r.class_id)
     );
-    return classes.filter((c: any) => c.id !== (activeClass as any).id && allowedForSubject.has(c.id));
-  }, [classes, teacherAssignments, activeClass, activeSubject]);
+    return classes.filter((c: any) => allowedClassIds.has(c.id));
+  }, [classes, teacherAssignments, activeSubject]);
+
+  // Kelas lain yang diampu guru (pada mapel berbeda) agar tetap bisa berpindah tanpa deadlock
+  const otherAssignedClasses = useMemo(() => {
+    const activeIds = new Set(classesForActiveSubject.map((c: any) => c.id));
+    return classes.filter((c: any) => !activeIds.has(c.id));
+  }, [classes, classesForActiveSubject]);
+
+  // Mapel lain yang diampu guru (pada kelas berbeda) agar tetap bisa berpindah tanpa deadlock
+  const otherAssignedSubjects = useMemo(() => {
+    const activeIds = new Set(subjects.map((s: any) => s.id));
+    return allAssignedSubjects.filter((s: any) => !activeIds.has(s.id));
+  }, [allAssignedSubjects, subjects]);
+
+  const handleSelectClass = (nextClassId: string) => {
+    setSelectedClassId(nextClassId);
+    setExtraClassIds((prev) => prev.filter((id) => id !== nextClassId));
+    const currentSubId = (activeSubject as any)?.id || selectedSubjectId;
+    const validSubIds = teacherAssignments
+      .filter((r: any) => r.class_id === nextClassId)
+      .map((r: any) => r.subject_id);
+    if (!validSubIds.includes(currentSubId)) {
+      const firstSub = allSubjects.find((s: any) => validSubIds.includes(s.id));
+      setSelectedSubjectId(firstSub ? firstSub.id : "");
+    }
+  };
+
+  const handleSelectSubject = (nextSubjectId: string) => {
+    setSelectedSubjectId(nextSubjectId);
+    const currentClsId = (activeClass as any)?.id || selectedClassId;
+    const validClassIds = teacherAssignments
+      .filter((r: any) => r.subject_id === nextSubjectId)
+      .map((r: any) => r.class_id);
+    if (!validClassIds.includes(currentClsId)) {
+      const firstCls = classes.find((c: any) => validClassIds.includes(c.id));
+      if (firstCls) {
+        setSelectedClassId(firstCls.id);
+        setExtraClassIds((prev) => prev.filter((id) => id !== firstCls.id));
+      }
+    }
+  };
+
+  // Kelas lain yang boleh menerima salinan soal HANYA kelas yang juga diampu untuk activeSubject!
+  const copyableClasses = useMemo(() => {
+    if (!activeClass || !activeSubject) return [];
+    return classesForActiveSubject.filter((c: any) => c.id !== (activeClass as any).id);
+  }, [classesForActiveSubject, activeClass, activeSubject]);
 
   // 3. Ambil jadwal ujian yang dibuat admin untuk kelas-kelas yang diampu guru ini (sebagai informasi tambahan)
   const assignedClassIds = useMemo(() => classes.map((c: any) => c.id), [classes]);
@@ -690,18 +750,40 @@ function GuruPage() {
                 Kelas Aktif
                 <select
                   value={(activeClass as any)?.id || ""}
-                  onChange={(e) => {
-                    const nextId = e.target.value;
-                    setSelectedClassId(nextId);
-                    setExtraClassIds((prev) => prev.filter((id) => id !== nextId));
-                  }}
+                  onChange={(e) => handleSelectClass(e.target.value)}
                   className="mt-1 w-full rounded-xl border-2 border-input bg-background px-3 py-2.5 text-sm font-semibold text-foreground outline-none focus:border-ring"
                 >
-                  {classes.map((c: any) => (
-                    <option key={c.id} value={c.id}>
-                      Kelas {c.name}
-                    </option>
-                  ))}
+                  {otherAssignedClasses.length > 0 ? (
+                    <>
+                      <optgroup label={`Kelas untuk ${(activeSubject as any)?.name || "Mapel Aktif"}`}>
+                        {classesForActiveSubject.map((c: any) => (
+                          <option key={c.id} value={c.id}>
+                            Kelas {c.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                      <optgroup label="Kelas Lain yang Diampu (Otomatis Ganti Mapel)">
+                        {otherAssignedClasses.map((c: any) => {
+                          const subNames = teacherAssignments
+                            .filter((r: any) => r.class_id === c.id)
+                            .map((r: any) => allSubjects.find((s: any) => s.id === r.subject_id)?.name)
+                            .filter(Boolean)
+                            .join(", ");
+                          return (
+                            <option key={c.id} value={c.id}>
+                              Kelas {c.name}{subNames ? ` (${subNames})` : ""}
+                            </option>
+                          );
+                        })}
+                      </optgroup>
+                    </>
+                  ) : (
+                    classesForActiveSubject.map((c: any) => (
+                      <option key={c.id} value={c.id}>
+                        Kelas {c.name}
+                      </option>
+                    ))
+                  )}
                 </select>
               </label>
 
@@ -709,14 +791,40 @@ function GuruPage() {
                 Mata Pelajaran
                 <select
                   value={(activeSubject as any)?.id || ""}
-                  onChange={(e) => setSelectedSubjectId(e.target.value)}
+                  onChange={(e) => handleSelectSubject(e.target.value)}
                   className="mt-1 w-full rounded-xl border-2 border-input bg-background px-3 py-2.5 text-sm font-semibold text-foreground outline-none focus:border-ring"
                 >
-                  {subjects.map((s: any) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
+                  {otherAssignedSubjects.length > 0 ? (
+                    <>
+                      <optgroup label={`Mapel di Kelas ${(activeClass as any)?.name || "-"}`}>
+                        {subjects.map((s: any) => (
+                          <option key={s.id} value={s.id}>
+                            {s.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                      <optgroup label="Mapel Lain yang Diampu (Otomatis Ganti Kelas)">
+                        {otherAssignedSubjects.map((s: any) => {
+                          const clsNames = teacherAssignments
+                            .filter((r: any) => r.subject_id === s.id)
+                            .map((r: any) => classes.find((c: any) => c.id === r.class_id)?.name)
+                            .filter(Boolean)
+                            .join(", ");
+                          return (
+                            <option key={s.id} value={s.id}>
+                              {s.name}{clsNames ? ` (Kelas ${clsNames})` : ""}
+                            </option>
+                          );
+                        })}
+                      </optgroup>
+                    </>
+                  ) : (
+                    subjects.map((s: any) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))
+                  )}
                 </select>
               </label>
             </div>
@@ -838,7 +946,7 @@ function GuruPage() {
           className={(activeClass as any).name}
           subjectId={(activeSubject as any).id}
           subjectName={(activeSubject as any).name}
-          availableClasses={classes.map((c: any) => ({ id: c.id, name: c.name }))}
+          availableClasses={classesForActiveSubject.map((c: any) => ({ id: c.id, name: c.name }))}
           externalTargetClassIds={Array.from(new Set([(activeClass as any).id, ...extraClassIds]))}
           essayEnabled={essayEnabled}
           onSaved={() => qc.invalidateQueries({ queryKey })}
