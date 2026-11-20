@@ -7,6 +7,7 @@ export interface StudentExamSessionInfo {
   studentId: string;
   studentName: string;
   nis: string;
+  classId?: string;
   className: string;
   grade: number;
   subjectId: string;
@@ -253,7 +254,12 @@ export async function getStudentExamData(
   // Update last seen
   await (admin.from("exam_sessions") as any).update({ last_seen_at: new Date().toISOString() }).eq("id", sess.id);
 
-  const questionIds = sess.question_ids || [];
+  const studentData = sess.students as any;
+  const scheduleData = sess.exam_schedules as any;
+  const classId: string | undefined = studentData?.class_id;
+  const subjectId: string | undefined = scheduleData?.subject_id;
+
+  let questionIds: string[] = sess.question_ids || [];
   let questions: {
     id: string;
     kind: "pg" | "esai" | "mc" | "kategori";
@@ -268,9 +274,43 @@ export async function getStudentExamData(
 
   const isFinished = sess.status === "finished";
 
-  if (questionIds.length > 0) {
+  if (!isFinished && classId && subjectId) {
+    // Saat ujian masih berlangsung, sinkronkan otomatis dengan bank soal terbaru (jika guru menambah/mengedit/menghapus soal)
+    // Kolom answer/answers TIDAK pernah diambil demi keamanan ujian
+    const { data: latestQuestions } = await (admin.from("questions") as any)
+      .select("id, kind, question, options, categories, image_url, option_images")
+      .eq("class_id", classId)
+      .eq("subject_id", subjectId)
+      .order("created_at", { ascending: true });
+
+    if (latestQuestions) {
+      const latestMap = new Map<string, any>(latestQuestions.map((q: any) => [q.id, q]));
+      // Pertahankan urutan soal lama yang masih ada agar nomor soal siswa tidak bergeser
+      const keptIds = questionIds.filter((qid) => latestMap.has(qid));
+      const keptSet = new Set(keptIds);
+      // Tambahkan soal baru di akhir daftar
+      const addedIds = latestQuestions
+        .map((q: any) => q.id as string)
+        .filter((qid: string) => !keptSet.has(qid));
+      const syncedIds = [...keptIds, ...addedIds];
+
+      const changed =
+        syncedIds.length !== questionIds.length ||
+        syncedIds.some((id, idx) => id !== questionIds[idx]);
+
+      if (changed) {
+        questionIds = syncedIds;
+        await (admin.from("exam_sessions") as any)
+          .update({ question_ids: syncedIds })
+          .eq("id", sess.id);
+      }
+
+      questions = questionIds
+        .map((qid: string) => latestMap.get(qid))
+        .filter(Boolean) as any[];
+    }
+  } else if (questionIds.length > 0) {
     // Jika sesi SUDAH selesai, sertakan kolom answer & answers agar siswa dapat melihat kunci jawaban & koreksi pekerjaan
-    // Jika sesi BELUM selesai, kolom answer/answers TIDAK pernah diambil demi keamanan ujian
     const selectColumns = isFinished
       ? "id, kind, question, options, categories, answer, answers, image_url, option_images"
       : "id, kind, question, options, categories, image_url, option_images";
@@ -289,9 +329,6 @@ export async function getStudentExamData(
     }
   }
 
-  const studentData = sess.students as any;
-  const scheduleData = sess.exam_schedules as any;
-
   // Hitung rincian nilai per jenis soal jika sesi sudah selesai dan belum tersimpan di score_breakdown
   let scoreBreakdown: ScoreBreakdown | null = sess.score_breakdown || null;
   if (isFinished && !scoreBreakdown && questions.length > 0) {
@@ -308,6 +345,7 @@ export async function getStudentExamData(
       studentId: sess.student_id,
       studentName: studentData?.name ?? "",
       nis: studentData?.nis ?? "",
+      classId: classId ?? "",
       className: studentData?.classes?.name ?? "",
       grade: studentData?.classes?.grade ?? 1,
       scheduleId: sess.schedule_id,

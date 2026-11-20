@@ -309,6 +309,67 @@ function IndexExamPage() {
     return () => clearInterval(interval);
   }, [isLocked, step, requestFullscreen]);
 
+  // 6. Auto-Update Soal Ujian (Realtime + Polling Fallback) agar soal tambahan/revisi dari guru langsung masuk
+  useEffect(() => {
+    if (!session?.sessionId || step !== "exam") return;
+
+    let cancelled = false;
+    let syncing = false;
+
+    const syncLatestQuestions = async () => {
+      if (cancelled || syncing) return;
+      syncing = true;
+      try {
+        const res = await getStudentSessionFn();
+        if (cancelled || !res.sessionInfo) return;
+        const nextQuestions = res.sessionInfo.questions || [];
+        setSession((prev) => {
+          if (!prev) return prev;
+          const prevSig = JSON.stringify(prev.questions || []);
+          const nextSig = JSON.stringify(nextQuestions);
+          if (prevSig === nextSig) return prev;
+          return {
+            ...prev,
+            questions: nextQuestions,
+          };
+        });
+      } catch (err) {
+        console.warn("Gagal sinkronisasi pembaruan soal:", err);
+      } finally {
+        syncing = false;
+      }
+    };
+
+    const questionFilter = session.classId ? `class_id=eq.${session.classId}` : undefined;
+    const channel = supabase
+      .channel(`student-questions-sync-${session.sessionId}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "questions",
+          ...(questionFilter ? { filter: questionFilter } : {}),
+        },
+        () => {
+          syncLatestQuestions();
+        }
+      )
+      .subscribe();
+
+    const interval = setInterval(() => {
+      if (!isLocked) {
+        syncLatestQuestions();
+      }
+    }, 10000);
+
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+      supabase.removeChannel(channel);
+    };
+  }, [session?.sessionId, session?.classId, step, isLocked]);
+
   // Submit Login Siswa
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
