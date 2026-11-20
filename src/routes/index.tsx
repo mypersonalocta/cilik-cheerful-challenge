@@ -736,16 +736,7 @@ function IndexExamPage() {
                 <img src={hero} alt="Suasana Ujian" className="w-full rounded-3xl shadow-pop max-h-56 object-cover md:max-h-none" />
               </section>
 
-              <section className="relative overflow-hidden rounded-3xl border-2 border-border bg-card p-6 shadow-pop md:p-8">
-                {loginLoading && (
-                  <div
-                    className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-card/90 backdrop-blur-sm animate-in fade-in duration-200"
-                    role="status"
-                    aria-live="polite"
-                  >
-                    <AppLoader label="Memverifikasi NIS & Token..." className="py-4" />
-                  </div>
-                )}
+              <section className="rounded-3xl border-2 border-border bg-card p-6 shadow-pop md:p-8">
                 <h2 className="text-2xl font-bold">Masuk Ujian</h2>
                 <p className="text-sm text-muted-foreground mb-4">Isi NIS dan token sesuai arahan pengawas.</p>
 
@@ -787,9 +778,14 @@ function IndexExamPage() {
                   <button
                     disabled={loginLoading || !nis.trim() || !tokenInput.trim()}
                     type="submit"
-                    className={`${btn} w-full bg-primary text-primary-foreground`}
+                    className={`${btn} flex w-full items-center justify-center gap-2 bg-primary text-primary-foreground`}
                   >
-                    {loginLoading ? "Memeriksa..." : "Masuk"}
+                    {loginLoading && (
+                      <span className="loader-btn-wrap" aria-hidden="true">
+                        <span className="loader-btn" />
+                      </span>
+                    )}
+                    <span>{loginLoading ? "Memverifikasi..." : "Masuk"}</span>
                   </button>
                 </form>
               </section>

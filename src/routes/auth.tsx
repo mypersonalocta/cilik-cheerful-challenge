@@ -87,23 +87,6 @@ function AuthPage() {
   return (
     <main className="flex min-h-screen items-center justify-center px-4 py-10">
       <div className="relative w-full max-w-md overflow-hidden rounded-3xl border-2 border-border bg-card p-6 shadow-pop">
-        {/* Overlay Animasi Loading saat Proses Login */}
-        {busy && (
-          <div
-            className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-4 bg-card/90 backdrop-blur-sm animate-in fade-in duration-200"
-            role="status"
-            aria-live="polite"
-          >
-            <div className="flex h-16 w-16 items-center justify-center">
-              <div className="loader text-primary" />
-            </div>
-            <div className="text-center space-y-1">
-              <p className="text-sm font-bold text-foreground">{loadingStage}</p>
-              <p className="text-xs text-muted-foreground">Mohon tunggu sebentar...</p>
-            </div>
-          </div>
-        )}
-
         <Link to="/" className="text-sm font-semibold text-primary">
           ← Kembali ke Halaman Ujian
         </Link>
@@ -144,7 +127,9 @@ function AuthPage() {
             className="flex w-full items-center justify-center gap-2 rounded-2xl bg-primary px-6 py-3 font-bold text-primary-foreground shadow-pop transition hover:opacity-95 disabled:opacity-60"
           >
             {busy && (
-              <span className="h-4 w-4 animate-spin rounded-full border-2 border-primary-foreground border-t-transparent" />
+              <span className="loader-btn-wrap" aria-hidden="true">
+                <span className="loader-btn" />
+              </span>
             )}
             <span>{busy ? loadingStage : "Masuk"}</span>
           </button>
