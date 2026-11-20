@@ -19,8 +19,8 @@ async function verifyTeacherOrAdminAuth() {
   if (authErr || !userAuth?.user) {
     throw new Error("Akses ditolak: Sesi tidak sah.");
   }
-  const { data: profile } = await admin
-    .from("profiles")
+  const { data: profile } = await (admin
+    .from("profiles") as any)
     .select("role")
     .eq("id", userAuth.user.id)
     .single();
@@ -28,7 +28,7 @@ async function verifyTeacherOrAdminAuth() {
   if (!profile || (profile.role !== "admin" && profile.role !== "guru")) {
     throw new Error("Akses ditolak: Hanya Guru atau Administrator yang diizinkan mengakses riwayat jawaban.");
   }
-  return { user: userAuth.user, role: profile.role, admin };
+  return { user: userAuth.user, role: profile.role as string, admin };
 }
 
 /**
@@ -101,17 +101,25 @@ export const getSessionQuestionsReviewFn = createServerFn({ method: "POST" })
     }
 
     if (questionIds.length === 0) {
-      return { questions: [] };
+      return {
+        questions: [] as any[],
+        answers: {},
+        essayScores: {},
+        mcCorrect: 0,
+        mcTotal: 0,
+        finalScore: 0,
+        scoreBreakdown: null as ScoreBreakdown | null,
+      };
     }
 
     // Urutkan soal sesuai urutan di sesi siswa
-    const qMap = new Map((questions || []).map((q: any) => [q.id, q]));
-    const sortedQuestions = questionIds
+    const qMap = new Map<string, any>((questions || []).map((q: any) => [q.id, q]));
+    const sortedQuestions: any[] = questionIds
       .map((id) => qMap.get(id))
       .filter(Boolean);
 
     const computed = computeScoreBreakdown(
-      sortedQuestions as any[],
+      sortedQuestions,
       session.answers || {},
       session.essay_scores || {},
     );
@@ -123,7 +131,7 @@ export const getSessionQuestionsReviewFn = createServerFn({ method: "POST" })
       mcCorrect: session.mc_correct,
       mcTotal: session.mc_total,
       finalScore: session.final_score,
-      scoreBreakdown: computed.breakdown,
+      scoreBreakdown: computed.breakdown as ScoreBreakdown | null,
     };
   });
 
