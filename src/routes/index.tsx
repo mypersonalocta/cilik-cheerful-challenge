@@ -791,10 +791,10 @@ function IndexExamPage() {
                           key={q.id}
                           onClick={() => setCurrentIdx(i)}
                           className={`h-8 w-8 text-xs font-bold rounded-lg border-2 transition ${i === currentIdx
-                              ? "border-accent bg-accent text-accent-foreground"
-                              : answered
-                                ? "border-primary bg-primary text-primary-foreground"
-                                : "border-border bg-card text-foreground"
+                            ? "border-accent bg-accent text-accent-foreground"
+                            : answered
+                              ? "border-primary bg-primary text-primary-foreground"
+                              : "border-border bg-card text-foreground"
                             }`}
                         >
                           {i + 1}
@@ -806,7 +806,7 @@ function IndexExamPage() {
                   {/* Konten Soal */}
                   {currentQuestion ? (
                     <div className="space-y-4">
-                      <div className="text-lg font-semibold whitespace-pre-wrap">
+                      <div className="text-xl md:text-2xl font-semibold leading-relaxed whitespace-pre-wrap">
                         <MathRenderer text={currentQuestion.question} />
                       </div>
 
@@ -879,11 +879,10 @@ function IndexExamPage() {
                                             <button
                                               type="button"
                                               onClick={handlePick}
-                                              className={`mx-auto flex h-9 w-9 items-center justify-center rounded-xl border-2 transition font-bold text-xs ${
-                                                isChosen
+                                              className={`mx-auto flex h-9 w-9 items-center justify-center rounded-xl border-2 transition font-bold text-xs ${isChosen
                                                   ? "border-primary bg-primary text-primary-foreground shadow-sm scale-105"
                                                   : "border-muted-foreground/30 bg-background hover:border-primary/60 text-transparent hover:text-muted-foreground/40"
-                                              }`}
+                                                }`}
                                               title={`Pilih ${cat} untuk pernyataan ${sIdx + 1}`}
                                             >
                                               {isChosen ? "✓" : "○"}
@@ -925,8 +924,8 @@ function IndexExamPage() {
                                 >
                                   <div
                                     className={`h-6 w-6 rounded-lg border-2 flex items-center justify-center font-bold text-sm shrink-0 transition ${isChecked
-                                        ? "border-primary bg-primary text-primary-foreground shadow-sm"
-                                        : "border-muted-foreground/50 bg-background hover:border-primary"
+                                      ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                                      : "border-muted-foreground/50 bg-background hover:border-primary"
                                       }`}
                                   >
                                     {isChecked ? "✓" : ""}
@@ -1221,14 +1220,14 @@ function IndexExamPage() {
                         <div
                           key={q.id}
                           className={`rounded-2xl border p-4 text-xs transition ${isPG || isMC || isKategori
-                              ? isCorrect
-                                ? "border-emerald-500/50 bg-emerald-50/40 dark:bg-emerald-950/20"
-                                : isPartial
-                                  ? "border-sky-500/50 bg-sky-50/40 dark:bg-sky-950/20"
-                                  : isWrong
-                                    ? "border-red-500/50 bg-red-50/40 dark:bg-red-950/20"
-                                    : "border-amber-500/50 bg-amber-50/40 dark:bg-amber-950/20"
-                              : "border-border bg-muted/20"
+                            ? isCorrect
+                              ? "border-emerald-500/50 bg-emerald-50/40 dark:bg-emerald-950/20"
+                              : isPartial
+                                ? "border-sky-500/50 bg-sky-50/40 dark:bg-sky-950/20"
+                                : isWrong
+                                  ? "border-red-500/50 bg-red-50/40 dark:bg-red-950/20"
+                                  : "border-amber-500/50 bg-amber-50/40 dark:bg-amber-950/20"
+                            : "border-border bg-muted/20"
                             }`}
                         >
                           <div className="flex items-center justify-between gap-2 mb-2">
@@ -1337,11 +1336,10 @@ function IndexExamPage() {
                                   >
                                     {isMC ? (
                                       <div
-                                        className={`h-5 w-5 rounded-md border-2 flex items-center justify-center font-bold text-xs shrink-0 mt-0.5 ${
-                                          isSelectedByStudent
+                                        className={`h-5 w-5 rounded-md border-2 flex items-center justify-center font-bold text-xs shrink-0 mt-0.5 ${isSelectedByStudent
                                             ? "border-current bg-current/10"
                                             : "border-muted-foreground/40"
-                                        }`}
+                                          }`}
                                       >
                                         {isSelectedByStudent ? "✓" : ""}
                                       </div>

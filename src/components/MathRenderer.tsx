@@ -320,6 +320,17 @@ export function MathRenderer({
       return html;
     });
 
+    // 5. Bungkus segmen teks Bahasa Arab di luar tag HTML agar otomatis lebih besar, jelas, dan RTL
+    const arabicSegRe =
+      /([\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]+(?:[\s\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF\u060C\u061B\u061F\u0640\u0660-\u0669،؛؟]*[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]+)?)/g;
+    content = content
+      .split(/(<[^>]+>)/g)
+      .map((part) => {
+        if (part.startsWith("<") && part.endsWith(">")) return part;
+        return part.replace(arabicSegRe, '<span class="arabic-text" dir="rtl">$1</span>');
+      })
+      .join("");
+
     return content;
   }, [text]);
 
@@ -328,7 +339,7 @@ export function MathRenderer({
 
   return (
     <Tag
-      className={`${className} ${isArabic ? "font-arabic leading-loose tracking-normal" : ""}`}
+      className={`${className} ${isArabic ? "leading-loose tracking-normal" : ""}`}
       dir={isArabic ? "auto" : undefined}
       dangerouslySetInnerHTML={{ __html: renderedHtml }}
     />
