@@ -74,6 +74,76 @@ function IndexExamPage() {
   const [warningOpen, setWarningOpen] = useState(false);
   const [warningMessage, setWarningMessage] = useState("");
   const [showFinishedReview, setShowFinishedReview] = useState(false);
+  const [examZoom, setExamZoom] = useState<number>(100);
+  const examZoomRef = useRef<number>(100);
+  const pinchStartRef = useRef<{ dist: number; zoom: number } | null>(null);
+
+  useEffect(() => {
+    examZoomRef.current = examZoom;
+  }, [examZoom]);
+
+  const zoomIn = useCallback(() => setExamZoom((z) => Math.min(160, z + 10)), []);
+  const zoomOut = useCallback(() => setExamZoom((z) => Math.max(70, z - 10)), []);
+  const resetZoom = useCallback(() => setExamZoom(100), []);
+
+  // Dukungan gesture pinch-to-zoom (2 jari di layar sentuh & trackpad) walaupun sedang mode fullscreen
+  useEffect(() => {
+    if (step !== "exam" || isLocked) return;
+
+    const getTouchDist = (t1: Touch, t2: Touch) =>
+      Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+
+    const handleTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        pinchStartRef.current = {
+          dist: getTouchDist(e.touches[0]!, e.touches[1]!),
+          zoom: examZoomRef.current,
+        };
+      }
+    };
+
+    const handleTouchMove = (e: TouchEvent) => {
+      if (e.touches.length === 2 && pinchStartRef.current && pinchStartRef.current.dist > 0) {
+        e.preventDefault();
+        const curDist = getTouchDist(e.touches[0]!, e.touches[1]!);
+        const scale = curDist / pinchStartRef.current.dist;
+        const nextZoom = Math.round(
+          Math.max(70, Math.min(160, pinchStartRef.current.zoom * scale))
+        );
+        setExamZoom(nextZoom);
+      }
+    };
+
+    const handleTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length < 2) {
+        pinchStartRef.current = null;
+      }
+    };
+
+    const handleWheel = (e: WheelEvent) => {
+      if (e.ctrlKey) {
+        e.preventDefault();
+        setExamZoom((z) => {
+          const delta = e.deltaY < 0 ? 5 : -5;
+          return Math.max(70, Math.min(160, z + delta));
+        });
+      }
+    };
+
+    document.addEventListener("touchstart", handleTouchStart, { passive: true });
+    document.addEventListener("touchmove", handleTouchMove, { passive: false });
+    document.addEventListener("touchend", handleTouchEnd, { passive: true });
+    document.addEventListener("touchcancel", handleTouchEnd, { passive: true });
+    document.addEventListener("wheel", handleWheel, { passive: false });
+
+    return () => {
+      document.removeEventListener("touchstart", handleTouchStart);
+      document.removeEventListener("touchmove", handleTouchMove);
+      document.removeEventListener("touchend", handleTouchEnd);
+      document.removeEventListener("touchcancel", handleTouchEnd);
+      document.removeEventListener("wheel", handleWheel);
+    };
+  }, [step, isLocked]);
 
   const autoFinishTriggered = useRef(false);
   const isFinishingRef = useRef(false);
@@ -214,6 +284,24 @@ function IndexExamPage() {
       }
       if ((e.ctrlKey || e.metaKey) && ["c", "v", "x", "u"].includes(e.key.toLowerCase())) {
         e.preventDefault();
+        return;
+      }
+      if (e.ctrlKey || e.metaKey) {
+        if (e.key === "+" || e.key === "=" || e.code === "NumpadAdd") {
+          e.preventDefault();
+          zoomIn();
+          return;
+        }
+        if (e.key === "-" || e.key === "_" || e.code === "NumpadSubtract") {
+          e.preventDefault();
+          zoomOut();
+          return;
+        }
+        if (e.key === "0" || e.code === "Numpad0") {
+          e.preventDefault();
+          resetZoom();
+          return;
+        }
       }
     };
 
@@ -816,20 +904,56 @@ function IndexExamPage() {
               ) : (
                 <div className="rounded-3xl border-2 border-border bg-card p-6 shadow-pop md:p-8 space-y-6">
                   {/* Top Bar Ujian */}
-                  <div className="flex items-center justify-between border-b pb-4">
-                    <div>
-                      {currentQuestion && (
-                        <span className="mb-1 inline-block rounded-full bg-accent px-3 py-1 text-xs font-bold uppercase tracking-wide text-accent-foreground">
-                          {{ pg: "Pilihan Ganda", mc: "Multiple Choice", esai: "Esai", kategori: "Kategori" }[currentQuestion.kind as string] ?? "Soal"}
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b pb-4">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2 mb-1">
+                        {currentQuestion && (
+                          <span className="inline-block rounded-full bg-accent px-3 py-0.5 text-xs font-bold uppercase tracking-wide text-accent-foreground">
+                            {{ pg: "Pilihan Ganda", mc: "Multiple Choice", esai: "Esai", kategori: "Kategori" }[currentQuestion.kind as string] ?? "Soal"}
+                          </span>
+                        )}
+                        <span className="text-xs text-muted-foreground truncate">
+                          {session.subjectName} · {session.className}
                         </span>
-                      )}
-                      <h2 className="text-xl font-bold">
+                      </div>
+                      <h2 className="text-xl font-bold leading-tight">
                         Soal {currentIdx + 1} dari {questions.length}
                       </h2>
-                      <p className="text-xs text-muted-foreground">{session.subjectName} · {session.className}</p>
                     </div>
-                    <div className="flex items-center gap-3">
-                      <span className={`rounded-full px-4 py-1.5 font-bold text-sm font-mono ${timeLeftSeconds != null && timeLeftSeconds < 300 ? "bg-destructive text-destructive-foreground animate-pulse" : "bg-secondary text-secondary-foreground"}`}>
+                    <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0">
+                      {/* Kontrol Zoom In / Zoom Out (berfungsi di mode fullscreen maupun mobile) */}
+                      <div
+                        className="inline-flex items-center rounded-full border-2 border-border bg-muted/50 p-0.5 text-xs font-bold shrink-0"
+                        title="Perbesar / perkecil tampilan soal (Ctrl + / Ctrl -)"
+                      >
+                        <button
+                          type="button"
+                          onClick={zoomOut}
+                          disabled={examZoom <= 70}
+                          className="h-7 w-7 rounded-full hover:bg-card disabled:opacity-40 transition flex items-center justify-center"
+                          aria-label="Perkecil tampilan"
+                        >
+                          −
+                        </button>
+                        <button
+                          type="button"
+                          onClick={resetZoom}
+                          className="px-2 h-7 rounded-full hover:bg-card transition font-mono text-[11px] whitespace-nowrap"
+                          title="Reset ukuran ke 100%"
+                        >
+                          {examZoom}%
+                        </button>
+                        <button
+                          type="button"
+                          onClick={zoomIn}
+                          disabled={examZoom >= 160}
+                          className="h-7 w-7 rounded-full hover:bg-card disabled:opacity-40 transition flex items-center justify-center"
+                          aria-label="Perbesar tampilan"
+                        >
+                          +
+                        </button>
+                      </div>
+                      <span className={`rounded-full px-3.5 py-1.5 font-bold text-xs sm:text-sm font-mono whitespace-nowrap shrink-0 ${timeLeftSeconds != null && timeLeftSeconds < 300 ? "bg-destructive text-destructive-foreground animate-pulse" : "bg-secondary text-secondary-foreground"}`}>
                         Sisa Waktu: {mm}:{ss}
                       </span>
                     </div>
@@ -866,18 +990,18 @@ function IndexExamPage() {
 
                   {/* Konten Soal */}
                   {currentQuestion ? (
-                    <div className="space-y-4">
-                      <div className="text-xl md:text-2xl font-semibold leading-relaxed whitespace-pre-wrap">
+                    <div className="space-y-4 overflow-x-auto" style={{ zoom: `${examZoom}%` } as any}>
+                      <div className="text-xl md:text-2xl font-semibold leading-relaxed text-justify whitespace-pre-wrap">
                         <MathRenderer text={currentQuestion.question} />
                       </div>
 
                       {/* Lampiran Gambar Soal (Jika ada) */}
                       {currentQuestion.image_url && (
-                        <div className="overflow-hidden rounded-2xl border-2 border-border bg-card p-3 flex justify-center max-h-80 shadow-sm">
+                        <div className="overflow-hidden rounded-2xl border-2 border-border bg-card p-3 flex justify-center max-h-[460px] md:max-h-[520px] shadow-sm">
                           <img
                             src={currentQuestion.image_url}
                             alt="Lampiran Soal"
-                            className="max-h-80 w-auto object-contain rounded-xl"
+                            className="max-h-[440px] md:max-h-[500px] max-w-full w-auto object-contain rounded-xl"
                           />
                         </div>
                       )}
@@ -941,8 +1065,8 @@ function IndexExamPage() {
                                               type="button"
                                               onClick={handlePick}
                                               className={`mx-auto flex h-9 w-9 items-center justify-center rounded-xl border-2 transition font-bold text-xs ${isChosen
-                                                  ? "border-primary bg-primary text-primary-foreground shadow-sm scale-105"
-                                                  : "border-muted-foreground/30 bg-background hover:border-primary/60 text-transparent hover:text-muted-foreground/40"
+                                                ? "border-primary bg-primary text-primary-foreground shadow-sm scale-105"
+                                                : "border-muted-foreground/30 bg-background hover:border-primary/60 text-transparent hover:text-muted-foreground/40"
                                                 }`}
                                               title={`Pilih ${cat} untuk pernyataan ${sIdx + 1}`}
                                             >
@@ -995,7 +1119,7 @@ function IndexExamPage() {
                                     <img
                                       src={optImg}
                                       alt="Lampiran Opsi"
-                                      className="h-16 w-16 sm:h-20 sm:w-20 object-contain rounded-xl border border-border bg-card p-1 shrink-0"
+                                      className="h-24 w-24 sm:h-32 sm:w-32 object-contain rounded-xl border border-border bg-card p-1.5 shrink-0"
                                     />
                                   )}
                                   <span className="flex-1">
@@ -1022,7 +1146,7 @@ function IndexExamPage() {
                                   <img
                                     src={optImg}
                                     alt={`Pilihan ${String.fromCharCode(65 + optIdx)}`}
-                                    className="h-16 w-16 sm:h-20 sm:w-20 object-contain rounded-xl border border-border bg-card p-1 shrink-0"
+                                    className="h-24 w-24 sm:h-32 sm:w-32 object-contain rounded-xl border border-border bg-card p-1.5 shrink-0"
                                   />
                                 )}
                                 <span className="flex-1">
@@ -1398,8 +1522,8 @@ function IndexExamPage() {
                                     {isMC ? (
                                       <div
                                         className={`h-5 w-5 rounded-md border-2 flex items-center justify-center font-bold text-xs shrink-0 mt-0.5 ${isSelectedByStudent
-                                            ? "border-current bg-current/10"
-                                            : "border-muted-foreground/40"
+                                          ? "border-current bg-current/10"
+                                          : "border-muted-foreground/40"
                                           }`}
                                       >
                                         {isSelectedByStudent ? "✓" : ""}
