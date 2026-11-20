@@ -755,8 +755,12 @@ function IndexExamPage() {
                     <input
                       type="text"
                       required
+                      autoComplete="off"
+                      autoCorrect="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
                       value={nis}
-                      onChange={(e) => setNis(e.target.value)}
+                      onChange={(e) => setNis(e.target.value.replace(/[\s\u00A0\u200B-\u200D\uFEFF]+/g, ""))}
                       placeholder="Contoh: 12345"
                       className="mt-1 w-full rounded-xl border-2 border-input bg-background px-4 py-3 outline-none focus:border-ring uppercase"
                     />
@@ -767,8 +771,12 @@ function IndexExamPage() {
                     <input
                       type="text"
                       required
+                      autoComplete="off"
+                      autoCorrect="off"
+                      autoCapitalize="characters"
+                      spellCheck={false}
                       value={tokenInput}
-                      onChange={(e) => setTokenInput(e.target.value)}
+                      onChange={(e) => setTokenInput(e.target.value.replace(/[\s\u00A0\u200B-\u200D\uFEFF]+/g, ""))}
                       placeholder="Masukkan kode token"
                       className="mt-1 w-full rounded-xl border-2 border-input bg-background px-4 py-3 outline-none focus:border-ring uppercase font-mono tracking-widest"
                     />

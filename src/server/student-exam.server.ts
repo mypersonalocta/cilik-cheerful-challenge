@@ -74,6 +74,28 @@ function shuffleByKind(list: { id: string; kind: string }[]): string[] {
   return sortedKinds.flatMap((kind) => shuffle(groups.get(kind)!));
 }
 
+/** Normalisasi input NIS dari keyboard mobile (hapus spasi/zero-width, samakan dash & angka unicode) */
+function normalizeNis(raw: string): string {
+  return raw
+    .normalize("NFKC")
+    .replace(/[\s\u00A0\u200B-\u200D\uFEFF]+/g, "")
+    .replace(/[–—−]/g, "-")
+    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .trim();
+}
+
+/** Normalisasi input Token dari keyboard mobile */
+function normalizeToken(raw: string): string {
+  return raw
+    .normalize("NFKC")
+    .replace(/[\s\u00A0\u200B-\u200D\uFEFF]+/g, "")
+    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .trim()
+    .toUpperCase();
+}
+
 /**
  * Validasi login siswa: NIS & Token Sesi Ujian
  * Siswa otomatis dipetakan ke jadwal yang aktif pada waktu saat ini
@@ -84,11 +106,11 @@ export async function loginStudentWithNisAndToken(
   clientIp?: string
 ): Promise<{ success: boolean; sessionToken?: string; error?: string; inactiveStudent?: boolean }> {
   const admin = getSupabaseAdmin();
-  const cleanNis = nis.trim();
-  const cleanToken = token.trim().toUpperCase();
+  const cleanNis = normalizeNis(nis);
+  const cleanToken = normalizeToken(token);
 
   // Validasi pola format NIS dan Token untuk cegah injeksi
-  if (!/^[0-9A-Za-z.\-]{3,30}$/.test(cleanNis)) {
+  if (!/^[0-9A-Za-z.\-\/]{3,30}$/.test(cleanNis)) {
     return { success: false, error: "Format NIS tidak valid." };
   }
   if (!/^[0-9A-Z]{3,12}$/.test(cleanToken)) {
@@ -100,7 +122,7 @@ export async function loginStudentWithNisAndToken(
   const { count: failedAttempts } = await admin
     .from("student_login_attempts")
     .select("id", { count: "exact", head: true })
-    .eq("nis", cleanNis)
+    .ilike("nis", cleanNis)
     .eq("success", false)
     .gte("attempted_at", fiveMinAgo);
 
@@ -111,12 +133,12 @@ export async function loginStudentWithNisAndToken(
     };
   }
 
-  // 1. Ambil data siswa
+  // 1. Ambil data siswa (case-insensitive agar tidak terpengaruh autocapitalize keyboard HP)
   const { data: student, error: studentErr } = await (admin
     .from("students") as any)
-    .select("id, name, class_id, is_active, classes(id, name, grade)")
-    .eq("nis", cleanNis)
-    .single();
+    .select("id, nis, name, class_id, is_active, classes(id, name, grade)")
+    .ilike("nis", cleanNis)
+    .maybeSingle();
 
   if (studentErr || !student) {
     return { success: false, error: "NIS tidak ditemukan. Periksa kembali NIS Anda." };
