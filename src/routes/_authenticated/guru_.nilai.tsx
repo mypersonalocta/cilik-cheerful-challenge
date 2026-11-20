@@ -3,7 +3,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, useMemo } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { showSuccess, showError, showWarning } from "@/lib/swal";
-import { getSessionQuestionsReviewFn } from "@/lib/guru.functions";
+import { getSessionQuestionsReviewFn, getSessionsScoreBreakdownsFn } from "@/lib/guru.functions";
+import type { ScoreBreakdown } from "@/lib/score-breakdown";
 import { formatIdDateTime } from "@/lib/date-format";
 import { generateStudentReportHtml, printPdfDocument } from "@/lib/pdf-export";
 import { MathRenderer } from "@/components/MathRenderer";
@@ -186,7 +187,7 @@ function NilaiPage() {
       let q = supabase
         .from("exam_sessions")
         .select(`
-          id, student_id, schedule_id, status, mc_correct, mc_total, essay_scores, final_score, graded_at, finished_at, answers,
+          id, student_id, schedule_id, status, mc_correct, mc_total, essay_scores, final_score, score_breakdown, graded_at, finished_at, answers,
           students (id, nis, name, class_id, classes (id, name, grade)),
           ${scheduleSelect}
         `)
@@ -248,9 +249,30 @@ function NilaiPage() {
     [filteredSessions, visibleCount]
   );
 
-  // 3. Export Data ke Format Asli Excel (.xlsx)
+  // Batch hitung rincian nilai per jenis soal untuk sesi lama yang belum punya kolom score_breakdown
+  const missingBreakdownIds = useMemo(
+    () => displayedSessions.filter((s: any) => !s.score_breakdown).map((s: any) => s.id),
+    [displayedSessions]
+  );
+
+  const { data: batchBreakdowns = {} } = useQuery<Record<string, ScoreBreakdown>>({
+    queryKey: ["sessions-score-breakdowns", missingBreakdownIds],
+    enabled: missingBreakdownIds.length > 0,
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
+    queryFn: async () => {
+      const { data: authData } = await supabase.auth.getSession();
+      const token = authData?.session?.access_token;
+      return await (getSessionsScoreBreakdownsFn as any)({
+        data: { sessionIds: missingBreakdownIds },
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      });
+    },
+  });
+
+  // 3. Export Data ke Format Asli Excel (.xlsx) dengan Rincian Nilai per Jenis Soal
   const handleExportExcel = async () => {
-    if (sessions.length === 0) {
+    if (filteredSessions.length === 0) {
       showWarning("Data Kosong", "Tidak ada data riwayat ujian untuk diekspor.");
       return;
     }
@@ -258,10 +280,26 @@ function NilaiPage() {
     try {
       const XLSX = await import("xlsx");
 
-      const exportData = sessions.map((s: any, idx: number) => {
+      // Pastikan semua sesi yang akan diekspor memiliki rincian nilai per jenis soal
+      let breakdownMap: Record<string, ScoreBreakdown> = { ...batchBreakdowns };
+      const stillMissingIds = filteredSessions
+        .filter((s: any) => !s.score_breakdown && !breakdownMap[s.id])
+        .map((s: any) => s.id);
+
+      if (stillMissingIds.length > 0) {
+        const { data: authData } = await supabase.auth.getSession();
+        const token = authData?.session?.access_token;
+        const extra = await (getSessionsScoreBreakdownsFn as any)({
+          data: { sessionIds: stillMissingIds },
+          headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        });
+        breakdownMap = { ...breakdownMap, ...(extra || {}) };
+      }
+
+      const exportData = filteredSessions.map((s: any, idx: number) => {
         const student = s.students;
         const sched = s.exam_schedules;
-        const mcPercent = s.mc_total ? Math.round((s.mc_correct / s.mc_total) * 100) : 0;
+        const bd: ScoreBreakdown | undefined = s.score_breakdown || breakdownMap[s.id];
         const statusPenilaian = s.final_score != null
           ? "Selesai Dinilai"
           : essayEnabled
@@ -275,9 +313,14 @@ function NilaiPage() {
           "Nama Siswa": student?.name || "",
           "Kelas": student?.classes?.name || "",
           "Mata Pelajaran": sched?.subjects?.name || sched?.subject_id || "",
-          "Benar PG": s.mc_correct ?? 0,
-          "Total PG": s.mc_total ?? 0,
-          "Skor PG (%)": mcPercent,
+          "Poin PG": bd?.pg ? `${bd.pg.correct}/${bd.pg.total}` : "-",
+          "Nilai PG": bd?.pg ? (bd.pg.score ?? "-") : "-",
+          "Poin PGK": bd?.mc ? `${bd.mc.correct}/${bd.mc.total}` : "-",
+          "Nilai PGK": bd?.mc ? (bd.mc.score ?? "-") : "-",
+          "Poin Kategori": bd?.kategori ? `${bd.kategori.correct}/${bd.kategori.total}` : "-",
+          "Nilai Kategori": bd?.kategori ? (bd.kategori.score ?? "-") : "-",
+          "Nilai Esai": bd?.esai ? (bd.esai.score != null ? bd.esai.score : "Menunggu") : "-",
+          "Total Poin Objektif": `${s.mc_correct ?? 0}/${s.mc_total ?? 0}`,
           "Nilai Akhir": s.final_score ?? "Belum ada",
           "Status Penilaian": statusPenilaian,
           "Waktu Selesai": waktu,
@@ -293,9 +336,14 @@ function NilaiPage() {
         { wch: 28 }, // Nama Siswa
         { wch: 12 }, // Kelas
         { wch: 22 }, // Mata Pelajaran
-        { wch: 10 }, // Benar PG
-        { wch: 10 }, // Total PG
-        { wch: 12 }, // Skor PG (%)
+        { wch: 11 }, // Poin PG
+        { wch: 10 }, // Nilai PG
+        { wch: 11 }, // Poin PGK
+        { wch: 10 }, // Nilai PGK
+        { wch: 13 }, // Poin Kategori
+        { wch: 13 }, // Nilai Kategori
+        { wch: 12 }, // Nilai Esai
+        { wch: 18 }, // Total Poin Objektif
         { wch: 12 }, // Nilai Akhir
         { wch: 24 }, // Status Penilaian
         { wch: 22 }, // Waktu Selesai
@@ -474,6 +522,7 @@ function NilaiPage() {
               <SubmissionCard
                 key={sess.id}
                 session={sess}
+                breakdown={sess.score_breakdown || batchBreakdowns[sess.id] || null}
                 essayEnabled={essayEnabled}
                 onSaved={() => qc.invalidateQueries({ queryKey: ["submissions-guru"] })}
               />
@@ -498,10 +547,12 @@ function NilaiPage() {
 
 function SubmissionCard({
   session,
+  breakdown,
   essayEnabled,
   onSaved,
 }: {
   session: any;
+  breakdown: ScoreBreakdown | null;
   essayEnabled: boolean;
   onSaved: () => void;
 }) {
@@ -567,6 +618,25 @@ function SubmissionCard({
         p_scores: numericScores,
       });
       if (error) throw error;
+
+      // Sinkronkan rincian nilai esai ke kolom score_breakdown
+      const essayVals = Object.values(numericScores);
+      if (essayVals.length > 0) {
+        const essaySum = essayVals.reduce((a, b) => a + b, 0);
+        const nextBreakdown: ScoreBreakdown = {
+          ...(breakdown || {}),
+          esai: {
+            correct: Math.round(essaySum * 100) / 100,
+            total: essayVals.length * 100,
+            count: essayVals.length,
+            score: Math.round(essaySum / essayVals.length),
+          },
+        };
+        await (supabase.from("exam_sessions") as any)
+          .update({ score_breakdown: nextBreakdown })
+          .eq("id", session.id);
+      }
+
       showSuccess("Nilai Disimpan", "Nilai esai berhasil disimpan dan nilai akhir telah otomatis diperbarui!");
       onSaved();
     } catch (e: any) {
@@ -604,25 +674,60 @@ function SubmissionCard({
         </div>
       </div>
 
-      {/* Ringkasan Skor Pilihan Ganda & Tombol Buka Riwayat Jawaban */}
-      <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
-        <div className="font-semibold text-muted-foreground">
-          Pilihan Ganda: Benar <b className="text-emerald-600">{session.mc_correct ?? 0}</b> dari{" "}
-          <b>{session.mc_total ?? 0}</b> soal (
-          {session.mc_total ? Math.round(((session.mc_correct ?? 0) / session.mc_total) * 100) : 0}%)
-        </div>
+      {/* Rincian Skor per Jenis Soal & Tombol Buka Riwayat Jawaban */}
+      <div className="space-y-2.5">
+        {breakdown && (breakdown.pg || breakdown.mc || breakdown.kategori || breakdown.esai) && (
+          <div className="flex flex-wrap gap-2">
+            {breakdown.pg && (
+              <span className="inline-flex items-center gap-1.5 rounded-xl border border-primary/30 bg-primary/5 px-2.5 py-1 text-xs font-semibold text-primary">
+                <span>PG:</span>
+                <b>{breakdown.pg.score}</b>
+                <span className="opacity-75">({breakdown.pg.correct}/{breakdown.pg.total} poin)</span>
+              </span>
+            )}
+            {breakdown.mc && (
+              <span className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-500/30 bg-indigo-500/5 px-2.5 py-1 text-xs font-semibold text-indigo-700 dark:text-indigo-300">
+                <span>PGK:</span>
+                <b>{breakdown.mc.score}</b>
+                <span className="opacity-75">({breakdown.mc.correct}/{breakdown.mc.total} poin)</span>
+              </span>
+            )}
+            {breakdown.kategori && (
+              <span className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/5 px-2.5 py-1 text-xs font-semibold text-amber-700 dark:text-amber-300">
+                <span>Kategori:</span>
+                <b>{breakdown.kategori.score}</b>
+                <span className="opacity-75">({breakdown.kategori.correct}/{breakdown.kategori.total} poin)</span>
+              </span>
+            )}
+            {breakdown.esai && (
+              <span className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/5 px-2.5 py-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                <span>Esai:</span>
+                <b>{breakdown.esai.score != null ? breakdown.esai.score : "Menunggu"}</b>
+                <span className="opacity-75">({breakdown.esai.count} soal)</span>
+              </span>
+            )}
+          </div>
+        )}
 
-        <button
-          type="button"
-          onClick={() => setShowFullHistory(!showFullHistory)}
-          className={`flex items-center gap-1.5 rounded-xl border-2 px-3.5 py-1.5 text-xs font-bold transition shadow-sm ${showFullHistory
-              ? "border-primary bg-primary text-primary-foreground"
-              : "border-border bg-background text-foreground hover:border-primary hover:bg-muted"
-            }`}
-        >
-          <span>{showFullHistory ? "Tutup Riwayat Jawaban" : "Lihat Riwayat Pekerjaan Siswa"}</span>
-          <span className="text-xs">{showFullHistory ? "▲" : "▼"}</span>
-        </button>
+        <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+          <div className="font-semibold text-muted-foreground">
+            Total Poin Objektif: <b className="text-emerald-600">{session.mc_correct ?? 0}</b> dari{" "}
+            <b>{session.mc_total ?? 0}</b> poin (
+            {session.mc_total ? Math.round(((session.mc_correct ?? 0) / session.mc_total) * 100) : 0}%)
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowFullHistory(!showFullHistory)}
+            className={`flex items-center gap-1.5 rounded-xl border-2 px-3.5 py-1.5 text-xs font-bold transition shadow-sm ${showFullHistory
+                ? "border-primary bg-primary text-primary-foreground"
+                : "border-border bg-background text-foreground hover:border-primary hover:bg-muted"
+              }`}
+          >
+            <span>{showFullHistory ? "Tutup Riwayat Jawaban" : "Lihat Riwayat Pekerjaan Siswa"}</span>
+            <span className="text-xs">{showFullHistory ? "▲" : "▼"}</span>
+          </button>
+        </div>
       </div>
 
       {/* Tampilan Riwayat Pekerjaan Lengkap (Soal PG Benar/Salah & Esai) */}

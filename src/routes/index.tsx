@@ -24,6 +24,7 @@ import { showConfirm, showSuccess, showWarning } from "@/lib/swal";
 import { supabase } from "@/integrations/supabase/client";
 import { MathRenderer } from "@/components/MathRenderer";
 import { AppLoader } from "@/components/AppLoader";
+import { computeScoreBreakdown, type ScoreBreakdown } from "@/lib/score-breakdown";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -57,6 +58,8 @@ function IndexExamPage() {
   const [currentIdx, setCurrentIdx] = useState(0);
   const [answers, setAnswers] = useState<Record<string, number | string | number[]>>({});
   const [savingAnswer, setSavingAnswer] = useState(false);
+  const [finishingExam, setFinishingExam] = useState(false);
+  const pendingSavesRef = useRef(0);
   const [timeLeftSeconds, setTimeLeftSeconds] = useState<number | null>(null);
 
   // State Keamanan & Penalti Kunci
@@ -355,13 +358,22 @@ function IndexExamPage() {
     setStep("exam");
   };
 
-  // Simpan Jawaban Soal
+  // Simpan Jawaban Soal (aman terhadap klik cepat & error jaringan agar tidak macet di "Menyimpan...")
   const handleSelectAnswer = async (questionId: string, value: number | string | number[]) => {
     const updated = { ...answers, [questionId]: value };
     setAnswers(updated);
+    pendingSavesRef.current += 1;
     setSavingAnswer(true);
-    await studentAnswerFn({ data: { questionId, answer: value } });
-    setSavingAnswer(false);
+    try {
+      await studentAnswerFn({ data: { questionId, answer: value } });
+    } catch (err) {
+      console.warn("Gagal autosave jawaban:", err);
+    } finally {
+      pendingSavesRef.current = Math.max(0, pendingSavesRef.current - 1);
+      if (pendingSavesRef.current === 0) {
+        setSavingAnswer(false);
+      }
+    }
   };
 
   // Submit Buka Kunci Penalti
@@ -391,22 +403,35 @@ function IndexExamPage() {
   // Selesai Ujian
   const handleFinishExam = async () => {
     isFinishingRef.current = true;
+    setFinishingExam(true);
     try {
-      if (document.fullscreenElement && document.exitFullscreen) {
-        await document.exitFullscreen().catch(() => { });
-      }
-    } catch { }
-
-    const res = await studentFinishFn();
-    if (res.success) {
-      // Ambil kembali sesi lengkap terbaru dari server agar menyertakan kunci jawaban (answer & answers)
-      // untuk riwayat pengerjaan & koreksi soal
       try {
-        const freshSessionRes = await getStudentSessionFn();
-        if (freshSessionRes?.sessionInfo) {
-          setSession(freshSessionRes.sessionInfo);
-          setAnswers(freshSessionRes.sessionInfo.answers || {});
-        } else {
+        if (document.fullscreenElement && document.exitFullscreen) {
+          await document.exitFullscreen().catch(() => { });
+        }
+      } catch { }
+
+      const res = await studentFinishFn();
+      if (res.success) {
+        // Ambil kembali sesi lengkap terbaru dari server agar menyertakan kunci jawaban (answer & answers)
+        // untuk riwayat pengerjaan & koreksi soal
+        try {
+          const freshSessionRes = await getStudentSessionFn();
+          if (freshSessionRes?.sessionInfo) {
+            setSession(freshSessionRes.sessionInfo);
+            setAnswers(freshSessionRes.sessionInfo.answers || {});
+          } else {
+            setSession((prev: any) => ({
+              ...prev,
+              status: "finished",
+              mc_correct: res.mcCorrect,
+              mc_total: res.mcTotal,
+              final_score: res.score,
+              finalScore: res.score,
+              scoreBreakdown: res.scoreBreakdown,
+            }));
+          }
+        } catch {
           setSession((prev: any) => ({
             ...prev,
             status: "finished",
@@ -414,21 +439,17 @@ function IndexExamPage() {
             mc_total: res.mcTotal,
             final_score: res.score,
             finalScore: res.score,
+            scoreBreakdown: res.scoreBreakdown,
           }));
         }
-      } catch {
-        setSession((prev: any) => ({
-          ...prev,
-          status: "finished",
-          mc_correct: res.mcCorrect,
-          mc_total: res.mcTotal,
-          final_score: res.score,
-          finalScore: res.score,
-        }));
+        setStep("finished");
+      } else {
+        isFinishingRef.current = false;
       }
-      setStep("finished");
-    } else {
+    } catch {
       isFinishingRef.current = false;
+    } finally {
+      setFinishingExam(false);
     }
   };
 
@@ -502,6 +523,35 @@ function IndexExamPage() {
         </AlertDialogContent>
       </AlertDialog>
 
+      {/* Indikator Floating Autosave Jawaban (tidak menumpuk di header HP) */}
+      {step === "exam" && savingAnswer && !finishingExam && (
+        <div
+          className="pointer-events-none fixed bottom-4 left-1/2 z-40 -translate-x-1/2 animate-in fade-in slide-in-from-bottom-2 duration-150"
+          role="status"
+          aria-live="polite"
+        >
+          <span className="inline-flex items-center gap-2.5 rounded-full border-2 border-primary/30 bg-card/95 px-4 py-1.5 text-xs font-bold text-primary shadow-pop backdrop-blur-sm">
+            <span className="inline-flex h-4 w-4 items-center justify-center overflow-visible">
+              <span className="loader text-primary scale-[0.26]" />
+            </span>
+            <span>Menyimpan jawaban...</span>
+          </span>
+        </div>
+      )}
+
+      {/* Overlay Loading saat Mengumpulkan / Menyimpan Ujian */}
+      {finishingExam && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-background/85 backdrop-blur-sm animate-in fade-in duration-200"
+          role="status"
+          aria-live="polite"
+        >
+          <div className="rounded-3xl border-2 border-border bg-card px-10 py-8 shadow-pop">
+            <AppLoader label="Menyimpan & menghitung nilai ujian..." className="py-2" />
+          </div>
+        </div>
+      )}
+
       {/* Header Utama */}
       <header className="border-b-4 border-primary bg-card px-4 py-3">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
@@ -537,7 +587,16 @@ function IndexExamPage() {
                 <img src={hero} alt="Suasana Ujian" className="w-full rounded-3xl shadow-pop max-h-56 object-cover md:max-h-none" />
               </section>
 
-              <section className="rounded-3xl border-2 border-border bg-card p-6 shadow-pop md:p-8">
+              <section className="relative overflow-hidden rounded-3xl border-2 border-border bg-card p-6 shadow-pop md:p-8">
+                {loginLoading && (
+                  <div
+                    className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-card/90 backdrop-blur-sm animate-in fade-in duration-200"
+                    role="status"
+                    aria-live="polite"
+                  >
+                    <AppLoader label="Memverifikasi NIS & Token..." className="py-4" />
+                  </div>
+                )}
                 <h2 className="text-2xl font-bold">Masuk Ujian</h2>
                 <p className="text-sm text-muted-foreground mb-4">Isi NIS dan token sesuai arahan pengawas.</p>
 
@@ -709,7 +768,6 @@ function IndexExamPage() {
                       <p className="text-xs text-muted-foreground">{session.subjectName} · {session.className}</p>
                     </div>
                     <div className="flex items-center gap-3">
-                      {savingAnswer && <span className="text-xs text-muted-foreground animate-pulse">Menyimpan...</span>}
                       <span className={`rounded-full px-4 py-1.5 font-bold text-sm font-mono ${timeLeftSeconds != null && timeLeftSeconds < 300 ? "bg-destructive text-destructive-foreground animate-pulse" : "bg-secondary text-secondary-foreground"}`}>
                         Sisa Waktu: {mm}:{ss}
                       </span>
@@ -982,10 +1040,10 @@ function IndexExamPage() {
                     : "—"}
               </div>
 
-              <div className="space-y-1 text-sm font-semibold">
-                {session?.mc_total ? (
+              <div className="space-y-2 text-sm font-semibold">
+                {(session?.mc_total || session?.mcTotal) ? (
                   <p>
-                    Skor Pilihan Ganda: Benar <b>{session.mc_correct ?? 0}</b> dari <b>{session.mc_total}</b> soal
+                    Total Poin Objektif: <b>{session.mc_correct ?? session.mcCorrect ?? 0}</b> dari <b>{session.mc_total ?? session.mcTotal}</b> poin
                   </p>
                 ) : null}
                 <p className="text-muted-foreground text-xs">
@@ -993,6 +1051,65 @@ function IndexExamPage() {
                     ? "Nilai akhir telah dihitung otomatis."
                     : "Soal esai akan dinilai oleh guru. Nilai akhir akan muncul setelah penilaian selesai."}
                 </p>
+
+                {/* Rincian Nilai Transparan per Jenis Soal */}
+                {(() => {
+                  const bd: ScoreBreakdown | null =
+                    session?.scoreBreakdown ||
+                    session?.score_breakdown ||
+                    (questions.length > 0
+                      ? computeScoreBreakdown(questions, answers, session?.essayScores || {}).breakdown
+                      : null);
+                  if (!bd) return null;
+                  const items = [
+                    bd.pg && {
+                      label: "Pilihan Ganda",
+                      score: bd.pg.score,
+                      detail: `${bd.pg.correct}/${bd.pg.total} poin (${bd.pg.count} soal)`,
+                      color: "border-primary/30 bg-primary/5 text-primary",
+                    },
+                    bd.mc && {
+                      label: "PG Kompleks",
+                      score: bd.mc.score,
+                      detail: `${bd.mc.correct}/${bd.mc.total} poin (${bd.mc.count} soal)`,
+                      color: "border-indigo-500/30 bg-indigo-500/5 text-indigo-700 dark:text-indigo-300",
+                    },
+                    bd.kategori && {
+                      label: "Kategori (B/S)",
+                      score: bd.kategori.score,
+                      detail: `${bd.kategori.correct}/${bd.kategori.total} poin (${bd.kategori.count} soal)`,
+                      color: "border-amber-500/30 bg-amber-500/5 text-amber-700 dark:text-amber-300",
+                    },
+                    bd.esai && {
+                      label: "Esai",
+                      score: bd.esai.score,
+                      detail: bd.esai.score != null ? `${bd.esai.count} soal dinilai` : `${bd.esai.count} soal (menunggu guru)`,
+                      color: "border-emerald-500/30 bg-emerald-500/5 text-emerald-700 dark:text-emerald-300",
+                    },
+                  ].filter(Boolean) as { label: string; score: number | null; detail: string; color: string }[];
+
+                  if (items.length === 0) return null;
+                  return (
+                    <div className="pt-3 text-left">
+                      <p className="text-xs font-bold text-muted-foreground mb-2 text-center">
+                        Rincian Nilai per Jenis Soal:
+                      </p>
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        {items.map((it) => (
+                          <div key={it.label} className={`rounded-2xl border p-3 flex items-center justify-between gap-2 ${it.color}`}>
+                            <div>
+                              <p className="text-xs font-bold">{it.label}</p>
+                              <p className="text-[11px] opacity-80 font-normal">{it.detail}</p>
+                            </div>
+                            <span className="text-xl font-black font-display">
+                              {it.score != null ? it.score : "—"}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* Tombol Lihat Riwayat Pengerjaan Soal */}

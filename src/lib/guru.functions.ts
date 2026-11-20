@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { computeScoreBreakdown, type ScoreBreakdown } from "@/lib/score-breakdown";
 
 /**
  * Helper Keamanan: Memverifikasi bahwa pemanggil adalah Staf/Guru/Admin terautentikasi
@@ -141,6 +142,12 @@ export const getSessionQuestionsReviewFn = createServerFn({ method: "POST" })
       .map((id) => qMap.get(id))
       .filter(Boolean);
 
+    const computed = computeScoreBreakdown(
+      sortedQuestions as any[],
+      session.answers || {},
+      session.essay_scores || {},
+    );
+
     return {
       questions: sortedQuestions,
       answers: session.answers || {},
@@ -148,6 +155,59 @@ export const getSessionQuestionsReviewFn = createServerFn({ method: "POST" })
       mcCorrect: session.mc_correct,
       mcTotal: session.mc_total,
       finalScore: session.final_score,
+      scoreBreakdown: computed.breakdown,
     };
+  });
+
+/**
+ * Server Function: Menghitung rincian nilai per jenis soal secara batch untuk sesi-sesi lama
+ * yang belum memiliki kolom score_breakdown di database (dipakai saat export Excel / tampilan rekap).
+ */
+export const getSessionsScoreBreakdownsFn = createServerFn({ method: "POST" })
+  .validator((data: unknown) =>
+    z
+      .object({
+        sessionIds: z.array(z.string().uuid()).max(500),
+      })
+      .parse(data)
+  )
+  .handler(async ({ data }): Promise<Record<string, ScoreBreakdown>> => {
+    const { admin } = await verifyTeacherOrAdminAuth();
+    if (data.sessionIds.length === 0) return {};
+
+    const { data: sessRows } = await (admin.from("exam_sessions") as any)
+      .select("id, question_ids, answers, essay_scores, score_breakdown")
+      .in("id", data.sessionIds);
+
+    const result: Record<string, ScoreBreakdown> = {};
+    const needCompute: any[] = [];
+    const allQIds = new Set<string>();
+
+    for (const s of sessRows || []) {
+      if (s.score_breakdown) {
+        result[s.id] = s.score_breakdown;
+      } else {
+        needCompute.push(s);
+        for (const qid of s.question_ids || []) {
+          allQIds.add(qid);
+        }
+      }
+    }
+
+    if (needCompute.length > 0 && allQIds.size > 0) {
+      const { data: qRows } = await (admin.from("questions") as any)
+        .select("id, kind, answer, answers")
+        .in("id", Array.from(allQIds));
+
+      const qMap = new Map((qRows || []).map((q: any) => [q.id, q]));
+
+      for (const s of needCompute) {
+        const qs = (s.question_ids || []).map((id: string) => qMap.get(id)).filter(Boolean);
+        const { breakdown } = computeScoreBreakdown(qs, s.answers || {}, s.essay_scores || {});
+        result[s.id] = breakdown;
+      }
+    }
+
+    return result;
   });
 

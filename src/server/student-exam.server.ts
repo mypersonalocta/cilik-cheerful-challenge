@@ -1,5 +1,6 @@
 import { getSupabaseAdmin } from "./supabase-admin";
 import crypto from "node:crypto";
+import { computeScoreBreakdown, type ScoreBreakdown } from "@/lib/score-breakdown";
 
 export interface StudentExamSessionInfo {
   sessionId: string;
@@ -21,6 +22,7 @@ export interface StudentExamSessionInfo {
   mcCorrect?: number | null;
   mcTotal?: number | null;
   finalScore?: number | null;
+  scoreBreakdown?: ScoreBreakdown | null;
   questions: {
     id: string;
     kind: "pg" | "esai" | "mc" | "kategori";
@@ -237,7 +239,7 @@ export async function getStudentExamData(
   const { data: sess, error: sessErr } = await (admin
     .from("exam_sessions") as any)
     .select(`
-      id, student_id, schedule_id, status, question_ids, answers, essay_scores, violation_count, deadline_at, mc_correct, mc_total, final_score,
+      id, student_id, schedule_id, status, question_ids, answers, essay_scores, violation_count, deadline_at, mc_correct, mc_total, final_score, score_breakdown,
       students (id, nis, name, class_id, classes (id, name, grade)),
       exam_schedules (id, duration_minutes, room, subject_id, subjects (id, name))
     `)
@@ -290,6 +292,16 @@ export async function getStudentExamData(
   const studentData = sess.students as any;
   const scheduleData = sess.exam_schedules as any;
 
+  // Hitung rincian nilai per jenis soal jika sesi sudah selesai dan belum tersimpan di score_breakdown
+  let scoreBreakdown: ScoreBreakdown | null = sess.score_breakdown || null;
+  if (isFinished && !scoreBreakdown && questions.length > 0) {
+    scoreBreakdown = computeScoreBreakdown(
+      questions,
+      (sess.answers as Record<string, any>) || {},
+      (sess.essay_scores as Record<string, number | null>) || {},
+    ).breakdown;
+  }
+
   return {
     sessionInfo: {
       sessionId: sess.id,
@@ -311,6 +323,7 @@ export async function getStudentExamData(
       mcCorrect: sess.mc_correct,
       mcTotal: sess.mc_total,
       finalScore: sess.final_score,
+      scoreBreakdown,
       questions,
     },
   };
@@ -545,74 +558,11 @@ export async function finishStudentExamSession(
     .in("id", qIds);
 
   const studentAnswers = (sess.answers as Record<string, any>) || {};
-  let mcCorrect = 0;
-  let mcTotal = 0;
-  const initialEssayScores: Record<string, number | null> = {};
-  let hasEssay = false;
-
-  (questions ?? []).forEach((q: any) => {
-    if (q.kind === "pg") {
-      // 1 butir soal PG bernilai maksimal 1 poin
-      mcTotal += 1;
-      const ans = studentAnswers[q.id];
-      if (ans !== undefined && Number(ans) === q.answer) {
-        mcCorrect += 1;
-      }
-    } else if (q.kind === "mc") {
-      // Multiple Choice: setiap jawaban benar bernilai 1 poin (total poin soal = jumlah kunci jawaban benar)
-      // Mengantisipasi jumlah opsi dan jumlah kunci benar yang fleksibel
-      const keyList = Array.isArray(q.answers) ? q.answers.map((n: any) => Number(n)) : [];
-      const keySet = new Set(keyList);
-      const totalKeys = keySet.size;
-
-      // Poin maksimal untuk nomor ini adalah sejumlah kunci jawaban benar (misal 2 kunci = 2 poin)
-      mcTotal += totalKeys > 0 ? totalKeys : 1;
-
-      const ans = studentAnswers[q.id];
-      if (Array.isArray(ans) && totalKeys > 0) {
-        const studentSet = new Set(ans.map((n: any) => Number(n)));
-        let correctPicks = 0;
-        let wrongPicks = 0;
-
-        studentSet.forEach((val) => {
-          if (keySet.has(val)) {
-            correctPicks += 1;
-          } else {
-            wrongPicks += 1;
-          }
-        });
-
-        // 1 poin untuk setiap pilihan benar, dikurangi penalti pilihan salah (minimal 0)
-        const earned = Math.max(0, correctPicks - wrongPicks);
-        mcCorrect += earned;
-      }
-    } else if (q.kind === "kategori") {
-      // Kategori: setiap baris pernyataan yang terjawab benar (sesuai kunci) bernilai 1 poin
-      const statementKeys = Array.isArray(q.answers) ? q.answers : [];
-      const totalStatements = statementKeys.length;
-
-      // Total poin soal ini = jumlah baris pernyataan
-      mcTotal += totalStatements > 0 ? totalStatements : 1;
-
-      const ans = studentAnswers[q.id];
-      if (totalStatements > 0) {
-        let correctStatements = 0;
-        for (let i = 0; i < totalStatements; i++) {
-          const studentChoice = Array.isArray(ans) ? ans[i] : (ans && typeof ans === "object" ? ans[i] : undefined);
-          if (studentChoice !== undefined && studentChoice !== null && Number(studentChoice) === Number(statementKeys[i])) {
-            correctStatements += 1;
-          }
-        }
-        mcCorrect += correctStatements;
-      }
-    } else if (q.kind === "esai") {
-      hasEssay = true;
-      initialEssayScores[q.id] = null; // Menandai ada esai yang butuh penilaian guru
-    }
-  });
-
-  const roundedMcCorrect = Math.round(mcCorrect * 100) / 100;
-  const finalScoreVal = hasEssay ? null : mcTotal > 0 ? Math.round((mcCorrect / mcTotal) * 100) : 0;
+  const { breakdown, mcCorrect: roundedMcCorrect, mcTotal, hasEssay, initialEssayScores } = computeScoreBreakdown(
+    questions ?? [],
+    studentAnswers,
+  );
+  const finalScoreVal = hasEssay ? null : mcTotal > 0 ? Math.round((roundedMcCorrect / mcTotal) * 100) : 0;
 
   await (admin
     .from("exam_sessions") as any)
@@ -622,6 +572,7 @@ export async function finishStudentExamSession(
       mc_total: mcTotal,
       essay_scores: initialEssayScores,
       final_score: finalScoreVal,
+      score_breakdown: breakdown,
       finished_at: new Date().toISOString(),
     })
     .eq("id", sess.id);
@@ -631,6 +582,7 @@ export async function finishStudentExamSession(
     mcCorrect: roundedMcCorrect,
     mcTotal,
     score: finalScoreVal,
+    scoreBreakdown: breakdown,
   };
 }
 
