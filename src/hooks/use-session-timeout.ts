@@ -40,9 +40,14 @@ export function useSessionTimeout(options?: {
         await options.onTimeout();
       } else {
         await supabase.auth.signOut();
+        const hours = Math.round(timeoutMs / (60 * 60 * 1000));
+        const durationLabel =
+          hours >= 1 && timeoutMs % (60 * 60 * 1000) === 0
+            ? `${hours} jam`
+            : `${Math.round(timeoutMs / (60 * 1000))} menit`;
         await showWarning(
           "Sesi Berakhir",
-          "Anda keluar otomatis karena tidak ada aktivitas selama 15 menit."
+          `Sesi login Anda telah habis karena tidak ada aktivitas selama ${durationLabel}. Silakan login kembali.`
         );
         window.location.href = "/auth";
       }
@@ -50,7 +55,7 @@ export function useSessionTimeout(options?: {
       console.error("Gagal melakukan auto-logout:", err);
       window.location.href = "/auth";
     }
-  }, [options]);
+  }, [options, timeoutMs]);
 
   const updateActivity = useCallback(() => {
     if (typeof window === "undefined") return;
@@ -60,32 +65,36 @@ export function useSessionTimeout(options?: {
   useEffect(() => {
     if (!enabled || typeof window === "undefined") return;
 
-    // Saat layout baru dimount pertama kali, selalu set aktivitas ke saat ini
-    // untuk memastikan user yang baru login tidak memicu timeout dari sisa timestamp sebelumnya
-    updateActivity();
-
     const checkTimeout = () => {
       const lastActiveStr = localStorage.getItem(LAST_ACTIVITY_KEY);
       if (!lastActiveStr) {
         updateActivity();
-        return;
+        return false;
       }
 
       const lastActive = parseInt(lastActiveStr, 10);
       if (isNaN(lastActive)) {
         updateActivity();
-        return;
+        return false;
       }
 
       const elapsed = Date.now() - lastActive;
       if (elapsed >= timeoutMs) {
         handleLogout();
+        return true;
       }
+      return false;
     };
+
+    // Periksa terlebih dahulu saat mount (misalnya ketika user kembali membuka tab setelah > 15 menit)
+    // Jika belum kedaluwarsa, baru perbarui timestamp aktivitas ke saat ini.
+    if (checkTimeout()) return;
+    updateActivity();
 
     // Throttle update activity agar tidak menulis ke localStorage berulang-ulang setiap pixel mouse move
     let throttleTimer: any = null;
     const onUserActivity = () => {
+      if (isLoggingOutRef.current) return;
       if (!throttleTimer) {
         updateActivity();
         throttleTimer = setTimeout(() => {
@@ -94,7 +103,7 @@ export function useSessionTimeout(options?: {
       }
     };
 
-    // Event listener untuk berbagai aktivitas pengguna
+    // Event listener untuk aktivitas nyata pengguna (tanpa visibilitychange agar kembali ke tab tetap dicek dulu)
     const events = [
       "mousedown",
       "mousemove",
@@ -102,7 +111,6 @@ export function useSessionTimeout(options?: {
       "touchstart",
       "scroll",
       "click",
-      "visibilitychange",
     ];
 
     events.forEach((event) => {
@@ -112,7 +120,7 @@ export function useSessionTimeout(options?: {
     // Periksa status idle secara berkala setiap 10 detik
     const intervalId = setInterval(checkTimeout, 10000);
 
-    // Cek juga saat tab menjadi aktif kembali
+    // Cek saat tab menjadi aktif kembali (misalnya setelah laptop sleep / pindah tab lama)
     const onVisibilityChange = () => {
       if (document.visibilityState === "visible") {
         checkTimeout();
