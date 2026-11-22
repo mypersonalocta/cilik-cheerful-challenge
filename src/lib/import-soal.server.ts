@@ -1,7 +1,13 @@
 import { createOpenAI } from "@ai-sdk/openai";
 import { generateText, Output, type LanguageModel } from "ai";
 import { z } from "zod";
-import { normalizeQuestions, type ImportKind, type ImportResult } from "./import-soal";
+import {
+  normalizeQuestions,
+  splitDocumentIntoChunks,
+  type DraftQuestion,
+  type ImportKind,
+  type ImportResult,
+} from "./import-soal";
 
 // Matikan log warning deprecation AI SDK jika diperlukan
 if (typeof process !== "undefined" && process.env) {
@@ -39,8 +45,11 @@ PANDUAN KHUSUS BAHASA ARAB DAN MATEMATIKA:
   * TABEL: Jika teks soal memiliki data tabel (tabel markdown dengan tanda pipe '|' dan baris divider '|---|'), PERTAHANKAN seluruh isi struktur tabel tersebut secara utuh di dalam teks "question". Jangan menghapus atau menghilangkan tabel karena siswa memerlukan tabel untuk membaca soal!
   * GAMBAR LAMPIRAN: Jika pada soal ada penanda [GAMBAR: id] (contoh: [GAMBAR: img_1]), masukkan nilai "img_1" tersebut ke dalam field "image_ref", dan HAPUS tag teks [GAMBAR: ...] dari pertanyaan agar teks rapi.
 - KELENGKAPAN NARASI / STIMULUS SOAL (SANGAT PENTING):
-  * Jika sebuah soal memiliki beberapa baris atau beberapa paragraf (misalnya: paragraf 1 berisi cerita/wacana/data seperti "Pak Tono memiliki sebidang kebun...", diikuti paragraf 2 berisi instruksi/pertanyaan seperti "Berdasarkan keterangan tersebut..."), WAJIB sertakan SEMUA baris dan paragraf tersebut secara UTUH ke dalam field "question" (gunakan baris baru "\\n" antar paragraf).
-  * DILARANG KERAS memotong, meringkas, atau membuang kalimat/paragraf pengantar di atas kata "Berdasarkan...", "Dari teks tersebut...", "Perhatikan...", dll.
+  * SALIN VERBATIM (KATA PER KATA): Jika sebuah soal memiliki cerita panjang, wacana, dialog, atau beberapa paragraf (misalnya: paragraf 1-3 berisi cerita/wacana/data seperti "Pak Tono memiliki sebidang kebun...", diikuti paragraf pertanyaan seperti "Berdasarkan keterangan tersebut..."), WAJIB sertakan SEMUA kalimat dan SEMUA paragraf tersebut secara UTUH ke dalam field "question" (gunakan baris baru "\\n" antar paragraf).
+  * DILARANG KERAS memotong, meringkas, menyingkat, mengambil kalimat awal saja, atau membuang kalimat/paragraf pengantar di atas kata "Berdasarkan...", "Dari teks tersebut...", "Perhatikan...", dll.
+  * WACANA BERSAMA: Jika ada satu teks bacaan/cerita untuk beberapa soal sekaligus (misal "Bacalah teks berikut untuk soal nomor 1–3!"), sertakan teks bacaan tersebut pada setiap soal yang merujuknya agar siswa tetap bisa membacanya saat urutan soal diacak.
+  * JANGAN LEWATKAN SATU SOAL PUN: Ekstrak SEMUA butir soal yang ada di potongan dokumen secara berurutan dari awal sampai akhir tanpa melewatkan satu nomor pun.
+  * Jika di bagian bawah terdapat "REFERENSI KUNCI JAWABAN DOKUMEN", gunakan HANYA untuk mencocokkan kunci jawaban dari soal-soal yang ada di potongan dokumen tersebut; JANGAN membuat soal fiktif dari nomor kunci jawaban yang soalnya tidak ada di potongan ini.
 `;
 
 const PG_RULES = `Kamu adalah asisten pengajar yang mengekstrak soal ujian sekolah dari teks dokumen Word atau PDF.
@@ -144,16 +153,79 @@ export async function runExtraction(
       else if (kind === "mc") systemPrompt = MC_RULES;
       else if (kind === "kategori") systemPrompt = KATEGORI_RULES;
 
-      const result = await generateText({
-        model,
-        temperature: 0,
-        system: systemPrompt,
-        prompt: `DOKUMEN SOAL UJIAN:\n\n${text}`,
-        output: Output.object({ schema }),
+      const { chunks } = splitDocumentIntoChunks(text, {
+        maxChunkChars: 7500,
+        maxQuestionsPerChunk: 12,
       });
 
-      const parsedQuestions = result.output.questions;
-      const questions = normalizeQuestions(parsedQuestions, kind, imageMap);
+      const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+      const isPermanentError = (msg: string) =>
+        msg.includes("401") ||
+        msg.includes("403") ||
+        msg.includes("404") ||
+        msg.includes("API key") ||
+        msg.includes("not found");
+
+      const extractChunkWithRetry = async (
+        chunkText: string,
+        chunkIdx: number,
+        totalChunks: number,
+      ): Promise<DraftQuestion[]> => {
+        const chunkHint =
+          totalChunks > 1
+            ? ` (Bagian ${chunkIdx + 1} dari ${totalChunks} — ekstrak SEMUA soal pada bagian ini secara utuh tanpa meringkas dan tanpa melewatkan satu soal pun)`
+            : "";
+
+        const MAX_RETRIES = 2;
+        let lastErr: unknown;
+
+        for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+          try {
+            const result = await generateText({
+              model,
+              temperature: 0,
+              maxOutputTokens: 16384,
+              system: systemPrompt,
+              prompt: `DOKUMEN SOAL UJIAN${chunkHint}:\n\n${chunkText}`,
+              output: Output.object({ schema }),
+            });
+            return normalizeQuestions(result.output.questions, kind, imageMap);
+          } catch (err) {
+            lastErr = err;
+            const msg = err instanceof Error ? err.message : String(err);
+            if (isPermanentError(msg) || attempt === MAX_RETRIES) {
+              throw err;
+            }
+            // Jeda eksponensial untuk error sementara (429 rate limit / timeout / gangguan jaringan)
+            const delayMs = msg.includes("429") || msg.includes("quota")
+              ? (attempt + 1) * 3000
+              : (attempt + 1) * 1500;
+            console.warn(
+              `[AI Extraction] Chunk ${chunkIdx + 1}/${totalChunks} gagal (percobaan ${attempt + 1}), mencoba ulang dalam ${delayMs}ms...`,
+            );
+            await sleep(delayMs);
+          }
+        }
+        throw lastErr;
+      };
+
+      // Jalankan ekstraksi dengan concurrency terbatas (maks 2 paralel) agar cepat namun hemat & aman dari rate limit 429
+      const CONCURRENCY = 2;
+      const chunkResults: DraftQuestion[][] = new Array(chunks.length);
+      let cursor = 0;
+
+      const worker = async () => {
+        while (cursor < chunks.length) {
+          const idx = cursor++;
+          chunkResults[idx] = await extractChunkWithRetry(chunks[idx]!, idx, chunks.length);
+        }
+      };
+
+      await Promise.all(
+        Array.from({ length: Math.min(CONCURRENCY, chunks.length) }, () => worker()),
+      );
+
+      const questions = chunkResults.flat();
 
       if (questions.length === 0) {
         return {

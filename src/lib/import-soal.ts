@@ -392,3 +392,219 @@ export function normalizeExtractedArabicText(text: string): string {
   res = res.replace(/([\u0600-\u06FF])\s*اا(?=[\s.,!?:;()[\]{}"'\/\\]|$)/gu, "$1ًا");
   return res;
 }
+
+export interface SplitDocumentOptions {
+  maxChunkChars?: number;
+  maxQuestionsPerChunk?: number;
+}
+
+/**
+ * Memecah dokumen soal yang panjang (misal 20+ soal cerita panjang) menjadi beberapa batch/chunk
+ * di batas antar nomor soal agar LLM tidak memotong/meringkas teks cerita maupun melewatkan soal.
+ * Blok "Kunci Jawaban" di akhir dokumen (jika ada) otomatis dilampirkan ke setiap chunk.
+ */
+export function splitDocumentIntoChunks(
+  rawText: string,
+  options?: SplitDocumentOptions,
+): { chunks: string[]; hasAnswerKeyAppendix: boolean } {
+  const text = (rawText || "").trim();
+  if (!text) return { chunks: [], hasAnswerKeyAppendix: false };
+
+  const maxChunkChars = options?.maxChunkChars ?? 7500;
+  const maxQuestionsPerChunk = options?.maxQuestionsPerChunk ?? 12;
+
+  const lines = text.split("\n");
+
+  // 1. Deteksi blok "Kunci Jawaban" global di paruh bawah dokumen
+  const answerKeyHeadingRe =
+    /^\s*(?:\*{0,2})(?:kunci\s+jawaban|daftar\s+kunci\s+jawaban|kunci\s+soal)(?:\*{0,2})\s*:?.*$/i;
+  let answerKeyLineIdx = -1;
+  const minLineForKey = Math.floor(lines.length * 0.35);
+  for (let i = lines.length - 1; i >= minLineForKey; i--) {
+    if (answerKeyHeadingRe.test(lines[i] || "")) {
+      answerKeyLineIdx = i;
+      break;
+    }
+  }
+
+  let bodyLines = lines;
+  let answerKeySection = "";
+  if (answerKeyLineIdx !== -1) {
+    bodyLines = lines.slice(0, answerKeyLineIdx);
+    answerKeySection = lines.slice(answerKeyLineIdx).join("\n").trim();
+  }
+
+  const bodyText = bodyLines.join("\n").trim();
+
+  // 2. Deteksi batas awal setiap butir soal utama secara berurutan (anti salah potong daftar bernomor di dalam soal)
+  //    serta pengantar wacana bersama (misal "untuk soal nomor 7-10" / "7 s.d. 10")
+  const questionStartRe = /^\s*(?:\*{0,2})(?:soal\s*(?:no\.?\s*)?)?(\d{1,3})\s*[.)]\s+\S/i;
+  const stimulusIntroRe =
+    /^\s*(?:\*{0,2})(?:bacalah|perhatikan|simaklah|cermatilah|untuk\s+(?:menjawab\s+)?soal|teks\s+berikut|bacaan\s+berikut|wacana\s+berikut|cerita\s+berikut)\b/i;
+  const stimulusRangeRe =
+    /(?:soal|nomor|no\.?)\s*(\d{1,3})\s*(?:-|–|—|s\.?d\.?|sampai(?:\s+dengan)?|dan)\s*(\d{1,3})/i;
+
+  const blocks: { text: string; isQuestion: boolean; questionCount: number }[] = [];
+  let currentBlockLines: string[] = [];
+  let currentIsQuestion = false;
+  let currentQCount = 0;
+  let totalQuestionCount = 0;
+  let lastQuestionNum = 0;
+  let lockedUntilQuestionNum = 0; // Menjaga wacana bersama + seluruh soal dalam rentangnya tetap 1 blok utuh
+  let subListNext = 0; // Melacak sub-daftar bernomor (1., 2., 3., ...) di dalam teks sebuah soal agar tidak salah potong
+
+  const flushBlock = () => {
+    const joined = currentBlockLines.join("\n").trim();
+    if (joined) {
+      blocks.push({ text: joined, isQuestion: currentIsQuestion, questionCount: currentQCount });
+    }
+    currentBlockLines = [];
+    currentIsQuestion = false;
+    currentQCount = 0;
+  };
+
+  for (let i = 0; i < bodyLines.length; i++) {
+    const line = bodyLines[i] ?? "";
+    const qMatch = line.match(questionStartRe);
+    const parsedNum = qMatch ? Number(qMatch[1]) : null;
+
+    // Deteksi sub-daftar bernomor di dalam soal (misal di dalam soal no. 2 ada "1. ... \n 2. ... \n 3. ...")
+    let isSubListItem = false;
+    if (currentIsQuestion && parsedNum !== null) {
+      if (parsedNum === 1 && lastQuestionNum >= 1) {
+        isSubListItem = true;
+        subListNext = 2;
+      } else if (subListNext > 0 && parsedNum === subListNext) {
+        isSubListItem = true;
+        subListNext = parsedNum + 1;
+      } else {
+        subListNext = 0;
+      }
+    } else if (line.trim() !== "") {
+      subListNext = 0;
+    }
+
+    // Hanya anggap sebagai soal utama baru jika bukan item sub-daftar DAN nomor menaik wajar dari nomor soal terakhir
+    const isMainQuestionStart =
+      !isSubListItem &&
+      parsedNum !== null &&
+      parsedNum > 0 &&
+      (lastQuestionNum === 0
+        ? parsedNum <= 5
+        : parsedNum > lastQuestionNum && parsedNum <= lastQuestionNum + 3);
+
+    const isStimulus = stimulusIntroRe.test(line);
+
+    if (isMainQuestionStart && parsedNum !== null) {
+      const prevJoined = currentBlockLines.join("\n").trim();
+      const insideSharedStimulus = lockedUntilQuestionNum > 0 && parsedNum <= lockedUntilQuestionNum;
+
+      if (prevJoined && currentIsQuestion && !insideSharedStimulus) {
+        flushBlock();
+      }
+      currentBlockLines.push(line);
+      currentIsQuestion = true;
+      currentQCount++;
+      totalQuestionCount++;
+      lastQuestionNum = parsedNum;
+      if (parsedNum >= lockedUntilQuestionNum) {
+        lockedUntilQuestionNum = 0;
+      }
+    } else if (isStimulus && currentIsQuestion && lockedUntilQuestionNum === 0) {
+      // Wacana baru setelah soal sebelumnya selesai -> mulai blok baru agar menempel ke soal berikutnya
+      flushBlock();
+      currentBlockLines.push(line);
+      currentIsQuestion = false;
+      const rangeMatch = line.match(stimulusRangeRe);
+      if (rangeMatch) {
+        const endNum = Number(rangeMatch[2]);
+        if (endNum > lastQuestionNum && endNum <= lastQuestionNum + 10) {
+          lockedUntilQuestionNum = endNum;
+        }
+      }
+    } else {
+      if (isStimulus && lockedUntilQuestionNum === 0) {
+        const rangeMatch = line.match(stimulusRangeRe);
+        if (rangeMatch) {
+          const endNum = Number(rangeMatch[2]);
+          if (endNum > lastQuestionNum && endNum <= lastQuestionNum + 10) {
+            lockedUntilQuestionNum = endNum;
+          }
+        }
+      }
+      currentBlockLines.push(line);
+    }
+  }
+  flushBlock();
+
+  // Jika dokumen pendek & jumlah soal masih dalam batas 1 batch, tidak perlu dipecah (hemat token & 1 request)
+  if (bodyText.length <= maxChunkChars && totalQuestionCount <= maxQuestionsPerChunk) {
+    return { chunks: [text], hasAnswerKeyAppendix: false };
+  }
+
+  // 3. Gabungkan blok-blok menjadi chunk yang seimbang
+  const rawChunks: string[] = [];
+  let accBlocks: string[] = [];
+  let accChars = 0;
+  let accQuestions = 0;
+
+  const flushChunk = () => {
+    const joined = accBlocks.join("\n\n").trim();
+    if (joined) rawChunks.push(joined);
+    accBlocks = [];
+    accChars = 0;
+    accQuestions = 0;
+  };
+
+  for (const blk of blocks) {
+    const nextChars = accChars + (accBlocks.length > 0 ? 2 : 0) + blk.text.length;
+    const nextQuestions = accQuestions + blk.questionCount;
+
+    if (
+      accBlocks.length > 0 &&
+      (nextChars > maxChunkChars || (blk.questionCount > 0 && nextQuestions > maxQuestionsPerChunk))
+    ) {
+      flushChunk();
+    }
+
+    // Jika satu blok non-soal tunggal sangat panjang (misal dokumen tanpa nomor soal), pecah per baris
+    if (!blk.isQuestion && blk.text.length > maxChunkChars * 1.5 && accBlocks.length === 0) {
+      const subLines = blk.text.split("\n");
+      let subBuf: string[] = [];
+      let subLen = 0;
+      for (const sl of subLines) {
+        if (subBuf.length > 0 && subLen + sl.length + 1 > maxChunkChars) {
+          rawChunks.push(subBuf.join("\n").trim());
+          subBuf = [];
+          subLen = 0;
+        }
+        subBuf.push(sl);
+        subLen += sl.length + 1;
+      }
+      if (subBuf.length > 0) {
+        accBlocks.push(subBuf.join("\n").trim());
+        accChars = subLen;
+        accQuestions = blk.questionCount;
+      }
+      continue;
+    }
+
+    accBlocks.push(blk.text);
+    accChars = accBlocks.length === 1 ? blk.text.length : nextChars;
+    accQuestions = accBlocks.length === 1 ? blk.questionCount : nextQuestions;
+  }
+  flushChunk();
+
+  if (rawChunks.length <= 1) {
+    return { chunks: [text], hasAnswerKeyAppendix: false };
+  }
+
+  const finalChunks = answerKeySection
+    ? rawChunks.map(
+        (chunk) =>
+          `${chunk}\n\n=== REFERENSI KUNCI JAWABAN DOKUMEN (Gunakan HANYA untuk nomor soal yang muncul pada potongan dokumen di atas. Jangan membuat soal baru dari daftar kunci ini) ===\n${answerKeySection}`,
+      )
+    : rawChunks;
+
+  return { chunks: finalChunks, hasAnswerKeyAppendix: Boolean(answerKeySection) };
+}

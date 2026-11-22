@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { htmlToMarkedText, isDraftReady, normalizeQuestions } from "./import-soal";
+import { htmlToMarkedText, isDraftReady, normalizeQuestions, splitDocumentIntoChunks } from "./import-soal";
 
 describe("normalizeQuestions", () => {
   it("keeps the answer key found in the file", () => {
@@ -128,5 +128,94 @@ describe("normalizeQuestions with imageMap", () => {
     const out = normalizeQuestions(raw, "pg", imageMap);
     expect(out[0]?.image_url).toBe("data:image/webp;base64,sampledata");
     expect(out[0]?.question).toBe("Perhatikan gambar di bawah!\nBerapa jumlah sudut bangun tersebut?");
+  });
+});
+
+describe("splitDocumentIntoChunks", () => {
+  it("keeps short documents in a single chunk", () => {
+    const doc = "1. Apa ibu kota Indonesia?\nA. Bandung\nB. Jakarta\n2. 2 + 2 = ...\nA. 3\nB. 4";
+    const { chunks, hasAnswerKeyAppendix } = splitDocumentIntoChunks(doc);
+    expect(chunks).toHaveLength(1);
+    expect(hasAnswerKeyAppendix).toBe(false);
+  });
+
+  it("splits 20 long story questions into multiple chunks without losing any question", () => {
+    const longStory =
+      "Pada suatu hari di desa yang sangat asri, Pak Budi menanam berbagai macam buah-buahan di kebun belakang rumahnya yang luas sekali. " +
+      "Ia menanam mangga, jeruk, dan pepaya untuk dibagikan kepada tetangga sekitar saat musim panen tiba.";
+    const questions = Array.from({ length: 20 }, (_, i) => {
+      const n = i + 1;
+      return `${n}. ${longStory}\nBerdasarkan cerita ke-${n} tersebut, apa yang ditanam Pak Budi?\nA. Mangga\nB. Apel\nC. Anggur\nD. Durian`;
+    });
+    const doc = `${questions.join("\n\n")}\n\nKunci Jawaban:\n${Array.from({ length: 20 }, (_, i) => `${i + 1}. A`).join(", ")}`;
+
+    const { chunks, hasAnswerKeyAppendix } = splitDocumentIntoChunks(doc, {
+      maxChunkChars: 2000,
+      maxQuestionsPerChunk: 6,
+    });
+
+    expect(chunks.length).toBeGreaterThanOrEqual(4);
+    expect(hasAnswerKeyAppendix).toBe(true);
+
+    // Setiap chunk membawa referensi kunci jawaban
+    for (const c of chunks) {
+      expect(c).toContain("REFERENSI KUNCI JAWABAN DOKUMEN");
+      expect(c).toContain("20. A");
+    }
+
+    // Semua 20 soal muncul utuh tanpa ada yang hilang
+    const combined = chunks.join("\n");
+    for (let n = 1; n <= 20; n++) {
+      expect(combined).toContain(`Berdasarkan cerita ke-${n} tersebut`);
+    }
+  });
+
+  it("keeps stimulus paragraph attached to the following numbered question", () => {
+    const q1 = `1. ${"Kalimat panjang pertama. ".repeat(30)}\nA. Ya\nB. Tidak`;
+    const q2 = `Bacalah teks berikut dengan saksama!\nDi sebuah hutan hiduplah seekor kancil yang cerdik.\n2. Siapa tokoh utama cerita tersebut?\nA. Kancil\nB. Buaya`;
+    const doc = `${q1}\n\n${q2}`;
+
+    const { chunks } = splitDocumentIntoChunks(doc, { maxChunkChars: 400, maxQuestionsPerChunk: 1 });
+    expect(chunks).toHaveLength(2);
+    expect(chunks[1]).toContain("Bacalah teks berikut dengan saksama!");
+    expect(chunks[1]).toContain("2. Siapa tokoh utama cerita tersebut?");
+  });
+
+  it("does not split numbered sub-lists inside a question body", () => {
+    const q1 = "1. Soal pertama.\nA. Ya\nB. Tidak";
+    const q2 =
+      "2. Perhatikan sifat-sifat cahaya berikut:\n" +
+      "1. Merambat lurus\n" +
+      "2. Dapat dipantulkan\n" +
+      "3. Dapat dibiaskan\n" +
+      "Manakah yang benar?\nA. 1 dan 2\nB. Semua benar";
+    const q3 = "3. Soal ketiga.\nA. Benar\nB. Salah";
+    const doc = `${q1}\n\n${q2}\n\n${q3}`;
+
+    const { chunks } = splitDocumentIntoChunks(doc, { maxChunkChars: 120, maxQuestionsPerChunk: 1 });
+    expect(chunks).toHaveLength(3);
+    expect(chunks[1]).toContain("2. Perhatikan sifat-sifat cahaya berikut:");
+    expect(chunks[1]).toContain("1. Merambat lurus");
+    expect(chunks[1]).toContain("3. Dapat dibiaskan");
+    expect(chunks[1]).toContain("B. Semua benar");
+  });
+
+  it("keeps a shared reading passage together with all questions in its number range", () => {
+    const q1 = "1. Soal pembuka.\nA. A\nB. B";
+    const shared =
+      "Bacalah teks berikut untuk menjawab soal nomor 2 - 4!\n" +
+      "Di sebuah desa kecil hiduplah seorang petani yang rajin menanam padi.\n" +
+      "2. Siapa tokoh dalam bacaan tersebut?\nA. Petani\nB. Nelayan\n" +
+      "3. Apa yang ditanam oleh tokoh?\nA. Padi\nB. Jagung\n" +
+      "4. Di mana tokoh tinggal?\nA. Desa kecil\nB. Kota besar";
+    const q5 = "5. Soal penutup.\nA. X\nB. Y";
+    const doc = `${q1}\n\n${shared}\n\n${q5}`;
+
+    const { chunks } = splitDocumentIntoChunks(doc, { maxChunkChars: 150, maxQuestionsPerChunk: 2 });
+    expect(chunks).toHaveLength(3);
+    expect(chunks[1]).toContain("Bacalah teks berikut untuk menjawab soal nomor 2 - 4!");
+    expect(chunks[1]).toContain("2. Siapa tokoh dalam bacaan tersebut?");
+    expect(chunks[1]).toContain("3. Apa yang ditanam oleh tokoh?");
+    expect(chunks[1]).toContain("4. Di mana tokoh tinggal?");
   });
 });
