@@ -1373,9 +1373,11 @@ function GuruPage() {
                       {it.kind === "pg" ? "Pilihan Ganda" : it.kind === "mc" ? "Multiple Choice" : it.kind === "kategori" ? "Kategori (Benar/Salah)" : "Esai"}
                     </span>
                   </div>
-                  <div className="font-semibold text-base">
-                    <span>{n + 1}. </span>
-                    <MathRenderer text={it.question} />
+                  <div className="font-semibold text-base flex items-start gap-1.5 leading-relaxed">
+                    <span className="shrink-0">{n + 1}.</span>
+                    <div className="whitespace-pre-wrap min-w-0">
+                      <MathRenderer text={it.question} />
+                    </div>
                   </div>
                   {it.image_url && (
                     <div className="mt-2 overflow-hidden rounded-xl border border-border bg-muted/30 p-2 inline-block max-h-40">

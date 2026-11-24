@@ -3609,9 +3609,11 @@ function AdminDashboardPage() {
                           {q.kind === "pg" ? "Pilihan Ganda" : q.kind === "mc" ? "Multiple Choice" : q.kind === "kategori" ? "Kategori (Benar/Salah)" : "Esai"}
                         </span>
                       </div>
-                      <div className="font-semibold text-sm flex items-start gap-1">
-                        <span>{idx + 1}.</span>
-                        <MathRenderer text={q.question} />
+                      <div className="font-semibold text-sm flex items-start gap-1.5 leading-relaxed">
+                        <span className="shrink-0">{idx + 1}.</span>
+                        <div className="whitespace-pre-wrap min-w-0">
+                          <MathRenderer text={q.question} />
+                        </div>
                       </div>
                       {q.image_url && (
                         <div className="mt-2 overflow-hidden rounded-xl border border-border bg-muted/30 p-2 inline-block max-h-40">
