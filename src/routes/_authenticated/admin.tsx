@@ -1642,27 +1642,36 @@ function AdminDashboardPage() {
   const [updatingQuestion, setUpdatingQuestion] = useState(false);
 
   const openEditQuestionModal = (q: any) => {
+    const initialOpts: string[] =
+      Array.isArray(q.options) && q.options.length >= 2
+        ? [...q.options]
+        : ["", "", "", ""];
+    const initialOptImages: (string | null)[] = initialOpts.map((_, i) =>
+      Array.isArray(q.option_images) && q.option_images[i] ? q.option_images[i] : null
+    );
+    const validMcAnswers = Array.isArray(q.answers)
+      ? q.answers.filter((a: any) => typeof a === "number" && a >= 0 && a < initialOpts.length)
+      : [];
+
     setEditingQuestion(q);
     setEditQClassId(q.class_id);
     setEditQSubjectId(q.subject_id);
     setEditQKind(q.kind);
     setEditQText(q.question);
-    setEditQOpts(Array.isArray(q.options) && q.options.length >= 4 ? q.options : ["", "", "", ""]);
-    setEditQAnswer(typeof q.answer === "number" ? q.answer : 0);
-    setEditQAnswers(Array.isArray(q.answers) && q.answers.length > 0 ? q.answers : [0]);
-    setEditQCategories(Array.isArray(q.categories) && q.categories.length >= 2 ? q.categories : ["Benar", "Salah"]);
-    setEditQStatements(Array.isArray(q.options) && q.options.length > 0 ? q.options : ["", "", ""]);
+    setEditQOpts(initialOpts);
+    setEditQAnswer(
+      typeof q.answer === "number" && q.answer >= 0 && q.answer < initialOpts.length ? q.answer : 0
+    );
+    setEditQAnswers(validMcAnswers.length > 0 ? validMcAnswers : [0]);
+    setEditQCategories(Array.isArray(q.categories) && q.categories.length >= 2 ? [...q.categories] : ["Benar", "Salah"]);
+    setEditQStatements(Array.isArray(q.options) && q.options.length > 0 ? [...q.options] : ["", "", ""]);
     setEditQCategoryAnswers(
       Array.isArray(q.answers) && q.answers.length > 0
-        ? q.answers
+        ? [...q.answers]
         : (q.options || []).map(() => 0)
     );
     setEditQImageUrl(q.image_url || null);
-    setEditQOptionImages(
-      Array.isArray(q.option_images) && q.option_images.length >= 4
-        ? q.option_images
-        : [null, null, null, null]
-    );
+    setEditQOptionImages(initialOptImages);
   };
 
   const handleUpdateQuestion = async (e: React.FormEvent) => {
@@ -1673,7 +1682,7 @@ function AdminDashboardPage() {
       return;
     }
     if ((editQKind === "pg" || editQKind === "mc") && editQOpts.some((o) => !o.trim())) {
-      showWarning("Opsi Belum Lengkap", "Harap isi semua 4 pilihan jawaban.");
+      showWarning("Opsi Belum Lengkap", "Harap isi semua pilihan jawaban.");
       return;
     }
     if (editQKind === "mc" && editQAnswers.length === 0) {
