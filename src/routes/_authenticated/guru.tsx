@@ -368,6 +368,12 @@ function GuruPage() {
   const [filterKind, setFilterKind] = useState<"all" | "pg" | "esai" | "mc" | "kategori">("all");
   const [searchQuestion, setSearchQuestion] = useState("");
 
+  useEffect(() => {
+    if (!essayEnabled && filterKind === "esai") {
+      setFilterKind("all");
+    }
+  }, [essayEnabled, filterKind]);
+
   // Duplikat Soal yang Sudah Ada ke Kelas Lain
   const [showDuplicateModal, setShowDuplicateModal] = useState(false);
   const [duplicateTargetClassIds, setDuplicateTargetClassIds] = useState<string[]>([]);
@@ -1385,7 +1391,7 @@ function GuruPage() {
             <option value="pg">Pilihan Ganda</option>
             <option value="mc">Pilihan Ganda Kompleks</option>
             <option value="kategori">Kategori (Benar / Salah)</option>
-            <option value="esai">Esai</option>
+            {essayEnabled && <option value="esai">Esai</option>}
           </select>
 
           <input

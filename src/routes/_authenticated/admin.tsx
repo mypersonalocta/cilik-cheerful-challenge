@@ -1458,6 +1458,12 @@ function AdminDashboardPage() {
   const [filterQuestionKind, setFilterQuestionKind] = useState<"all" | "pg" | "mc" | "kategori" | "esai">("all");
   const [questionSearch, setQuestionSearch] = useState("");
 
+  useEffect(() => {
+    if (!essayEnabled && filterQuestionKind === "esai") {
+      setFilterQuestionKind("all");
+    }
+  }, [essayEnabled, filterQuestionKind]);
+
   const { data: allQuestions = [], isLoading: loadingQuestions } = useQuery({
     queryKey: ["admin-questions", filterClassId, filterSubjectId],
     queryFn: async () => {
@@ -3568,7 +3574,7 @@ function AdminDashboardPage() {
                 <option value="pg">Pilihan Ganda</option>
                 <option value="mc">Pilihan Ganda Kompleks</option>
                 <option value="kategori">Kategori (Benar / Salah)</option>
-                <option value="esai">Esai</option>
+                {essayEnabled && <option value="esai">Esai</option>}
               </select>
 
               <input
