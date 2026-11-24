@@ -1650,7 +1650,7 @@ function AdminDashboardPage() {
 
   const handleDeleteAllAdminQuestions = async () => {
     if (filterClassId === "all" || filterSubjectId === "all") return;
-    const matchedQuestions = (questions as any[]).filter(
+    const matchedQuestions = (allQuestions as any[]).filter(
       (q: any) =>
         q.class_id === filterClassId &&
         q.subject_id === filterSubjectId &&
@@ -3600,7 +3600,7 @@ function AdminDashboardPage() {
                                 ? "Kategori"
                                 : "Esai"
                       } (${
-                        (questions as any[]).filter(
+                        (allQuestions as any[]).filter(
                           (q: any) =>
                             q.class_id === filterClassId &&
                             q.subject_id === filterSubjectId &&

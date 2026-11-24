@@ -2,7 +2,7 @@ import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, useMemo } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { showSuccess, showError, showWarning } from "@/lib/swal";
+import { showSuccess, showError, showWarning, showDeleteConfirm } from "@/lib/swal";
 import { getSessionQuestionsReviewFn, getSessionsScoreBreakdownsFn } from "@/lib/guru.functions";
 import type { ScoreBreakdown } from "@/lib/score-breakdown";
 import { formatIdDateTime } from "@/lib/date-format";
@@ -146,17 +146,11 @@ function NilaiPage() {
         return [];
       }
 
-      const useInnerSchedule = selectedSubjectId !== "all" || selectedClassId !== "all";
-      const scheduleSelect = useInnerSchedule
-        ? "exam_schedules!inner (id, subject_id, subjects (id, name), class_id)"
-        : "exam_schedules (id, subject_id, subjects (id, name), class_id)";
-
-      let q = supabase
-        .from("exam_sessions")
+      let q = (supabase.from("exam_sessions") as any)
         .select(`
-          id, student_id, schedule_id, status, mc_correct, mc_total, essay_scores, final_score, score_breakdown, graded_at, finished_at, answers,
+          id, student_id, schedule_id, class_id, subject_id, student_name_snapshot, student_nis_snapshot, class_name_snapshot, subject_name_snapshot, status, mc_correct, mc_total, essay_scores, final_score, score_breakdown, graded_at, finished_at, answers,
           students (id, nis, name, class_id, classes (id, name, grade)),
-          ${scheduleSelect}
+          exam_schedules (id, subject_id, subjects (id, name), class_id)
         `)
         .eq("status", "finished")
         .order("finished_at", { ascending: false })
@@ -166,10 +160,10 @@ function NilaiPage() {
         q = q.is("final_score", null);
       }
       if (selectedSubjectId !== "all") {
-        q = q.eq("exam_schedules.subject_id", selectedSubjectId);
+        q = q.eq("subject_id", selectedSubjectId);
       }
       if (selectedClassId !== "all") {
-        q = q.eq("exam_schedules.class_id", selectedClassId);
+        q = q.eq("class_id", selectedClassId);
       }
 
       const { data, error } = await q;
@@ -183,8 +177,8 @@ function NilaiPage() {
         );
 
         res = res.filter((s: any) => {
-          const cid = s.students?.class_id || s.exam_schedules?.class_id;
-          const sid = s.exam_schedules?.subject_id;
+          const cid = s.class_id || s.students?.class_id || s.exam_schedules?.class_id;
+          const sid = s.subject_id || s.exam_schedules?.subject_id;
           if (!cid || !sid) return false;
           return allowedPairs.has(`${cid}::${sid}`);
         });
@@ -194,16 +188,55 @@ function NilaiPage() {
     },
   });
 
-  // Filter pencarian lokal (nama / NIS) + batasi jumlah kartu yang dirender agar DOM tetap ringan
+  // Filter pencarian lokal (nama / NIS — mendukung snapshot jika akun siswa sudah dihapus)
   const filteredSessions = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return sessions;
     return sessions.filter((s: any) => {
-      const name = (s.students?.name || "").toLowerCase();
-      const nis = (s.students?.nis || "").toLowerCase();
+      const name = (s.students?.name || s.student_name_snapshot || "").toLowerCase();
+      const nis = (s.students?.nis || s.student_nis_snapshot || "").toLowerCase();
       return name.includes(q) || nis.includes(q);
     });
   }, [sessions, searchQuery]);
+
+  // Hapus Massal History Ujian sesuai filter Kelas / Mapel / Pencarian aktif
+  const [deletingBulkHistory, setDeletingBulkHistory] = useState(false);
+  const handleDeleteBulkHistory = async () => {
+    if (filteredSessions.length === 0) return;
+
+    const classNameLabel =
+      selectedClassId === "all"
+        ? "Semua Kelas"
+        : `Kelas ${classes.find((c: any) => c.id === selectedClassId)?.name || "-"}`;
+    const subjectNameLabel =
+      selectedSubjectId === "all"
+        ? "Semua Mata Pelajaran"
+        : `Mapel ${visibleSubjects.find((s: any) => s.id === selectedSubjectId)?.name || allSubjects.find((s: any) => s.id === selectedSubjectId)?.name || "-"}`;
+
+    const confirmed = await showDeleteConfirm(
+      `SEMUA, ${filteredSessions.length} riwayat ujian (${classNameLabel} · ${subjectNameLabel})`
+    );
+    if (!confirmed) return;
+
+    setDeletingBulkHistory(true);
+    try {
+      const ids = filteredSessions.map((s: any) => s.id as string);
+      for (let i = 0; i < ids.length; i += 100) {
+        const batch = ids.slice(i, i + 100);
+        const { error } = await supabase.from("exam_sessions").delete().in("id", batch);
+        if (error) throw error;
+      }
+      qc.invalidateQueries({ queryKey: ["submissions-guru"] });
+      showSuccess(
+        "Riwayat Dihapus",
+        `${ids.length} riwayat ujian (${classNameLabel} · ${subjectNameLabel}) berhasil dihapus.`
+      );
+    } catch (e: any) {
+      showError("Gagal Menghapus Riwayat", e.message || "Terjadi kesalahan saat menghapus riwayat ujian.");
+    } finally {
+      setDeletingBulkHistory(false);
+    }
+  };
 
   const displayedSessions = useMemo(
     () => filteredSessions.slice(0, visibleCount),
@@ -270,10 +303,10 @@ function NilaiPage() {
 
         return {
           "No": idx + 1,
-          "NIS": student?.nis || "",
-          "Nama Siswa": student?.name || "",
-          "Kelas": student?.classes?.name || "",
-          "Mata Pelajaran": sched?.subjects?.name || sched?.subject_id || "",
+          "NIS": student?.nis || s.student_nis_snapshot || "",
+          "Nama Siswa": student?.name || s.student_name_snapshot || "Siswa Dihapus",
+          "Kelas": student?.classes?.name || s.class_name_snapshot || "",
+          "Mata Pelajaran": sched?.subjects?.name || sched?.subject_id || s.subject_name_snapshot || s.subject_id || "",
           "Poin PG": bd?.pg ? `${bd.pg.correct}/${bd.pg.total}` : "-",
           "Nilai PG": bd?.pg ? (bd.pg.score ?? "-") : "-",
           "Poin PGK": bd?.mc ? `${bd.mc.correct}/${bd.mc.total}` : "-",
@@ -497,16 +530,29 @@ function NilaiPage() {
       <section className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-xl font-bold">Hasil Ujian ({filteredSessions.length})</h2>
-          <input
-            type="search"
-            value={searchQuery}
-            onChange={(e) => {
-              setSearchQuery(e.target.value);
-              setVisibleCount(20);
-            }}
-            placeholder="Cari nama atau NIS siswa..."
-            className="w-full sm:w-64 rounded-xl border-2 border-input bg-background px-3 py-1.5 text-xs outline-none focus:border-ring"
-          />
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setVisibleCount(20);
+              }}
+              placeholder="Cari nama atau NIS siswa..."
+              className="flex-1 sm:flex-none sm:w-64 rounded-xl border-2 border-input bg-background px-3 py-1.5 text-xs outline-none focus:border-ring"
+            />
+            {filteredSessions.length > 0 && (
+              <button
+                type="button"
+                onClick={handleDeleteBulkHistory}
+                disabled={deletingBulkHistory}
+                title="Hapus semua riwayat ujian sesuai filter kelas/mapel yang dipilih"
+                className="rounded-xl border-2 border-destructive/40 bg-destructive/10 px-3 py-1.5 text-xs font-bold text-destructive hover:bg-destructive hover:text-destructive-foreground disabled:opacity-50 transition shrink-0"
+              >
+                {deletingBulkHistory ? "Menghapus..." : `Hapus History (${filteredSessions.length})`}
+              </button>
+            )}
+          </div>
         </div>
 
         {isLoading ? (
@@ -557,7 +603,31 @@ function SubmissionCard({
 }) {
   const student = session.students;
   const sched = session.exam_schedules;
+  const studentName = student?.name || session.student_name_snapshot || "Siswa Dihapus";
+  const studentNis = student?.nis || session.student_nis_snapshot || "-";
+  const className = student?.classes?.name || session.class_name_snapshot || "-";
+  const subjectName = sched?.subjects?.name || sched?.subject_id || session.subject_name_snapshot || session.subject_id || "-";
   const essayScores = (session.essay_scores as Record<string, number | null>) || {};
+  const [deletingSingle, setDeletingSingle] = useState(false);
+
+  const handleDeleteSingle = async () => {
+    const confirmed = await showDeleteConfirm(
+      `riwayat ujian ${studentName} (${subjectName} · Kelas ${className})`
+    );
+    if (!confirmed) return;
+
+    setDeletingSingle(true);
+    try {
+      const { error } = await supabase.from("exam_sessions").delete().eq("id", session.id);
+      if (error) throw error;
+      showSuccess("Riwayat Dihapus", `Riwayat ujian ${studentName} berhasil dihapus.`);
+      onSaved();
+    } catch (e: any) {
+      showError("Gagal Menghapus Riwayat", e.message || "Terjadi kesalahan saat menghapus riwayat siswa.");
+    } finally {
+      setDeletingSingle(false);
+    }
+  };
 
   // Ambil daftar ID soal esai (hanya relevan jika fitur esai aktif secara sistem)
   const essayQuestionIds = Object.keys(essayScores);
@@ -653,10 +723,22 @@ function SubmissionCard({
       {/* Ringkasan Profil Siswa & Skor */}
       <div className="flex flex-wrap items-start justify-between gap-3 border-b pb-3">
         <div>
-          <p className="text-lg font-bold">{student?.name || "Nama Siswa"}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-lg font-bold">{studentName}</p>
+            {!student && (
+              <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                Akun Siswa Dihapus
+              </span>
+            )}
+            {!sched && (
+              <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-bold text-muted-foreground">
+                Jadwal Dihapus
+              </span>
+            )}
+          </div>
           <p className="text-xs text-muted-foreground">
-            NIS: <b>{student?.nis}</b> · Kelas: <b>{student?.classes?.name}</b> · Mapel:{" "}
-            <b>{sched?.subjects?.name || sched?.subject_id}</b>
+            NIS: <b>{studentNis}</b> · Kelas: <b>{className}</b> · Mapel:{" "}
+            <b>{subjectName}</b>
           </p>
           {session.finished_at && (
             <p className="text-[11px] text-muted-foreground">
@@ -715,17 +797,28 @@ function SubmissionCard({
             {session.mc_total ? Math.round(((session.mc_correct ?? 0) / session.mc_total) * 100) : 0}%)
           </div>
 
-          <button
-            type="button"
-            onClick={() => setShowFullHistory(!showFullHistory)}
-            className={`flex items-center gap-1.5 rounded-xl border-2 px-3.5 py-1.5 text-xs font-bold transition shadow-sm ${showFullHistory
-                ? "border-primary bg-primary text-primary-foreground"
-                : "border-border bg-background text-foreground hover:border-primary hover:bg-muted"
-              }`}
-          >
-            <span>{showFullHistory ? "Tutup Riwayat Jawaban" : "Lihat Riwayat Pekerjaan Siswa"}</span>
-            <span className="text-xs">{showFullHistory ? "▲" : "▼"}</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowFullHistory(!showFullHistory)}
+              className={`flex items-center gap-1.5 rounded-xl border-2 px-3.5 py-1.5 text-xs font-bold transition shadow-sm ${showFullHistory
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : "border-border bg-background text-foreground hover:border-primary hover:bg-muted"
+                }`}
+            >
+              <span>{showFullHistory ? "Tutup Riwayat Jawaban" : "Lihat Riwayat Pekerjaan Siswa"}</span>
+              <span className="text-xs">{showFullHistory ? "▲" : "▼"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleDeleteSingle}
+              disabled={deletingSingle}
+              title={`Hapus riwayat ujian ${studentName}`}
+              className="rounded-xl border-2 border-destructive/40 bg-destructive/10 px-3 py-1.5 text-xs font-bold text-destructive hover:bg-destructive hover:text-destructive-foreground disabled:opacity-50 transition"
+            >
+              {deletingSingle ? "Menghapus..." : "Hapus"}
+            </button>
+          </div>
         </div>
       </div>
 

@@ -46,11 +46,11 @@ export const getSessionQuestionsReviewFn = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const { user, role, admin } = await verifyTeacherOrAdminAuth();
 
-    // 1. Ambil data sesi ujian beserta jadwalnya (class_id & subject_id)
+    // 1. Ambil data sesi ujian beserta jadwalnya (dan kolom snapshot class_id & subject_id bila jadwal/siswa sudah dihapus)
     const { data: session, error: sessErr } = await (admin
       .from("exam_sessions") as any)
       .select(`
-        id, question_ids, answers, essay_scores, mc_correct, mc_total, final_score,
+        id, class_id, subject_id, question_ids, answers, essay_scores, mc_correct, mc_total, final_score,
         exam_schedules (class_id, subject_id),
         students (class_id)
       `)
@@ -76,8 +76,8 @@ export const getSessionQuestionsReviewFn = createServerFn({ method: "POST" })
 
     // 3. Otorisasi KETAT untuk Guru berdasarkan tabel teacher_assignments (Admin boleh melihat semua riwayat ujian)
     if (role !== "admin") {
-      const sessClassId = session.students?.class_id || session.exam_schedules?.class_id;
-      const sessSubjectId = session.exam_schedules?.subject_id;
+      const sessClassId = session.class_id || session.students?.class_id || session.exam_schedules?.class_id;
+      const sessSubjectId = session.subject_id || session.exam_schedules?.subject_id;
 
       let isAllowed = false;
       if (sessClassId && sessSubjectId) {
@@ -165,7 +165,7 @@ export const getSessionsScoreBreakdownsFn = createServerFn({ method: "POST" })
 
     const { data: sessRows } = await (admin.from("exam_sessions") as any)
       .select(`
-        id, question_ids, answers, essay_scores, score_breakdown,
+        id, class_id, subject_id, question_ids, answers, essay_scores, score_breakdown,
         students (class_id),
         exam_schedules (class_id, subject_id)
       `)
@@ -177,8 +177,8 @@ export const getSessionsScoreBreakdownsFn = createServerFn({ method: "POST" })
 
     for (const s of sessRows || []) {
       if (allowedPairs) {
-        const cid = s.students?.class_id || s.exam_schedules?.class_id;
-        const sid = s.exam_schedules?.subject_id;
+        const cid = s.class_id || s.students?.class_id || s.exam_schedules?.class_id;
+        const sid = s.subject_id || s.exam_schedules?.subject_id;
         if (!cid || !sid || !allowedPairs.has(`${cid}::${sid}`)) continue;
       }
       if (s.score_breakdown) {

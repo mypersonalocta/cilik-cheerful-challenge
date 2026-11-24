@@ -19,10 +19,13 @@ function escapeHtml(str: string | null | undefined): string {
 
 export function generateStudentReportHtml(data: StudentReviewData): string {
   const { session, questions, answers, essayScores = {} } = data;
-  const student = session.students || {};
+  const student = session.students || {
+    name: session.student_name_snapshot || "Siswa Dihapus",
+    nis: session.student_nis_snapshot || "-",
+  };
   const sched = session.exam_schedules || {};
-  const subjectName = sched.subjects?.name || sched.subject_id || "Ujian";
-  const className = student.classes?.name || student.class_id || "-";
+  const subjectName = sched.subjects?.name || sched.subject_id || session.subject_name_snapshot || session.subject_id || "Ujian";
+  const className = student.classes?.name || session.class_name_snapshot || student.class_id || "-";
   const finalScore = session.final_score != null ? session.final_score : "Belum Dinilai";
   const mcCorrect = session.mc_correct ?? 0;
   const mcTotal = session.mc_total ?? 0;
