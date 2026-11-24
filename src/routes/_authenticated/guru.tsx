@@ -373,6 +373,7 @@ function GuruPage() {
   const [duplicateTargetClassIds, setDuplicateTargetClassIds] = useState<string[]>([]);
   const [duplicateSkipExisting, setDuplicateSkipExisting] = useState(true);
   const [duplicatingQuestions, setDuplicatingQuestions] = useState(false);
+  const [deletingAllQuestions, setDeletingAllQuestions] = useState(false);
 
   // Edit Soal State
   const [editingQuestion, setEditingQuestion] = useState<any | null>(null);
@@ -688,6 +689,54 @@ function GuruPage() {
     } else {
       showSuccess("Soal Dihapus", "Soal berhasil dihapus dari bank soal.");
       qc.invalidateQueries({ queryKey });
+    }
+  };
+
+  // Hapus Semua Soal berdasarkan Kelas, Mapel, dan Jenis Soal yang dipilih
+  const handleRemoveAllQuestions = async () => {
+    if (!activeClass || !activeSubject) return;
+    const targetQuestions =
+      filterKind === "all"
+        ? questionList
+        : questionList.filter((q: any) => q.kind === filterKind);
+    if (targetQuestions.length === 0) return;
+
+    const kindLabelMap: Record<string, string> = {
+      all: "",
+      pg: "Pilihan Ganda ",
+      mc: "Pilihan Ganda Kompleks ",
+      kategori: "Kategori (Benar/Salah) ",
+      esai: "Esai ",
+    };
+    const kindLabel = kindLabelMap[filterKind] ?? "";
+
+    const confirmed = await showDeleteConfirm(
+      `SEMUA, ${targetQuestions.length} soal ${kindLabel}mata pelajaran ${(activeSubject as any).name} untuk Kelas ${(activeClass as any).name}`
+    );
+    if (!confirmed) return;
+
+    setDeletingAllQuestions(true);
+    try {
+      let delQuery = supabase
+        .from("questions")
+        .delete()
+        .eq("class_id", (activeClass as any).id)
+        .eq("subject_id", (activeSubject as any).id);
+      if (filterKind !== "all") {
+        delQuery = delQuery.eq("kind", filterKind);
+      }
+      const { error } = await delQuery;
+      if (error) {
+        showError("Gagal Menghapus Soal", error.message);
+      } else {
+        showSuccess(
+          "Soal Berhasil Dihapus",
+          `${targetQuestions.length} soal ${kindLabel}${(activeSubject as any).name} untuk Kelas ${(activeClass as any).name} berhasil dihapus.`
+        );
+        qc.invalidateQueries({ queryKey: ["questions"] });
+      }
+    } finally {
+      setDeletingAllQuestions(false);
     }
   };
 
@@ -1346,6 +1395,38 @@ function GuruPage() {
             onChange={(e) => setSearchQuestion(e.target.value)}
             className="flex-1 rounded-xl border border-input bg-background px-3 py-1.5 text-xs outline-none min-w-[150px]"
           />
+
+          {activeClass &&
+            activeSubject &&
+            (filterKind === "all"
+              ? questionList.length > 0
+              : questionList.some((q: any) => q.kind === filterKind)) && (
+              <button
+                type="button"
+                onClick={handleRemoveAllQuestions}
+                disabled={deletingAllQuestions}
+                title={`Hapus semua soal ${filterKind === "all" ? "" : `jenis ${filterKind.toUpperCase()} `}${(activeSubject as any).name} di Kelas ${(activeClass as any).name}`}
+                className="rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-1.5 text-xs font-bold text-destructive hover:bg-destructive hover:text-destructive-foreground disabled:opacity-50 transition shrink-0"
+              >
+                {deletingAllQuestions
+                  ? "Menghapus..."
+                  : `Hapus ${
+                      filterKind === "all"
+                        ? "Semua"
+                        : filterKind === "pg"
+                          ? "PG"
+                          : filterKind === "mc"
+                            ? "MC"
+                            : filterKind === "kategori"
+                              ? "Kategori"
+                              : "Esai"
+                    } (${
+                      filterKind === "all"
+                        ? questionList.length
+                        : questionList.filter((q: any) => q.kind === filterKind).length
+                    })`}
+              </button>
+            )}
         </div>
 
         {isLoading ? (

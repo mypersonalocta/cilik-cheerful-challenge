@@ -1646,6 +1646,59 @@ function AdminDashboardPage() {
   const [duplicateTargetClassIds, setDuplicateTargetClassIds] = useState<string[]>([]);
   const [duplicateSkipExisting, setDuplicateSkipExisting] = useState(true);
   const [duplicatingQuestions, setDuplicatingQuestions] = useState(false);
+  const [deletingAllQuestions, setDeletingAllQuestions] = useState(false);
+
+  const handleDeleteAllAdminQuestions = async () => {
+    if (filterClassId === "all" || filterSubjectId === "all") return;
+    const matchedQuestions = (questions as any[]).filter(
+      (q: any) =>
+        q.class_id === filterClassId &&
+        q.subject_id === filterSubjectId &&
+        (filterQuestionKind === "all" || q.kind === filterQuestionKind)
+    );
+    const matchedCount = matchedQuestions.length;
+    if (matchedCount === 0) return;
+
+    const className = classes.find((c: any) => c.id === filterClassId)?.name || "-";
+    const subjectName = subjects.find((s: any) => s.id === filterSubjectId)?.name || "-";
+    const kindLabelMap: Record<string, string> = {
+      all: "",
+      pg: "Pilihan Ganda ",
+      mc: "Pilihan Ganda Kompleks ",
+      kategori: "Kategori (Benar/Salah) ",
+      esai: "Esai ",
+    };
+    const kindLabel = kindLabelMap[filterQuestionKind] ?? "";
+
+    const confirmed = await showDeleteConfirm(
+      `SEMUA, ${matchedCount} soal ${kindLabel}mata pelajaran ${subjectName} untuk Kelas ${className}`
+    );
+    if (!confirmed) return;
+
+    setDeletingAllQuestions(true);
+    try {
+      let delQuery = supabase
+        .from("questions")
+        .delete()
+        .eq("class_id", filterClassId)
+        .eq("subject_id", filterSubjectId);
+      if (filterQuestionKind !== "all") {
+        delQuery = delQuery.eq("kind", filterQuestionKind);
+      }
+      const { error } = await delQuery;
+      if (error) {
+        showError("Gagal Menghapus Soal", error.message);
+      } else {
+        showSuccess(
+          "Soal Berhasil Dihapus",
+          `${matchedCount} soal ${kindLabel}${subjectName} untuk Kelas ${className} berhasil dihapus.`
+        );
+        qc.invalidateQueries({ queryKey: ["admin-questions"] });
+      }
+    } finally {
+      setDeletingAllQuestions(false);
+    }
+  };
 
   const handleDuplicateAdminQuestions = async () => {
     if (filterClassId === "all" || filterSubjectId === "all" || filteredQuestions.length === 0) return;
@@ -3525,6 +3578,37 @@ function AdminDashboardPage() {
                 onChange={(e) => setQuestionSearch(e.target.value)}
                 className="rounded-xl border border-input bg-background px-3 py-1.5 text-xs outline-none min-w-[150px]"
               />
+
+              {filterClassId !== "all" && filterSubjectId !== "all" && filteredQuestions.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleDeleteAllAdminQuestions}
+                  disabled={deletingAllQuestions}
+                  title="Hapus soal pada kelas, mata pelajaran, dan jenis soal terpilih"
+                  className="rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-1.5 text-xs font-bold text-destructive hover:bg-destructive hover:text-destructive-foreground disabled:opacity-50 transition shrink-0"
+                >
+                  {deletingAllQuestions
+                    ? "Menghapus..."
+                    : `Hapus ${
+                        filterQuestionKind === "all"
+                          ? "Semua"
+                          : filterQuestionKind === "pg"
+                            ? "PG"
+                            : filterQuestionKind === "mc"
+                              ? "MC"
+                              : filterQuestionKind === "kategori"
+                                ? "Kategori"
+                                : "Esai"
+                      } (${
+                        (questions as any[]).filter(
+                          (q: any) =>
+                            q.class_id === filterClassId &&
+                            q.subject_id === filterSubjectId &&
+                            (filterQuestionKind === "all" || q.kind === filterQuestionKind)
+                        ).length
+                      })`}
+                </button>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
