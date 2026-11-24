@@ -368,6 +368,12 @@ function GuruPage() {
   const [filterKind, setFilterKind] = useState<"all" | "pg" | "esai" | "mc" | "kategori">("all");
   const [searchQuestion, setSearchQuestion] = useState("");
 
+  // Duplikat Soal yang Sudah Ada ke Kelas Lain
+  const [showDuplicateModal, setShowDuplicateModal] = useState(false);
+  const [duplicateTargetClassIds, setDuplicateTargetClassIds] = useState<string[]>([]);
+  const [duplicateSkipExisting, setDuplicateSkipExisting] = useState(true);
+  const [duplicatingQuestions, setDuplicatingQuestions] = useState(false);
+
   // Edit Soal State
   const [editingQuestion, setEditingQuestion] = useState<any | null>(null);
   const [editQKind, setEditQKind] = useState<"pg" | "esai" | "mc" | "kategori">("pg");
@@ -682,6 +688,88 @@ function GuruPage() {
     } else {
       showSuccess("Soal Dihapus", "Soal berhasil dihapus dari bank soal.");
       qc.invalidateQueries({ queryKey });
+    }
+  };
+
+  // Duplikat soal yang sedang tampil (sesuai kelas, mapel, dan filter) ke kelas lain yang diampu
+  const handleDuplicateQuestions = async () => {
+    if (!activeClass || !activeSubject || filteredQuestions.length === 0) return;
+    const allowedIds = new Set(copyableClasses.map((c: any) => c.id));
+    const targetIds = duplicateTargetClassIds.filter((id) => allowedIds.has(id));
+    if (targetIds.length === 0) {
+      showWarning("Pilih Kelas Tujuan", "Pilih minimal satu kelas tujuan untuk menduplikat soal.");
+      return;
+    }
+
+    setDuplicatingQuestions(true);
+    try {
+      const existingKeys = new Set<string>();
+      if (duplicateSkipExisting) {
+        const { data: existingRows } = await (supabase.from("questions") as any)
+          .select("class_id, kind, question")
+          .in("class_id", targetIds)
+          .eq("subject_id", (activeSubject as any).id);
+        for (const r of existingRows || []) {
+          existingKeys.add(`${r.class_id}::${r.kind}::${String(r.question || "").trim().toLowerCase()}`);
+        }
+      }
+
+      const rowsToInsert: any[] = [];
+      let skippedCount = 0;
+
+      for (const targetClassId of targetIds) {
+        for (const q of filteredQuestions) {
+          const key = `${targetClassId}::${q.kind}::${String(q.question || "").trim().toLowerCase()}`;
+          if (duplicateSkipExisting && existingKeys.has(key)) {
+            skippedCount++;
+            continue;
+          }
+          existingKeys.add(key);
+          rowsToInsert.push({
+            class_id: targetClassId,
+            subject_id: (activeSubject as any).id,
+            kind: q.kind,
+            question: q.question,
+            options: q.options ?? null,
+            categories: q.categories ?? null,
+            answer: q.answer ?? null,
+            answers: q.answers ?? null,
+            image_url: q.image_url ?? null,
+            option_images: q.option_images ?? null,
+            created_by: user?.id,
+          });
+        }
+      }
+
+      if (rowsToInsert.length === 0) {
+        showWarning(
+          "Tidak Ada Soal Baru Disalin",
+          "Semua soal yang dipilih sudah ada di kelas tujuan."
+        );
+        return;
+      }
+
+      const { error } = await (supabase.from("questions") as any).insert(rowsToInsert);
+      if (error) {
+        showError("Gagal Menduplikat Soal", error.message);
+        return;
+      }
+
+      const targetNames = targetIds
+        .map((id) => copyableClasses.find((c: any) => c.id === id)?.name)
+        .filter(Boolean)
+        .join(", ");
+
+      qc.invalidateQueries({ queryKey: ["questions"] });
+      setShowDuplicateModal(false);
+      setDuplicateTargetClassIds([]);
+
+      showSuccess(
+        "Soal Berhasil Diduplikat",
+        `${rowsToInsert.length} soal berhasil disalin ke Kelas ${targetNames}${skippedCount > 0 ? ` (${skippedCount} soal dilewati karena sudah ada)` : ""}.`
+      );
+    } finally {
+      setDuplicatingQuestions(false);
     }
   };
 
@@ -1221,6 +1309,19 @@ function GuruPage() {
           <h2 className="text-xl font-bold">
             Daftar Soal {activeSubject ? (activeSubject as any).name : ""} · Kelas {(activeClass as any)?.name || "-"} ({filteredQuestions.length})
           </h2>
+          {filteredQuestions.length > 0 && copyableClasses.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setDuplicateTargetClassIds([]);
+                setDuplicateSkipExisting(true);
+                setShowDuplicateModal(true);
+              }}
+              className="rounded-xl border-2 border-primary/50 bg-primary/10 px-3.5 py-2 text-xs font-bold text-primary hover:bg-primary/20 transition"
+            >
+              Duplikat ke Kelas Lain ({filteredQuestions.length} Soal)
+            </button>
+          )}
         </div>
 
         {/* Filter Bar */}
@@ -1660,6 +1761,121 @@ function GuruPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Duplikat Soal yang Sudah Ada ke Kelas Lain */}
+      {showDuplicateModal && activeClass && activeSubject && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-3xl border-2 border-border bg-card p-6 shadow-pop space-y-4">
+            <div className="flex items-center justify-between border-b pb-3">
+              <div>
+                <h3 className="text-lg font-bold">Duplikat Soal ke Kelas Lain</h3>
+                <p className="text-xs text-muted-foreground">
+                  Salin soal yang sudah ada tanpa perlu upload ulang.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowDuplicateModal(false)}
+                className="text-xs text-muted-foreground hover:text-foreground"
+              >
+                Tutup
+              </button>
+            </div>
+
+            <div className="rounded-2xl border border-border bg-muted/40 p-3 text-xs space-y-1">
+              <div>
+                Sumber: <b>Kelas {(activeClass as any).name}</b> · <b>{(activeSubject as any).name}</b>
+              </div>
+              <div>
+                Jumlah soal disalin: <b>{filteredQuestions.length} soal</b>
+                {filterKind !== "all" ? ` (Filter: ${filterKind.toUpperCase()})` : ""}
+                {searchQuestion.trim() ? ` · Pencarian: "${searchQuestion.trim()}"` : ""}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-foreground">Pilih Kelas Tujuan:</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const allIds = copyableClasses.map((c: any) => c.id);
+                    setDuplicateTargetClassIds(
+                      duplicateTargetClassIds.length === allIds.length ? [] : allIds
+                    );
+                  }}
+                  className="text-[11px] font-bold text-primary hover:underline"
+                >
+                  {duplicateTargetClassIds.length === copyableClasses.length
+                    ? "Batal Pilih Semua"
+                    : "Pilih Semua Kelas"}
+                </button>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                {copyableClasses.map((c: any) => {
+                  const checked = duplicateTargetClassIds.includes(c.id);
+                  return (
+                    <label
+                      key={c.id}
+                      className={`flex items-center gap-2 rounded-xl border-2 px-3 py-2 text-xs font-semibold cursor-pointer transition ${
+                        checked
+                          ? "border-primary bg-primary/10 text-primary"
+                          : "border-border bg-background hover:border-primary/50"
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() =>
+                          setDuplicateTargetClassIds((prev) =>
+                            prev.includes(c.id)
+                              ? prev.filter((id) => id !== c.id)
+                              : [...prev, c.id]
+                          )
+                        }
+                        className="accent-primary"
+                      />
+                      <span>Kelas {c.name}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+
+            <label className="flex items-start gap-2 rounded-xl border border-border bg-muted/30 p-3 text-xs cursor-pointer">
+              <input
+                type="checkbox"
+                checked={duplicateSkipExisting}
+                onChange={(e) => setDuplicateSkipExisting(e.target.checked)}
+                className="mt-0.5 accent-primary"
+              />
+              <span>
+                <b>Lewati soal yang sudah ada</b> di kelas tujuan (mencegah soal ganda bila sebagian soal sudah pernah disalin sebelumnya).
+              </span>
+            </label>
+
+            <div className="flex gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowDuplicateModal(false)}
+                disabled={duplicatingQuestions}
+                className="w-1/2 rounded-xl border border-input py-2.5 text-xs font-bold hover:bg-muted transition"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={handleDuplicateQuestions}
+                disabled={duplicatingQuestions || duplicateTargetClassIds.length === 0}
+                className="w-1/2 rounded-xl bg-primary text-primary-foreground py-2.5 text-xs font-bold hover:opacity-95 disabled:opacity-50 transition"
+              >
+                {duplicatingQuestions ? "Menyalin…" : "Duplikat Sekarang"}
+              </button>
+            </div>
           </div>
         </div>
       )}
