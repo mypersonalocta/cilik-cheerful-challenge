@@ -226,6 +226,19 @@
   unicode-bidi: isolate;
 }
 
+/* Tampilan teks soal siswa: rata kanan-kiri rapi, spasi proporsional (tanpa spasi bolong/berlebih) */
+.question-prose {
+  white-space: pre-line;
+  text-align: justify;
+  text-justify: inter-word;
+  hyphens: auto;
+  -webkit-hyphens: auto;
+  text-wrap: pretty;
+  word-spacing: normal;
+  letter-spacing: normal;
+  overflow-wrap: break-word;
+}
+
 /* Varian mini 3x3 Dot Grid Loader untuk di dalam tombol (warna mengikuti currentColor agar kontras) */
 .loader-btn-wrap {
   display: inline-flex;

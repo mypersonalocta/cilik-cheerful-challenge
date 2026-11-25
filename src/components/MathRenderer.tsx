@@ -339,8 +339,9 @@ export function MathRenderer({
         }
         if (inKatexDepth > 0) return part;
 
-        // Format penekanan kata: ***bold italic***, **bold**, __underline__, *italic*
+        // Bersihkan spasi horizontal berlebih (dari copy-paste Word/PDF) dan format penekanan kata
         let formatted = part
+          .replace(/[ \t\u00A0]{2,}/g, " ")
           .replace(/\*\*\*([^\s*](?:[^*\n]*?[^\s*])?)\*\*\*/g, '<strong class="font-extrabold"><em class="italic">$1</em></strong>')
           .replace(/\*\*([^\s*](?:[^*\n]*?[^\s*])?)\*\*/g, '<strong class="font-extrabold">$1</strong>')
           .replace(/__([^\s_](?:[^_\n]*?[^\s_])?)__/g, '<u class="underline decoration-2 underline-offset-2">$1</u>')
