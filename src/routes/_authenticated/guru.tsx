@@ -758,14 +758,25 @@ function GuruPage() {
 
     setDuplicatingQuestions(true);
     try {
+      const buildQuestionSig = (targetClassId: string, q: any) =>
+        [
+          targetClassId,
+          q.kind || "",
+          String(q.question || "").trim().toLowerCase(),
+          JSON.stringify(q.options || []),
+          JSON.stringify(q.categories || []),
+          String(q.image_url || ""),
+          JSON.stringify(q.option_images || []),
+        ].join("::");
+
       const existingKeys = new Set<string>();
       if (duplicateSkipExisting) {
         const { data: existingRows } = await (supabase.from("questions") as any)
-          .select("class_id, kind, question")
+          .select("class_id, kind, question, options, categories, image_url, option_images")
           .in("class_id", targetIds)
           .eq("subject_id", (activeSubject as any).id);
         for (const r of existingRows || []) {
-          existingKeys.add(`${r.class_id}::${r.kind}::${String(r.question || "").trim().toLowerCase()}`);
+          existingKeys.add(buildQuestionSig(r.class_id, r));
         }
       }
 
@@ -774,12 +785,11 @@ function GuruPage() {
 
       for (const targetClassId of targetIds) {
         for (const q of filteredQuestions) {
-          const key = `${targetClassId}::${q.kind}::${String(q.question || "").trim().toLowerCase()}`;
+          const key = buildQuestionSig(targetClassId, q);
           if (duplicateSkipExisting && existingKeys.has(key)) {
             skippedCount++;
             continue;
           }
-          existingKeys.add(key);
           rowsToInsert.push({
             class_id: targetClassId,
             subject_id: (activeSubject as any).id,
