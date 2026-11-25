@@ -1499,6 +1499,8 @@ function AdminDashboardPage() {
   const [isAddingQuestion, setIsAddingQuestion] = useState(false);
   const [isImportingQuestions, setIsImportingQuestions] = useState(false);
   const [importClassId, setImportClassId] = useState("");
+  const [importExtraClassIds, setImportExtraClassIds] = useState<string[]>([]);
+  const [showImportCopyClasses, setShowImportCopyClasses] = useState(false);
   const [importSubjectId, setImportSubjectId] = useState("");
   const [newQClassId, setNewQClassId] = useState("");
   const [newQExtraClassIds, setNewQExtraClassIds] = useState<string[]>([]);
@@ -1649,6 +1651,8 @@ function AdminDashboardPage() {
 
   // Duplikat Soal yang Sudah Ada ke Kelas Lain (Admin)
   const [showDuplicateModal, setShowDuplicateModal] = useState(false);
+  const [dupSourceClassId, setDupSourceClassId] = useState("");
+  const [dupSourceSubjectId, setDupSourceSubjectId] = useState("");
   const [duplicateTargetClassIds, setDuplicateTargetClassIds] = useState<string[]>([]);
   const [duplicateSkipExisting, setDuplicateSkipExisting] = useState(true);
   const [duplicatingQuestions, setDuplicatingQuestions] = useState(false);
@@ -1707,8 +1711,11 @@ function AdminDashboardPage() {
   };
 
   const handleDuplicateAdminQuestions = async () => {
-    if (filterClassId === "all" || filterSubjectId === "all" || filteredQuestions.length === 0) return;
-    const targetIds = duplicateTargetClassIds.filter((id) => id !== filterClassId);
+    if (!dupSourceClassId || !dupSourceSubjectId) {
+      showWarning("Pilih Sumber Soal", "Pilih kelas dan mata pelajaran sumber terlebih dahulu.");
+      return;
+    }
+    const targetIds = duplicateTargetClassIds.filter((id) => id !== dupSourceClassId);
     if (targetIds.length === 0) {
       showWarning("Pilih Kelas Tujuan", "Pilih minimal satu kelas tujuan untuk menduplikat soal.");
       return;
@@ -1716,6 +1723,25 @@ function AdminDashboardPage() {
 
     setDuplicatingQuestions(true);
     try {
+      // Ambil seluruh soal dari kelas & mapel sumber langsung dari database agar selalu akurat
+      let srcQuery = (supabase.from("questions") as any)
+        .select("id, kind, question, options, categories, answer, answers, image_url, option_images, created_by")
+        .eq("class_id", dupSourceClassId)
+        .eq("subject_id", dupSourceSubjectId)
+        .order("created_at", { ascending: true });
+      if (filterQuestionKind !== "all") {
+        srcQuery = srcQuery.eq("kind", filterQuestionKind);
+      }
+      const { data: sourceQuestions, error: srcErr } = await srcQuery;
+      if (srcErr) {
+        showError("Gagal Memuat Soal Sumber", srcErr.message);
+        return;
+      }
+      if (!sourceQuestions || sourceQuestions.length === 0) {
+        showWarning("Soal Sumber Kosong", "Tidak ada soal pada kelas dan mata pelajaran sumber yang dipilih.");
+        return;
+      }
+
       const buildQuestionSig = (targetClassId: string, q: any) =>
         [
           targetClassId,
@@ -1732,7 +1758,7 @@ function AdminDashboardPage() {
         const { data: existingRows } = await (supabase.from("questions") as any)
           .select("class_id, kind, question, options, categories, image_url, option_images")
           .in("class_id", targetIds)
-          .eq("subject_id", filterSubjectId);
+          .eq("subject_id", dupSourceSubjectId);
         for (const r of existingRows || []) {
           existingKeys.add(buildQuestionSig(r.class_id, r));
         }
@@ -1742,7 +1768,7 @@ function AdminDashboardPage() {
       let skippedCount = 0;
 
       for (const targetClassId of targetIds) {
-        for (const q of filteredQuestions as any[]) {
+        for (const q of sourceQuestions as any[]) {
           const key = buildQuestionSig(targetClassId, q);
           if (duplicateSkipExisting && existingKeys.has(key)) {
             skippedCount++;
@@ -1750,7 +1776,7 @@ function AdminDashboardPage() {
           }
           rowsToInsert.push({
             class_id: targetClassId,
-            subject_id: filterSubjectId,
+            subject_id: dupSourceSubjectId,
             kind: q.kind,
             question: q.question,
             options: q.options ?? null,
@@ -1759,7 +1785,7 @@ function AdminDashboardPage() {
             answers: q.answers ?? null,
             image_url: q.image_url ?? null,
             option_images: q.option_images ?? null,
-            created_by: q.created_by ?? null,
+            created_by: q.created_by ?? user?.id ?? null,
           });
         }
       }
@@ -3647,23 +3673,27 @@ function AdminDashboardPage() {
                 </button>
               </div>
 
-              {filterClassId !== "all" && filterSubjectId !== "all" && filteredQuestions.length > 0 && (
+              {classes.length > 1 && (
                 <button
                   type="button"
                   onClick={() => {
+                    setDupSourceClassId(filterClassId !== "all" ? filterClassId : classes[0]?.id || "");
+                    setDupSourceSubjectId(filterSubjectId !== "all" ? filterSubjectId : subjects[0]?.id || "");
                     setDuplicateTargetClassIds([]);
                     setDuplicateSkipExisting(true);
                     setShowDuplicateModal(true);
                   }}
                   className={`${btn} border-2 border-primary/50 bg-primary/10 text-primary hover:bg-primary/20`}
                 >
-                  Duplikat ke Kelas Lain ({filteredQuestions.length})
+                  Duplikat ke Kelas Lain
                 </button>
               )}
               <button
                 onClick={() => {
                   setImportClassId(filterClassId !== "all" ? filterClassId : classes[0]?.id || "");
                   setImportSubjectId(filterSubjectId !== "all" ? filterSubjectId : subjects[0]?.id || "");
+                  setImportExtraClassIds([]);
+                  setShowImportCopyClasses(false);
                   setIsImportingQuestions(true);
                 }}
                 className={`${btn} bg-emerald-600 text-white hover:bg-emerald-700`}
@@ -3850,34 +3880,125 @@ function AdminDashboardPage() {
             </div>
 
             {/* Pemilihan Kelas dan Mata Pelajaran Tujuan */}
-            <div className="grid grid-cols-2 gap-3 bg-muted/40 p-4 rounded-2xl border">
-              <div>
-                <label className="block text-xs font-bold mb-1">Target Kelas:</label>
-                <select
-                  value={importClassId}
-                  onChange={(e) => setImportClassId(e.target.value)}
-                  className="w-full rounded-xl border border-input bg-background px-3 py-2 text-xs outline-none"
-                >
-                  <option value="" disabled>-- Pilih Kelas --</option>
-                  {classes.map((c) => (
-                    <option key={c.id} value={c.id}>Kelas {c.name}</option>
-                  ))}
-                </select>
+            <div className="space-y-3 bg-muted/40 p-4 rounded-2xl border">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold mb-1">Target Kelas Utama:</label>
+                  <select
+                    value={importClassId}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setImportClassId(nextId);
+                      setImportExtraClassIds((prev) => prev.filter((id) => id !== nextId));
+                    }}
+                    className="w-full rounded-xl border border-input bg-background px-3 py-2 text-xs outline-none"
+                  >
+                    <option value="" disabled>-- Pilih Kelas --</option>
+                    {classes.map((c) => (
+                      <option key={c.id} value={c.id}>Kelas {c.name}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold mb-1">Target Mata Pelajaran:</label>
+                  <select
+                    value={importSubjectId}
+                    onChange={(e) => setImportSubjectId(e.target.value)}
+                    className="w-full rounded-xl border border-input bg-background px-3 py-2 text-xs outline-none"
+                  >
+                    <option value="" disabled>-- Pilih Mapel --</option>
+                    {subjects.map((s) => (
+                      <option key={s.id} value={s.id}>{s.name}</option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold mb-1">Target Mata Pelajaran:</label>
-                <select
-                  value={importSubjectId}
-                  onChange={(e) => setImportSubjectId(e.target.value)}
-                  className="w-full rounded-xl border border-input bg-background px-3 py-2 text-xs outline-none"
-                >
-                  <option value="" disabled>-- Pilih Mapel --</option>
-                  {subjects.map((s) => (
-                    <option key={s.id} value={s.id}>{s.name}</option>
-                  ))}
-                </select>
-              </div>
+              {/* Opsi Salin Sekaligus ke Kelas Lain (sama seperti di Portal Guru) */}
+              {importClassId && classes.length > 1 && (
+                <div className="rounded-xl border border-border bg-background/70 px-3 py-2.5 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs">
+                      <span className="font-bold text-foreground">Salin soal hasil impor ke kelas lain:</span>{" "}
+                      <span className="text-muted-foreground">
+                        {importExtraClassIds.length === 0
+                          ? `Hanya Kelas ${classes.find((c) => c.id === importClassId)?.name || "-"}`
+                          : `Kelas ${classes.find((c) => c.id === importClassId)?.name || "-"}, ${importExtraClassIds
+                              .map((id) => classes.find((c) => c.id === id)?.name)
+                              .filter(Boolean)
+                              .join(", ")}`}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {importExtraClassIds.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setImportExtraClassIds([])}
+                          className="text-xs font-semibold text-muted-foreground hover:underline"
+                        >
+                          Reset
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setShowImportCopyClasses((v) => !v)}
+                        className="rounded-lg border border-primary/40 bg-primary/10 px-2.5 py-1 text-xs font-bold text-primary hover:bg-primary/20 transition"
+                      >
+                        {showImportCopyClasses ? "Tutup" : importExtraClassIds.length > 0 ? "Ubah Kelas" : "+ Pilih Kelas"}
+                      </button>
+                    </div>
+                  </div>
+
+                  {showImportCopyClasses && (
+                    <div className="pt-2 border-t border-border/60 space-y-2">
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const others = classes.filter((c) => c.id !== importClassId).map((c) => c.id);
+                            setImportExtraClassIds(importExtraClassIds.length === others.length ? [] : others);
+                          }}
+                          className="text-[11px] font-bold text-primary hover:underline"
+                        >
+                          {importExtraClassIds.length === classes.filter((c) => c.id !== importClassId).length
+                            ? "Batal Pilih Semua"
+                            : "Pilih Semua Kelas"}
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+                        {classes
+                          .filter((c) => c.id !== importClassId)
+                          .map((c) => {
+                            const checked = importExtraClassIds.includes(c.id);
+                            return (
+                              <label
+                                key={c.id}
+                                className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 text-xs font-semibold cursor-pointer transition ${
+                                  checked
+                                    ? "border-primary bg-primary/10 text-primary"
+                                    : "border-border bg-card hover:border-primary/50"
+                                }`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() =>
+                                    setImportExtraClassIds((prev) =>
+                                      prev.includes(c.id) ? prev.filter((id) => id !== c.id) : [...prev, c.id]
+                                    )
+                                  }
+                                  className="accent-primary"
+                                />
+                                <span>{c.name}</span>
+                              </label>
+                            );
+                          })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Komponen Word / PDF Import */}
@@ -3888,9 +4009,11 @@ function AdminDashboardPage() {
                 subjectId={importSubjectId}
                 subjectName={subjects.find((s) => s.id === importSubjectId)?.name || ""}
                 availableClasses={classes.map((c) => ({ id: c.id, name: c.name }))}
+                externalTargetClassIds={Array.from(new Set([importClassId, ...importExtraClassIds]))}
                 essayEnabled={essayEnabled}
                 onSaved={() => {
                   qc.invalidateQueries({ queryKey: ["admin-questions"] });
+                  setImportExtraClassIds([]);
                   setIsImportingQuestions(false);
                   showSuccess("Berhasil Menyimpan Soal", "Semua soal hasil ekstraksi telah ditambahkan ke bank soal!");
                 }}
@@ -4589,14 +4712,14 @@ function AdminDashboardPage() {
       )}
 
       {/* Modal Duplikat Soal ke Kelas Lain (Admin) */}
-      {showDuplicateModal && filterClassId !== "all" && filterSubjectId !== "all" && (
+      {showDuplicateModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
           <div className="w-full max-w-md rounded-3xl border-2 border-border bg-card p-6 shadow-pop space-y-4">
             <div className="flex items-center justify-between border-b pb-3">
               <div>
                 <h3 className="text-lg font-bold">Duplikat Soal ke Kelas Lain</h3>
                 <p className="text-xs text-muted-foreground">
-                  Salin bank soal sesuai filter saat ini tanpa upload ulang.
+                  Salin bank soal dari satu kelas ke kelas lain tanpa upload ulang.
                 </p>
               </div>
               <button
@@ -4608,14 +4731,46 @@ function AdminDashboardPage() {
               </button>
             </div>
 
-            <div className="rounded-2xl border border-border bg-muted/40 p-3 text-xs space-y-1">
-              <div>
-                Sumber: <b>Kelas {classes.find((c: any) => c.id === filterClassId)?.name || "-"}</b> ·{" "}
-                <b>{subjects.find((s: any) => s.id === filterSubjectId)?.name || "-"}</b>
-              </div>
-              <div>
-                Jumlah soal disalin: <b>{filteredQuestions.length} soal</b>
-              </div>
+            <div className="grid grid-cols-2 gap-2.5 rounded-2xl border border-border bg-muted/40 p-3 text-xs">
+              <label className="block font-bold">
+                Kelas Sumber
+                <select
+                  value={dupSourceClassId}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    setDupSourceClassId(nextId);
+                    setDuplicateTargetClassIds((prev) => prev.filter((id) => id !== nextId));
+                  }}
+                  className="mt-1 w-full rounded-xl border border-input bg-background px-2.5 py-1.5 text-xs font-semibold outline-none"
+                >
+                  {classes.map((c: any) => (
+                    <option key={c.id} value={c.id}>
+                      Kelas {c.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="block font-bold">
+                Mapel Sumber
+                <select
+                  value={dupSourceSubjectId}
+                  onChange={(e) => setDupSourceSubjectId(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-input bg-background px-2.5 py-1.5 text-xs font-semibold outline-none"
+                >
+                  {subjects.map((s: any) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              {filterQuestionKind !== "all" && (
+                <div className="col-span-2 text-[11px] text-muted-foreground">
+                  Filter jenis soal aktif: <b>{filterQuestionKind.toUpperCase()}</b> (hanya jenis ini yang disalin).
+                </div>
+              )}
             </div>
 
             <div className="space-y-2">
@@ -4624,14 +4779,14 @@ function AdminDashboardPage() {
                 <button
                   type="button"
                   onClick={() => {
-                    const others = classes.filter((c: any) => c.id !== filterClassId).map((c: any) => c.id);
+                    const others = classes.filter((c: any) => c.id !== dupSourceClassId).map((c: any) => c.id);
                     setDuplicateTargetClassIds(
                       duplicateTargetClassIds.length === others.length ? [] : others
                     );
                   }}
                   className="text-[11px] font-bold text-primary hover:underline"
                 >
-                  {duplicateTargetClassIds.length === classes.filter((c: any) => c.id !== filterClassId).length
+                  {duplicateTargetClassIds.length === classes.filter((c: any) => c.id !== dupSourceClassId).length
                     ? "Batal Pilih Semua"
                     : "Pilih Semua Kelas"}
                 </button>
@@ -4639,7 +4794,7 @@ function AdminDashboardPage() {
 
               <div className="grid grid-cols-3 gap-2 max-h-56 overflow-y-auto pr-1">
                 {classes
-                  .filter((c: any) => c.id !== filterClassId)
+                  .filter((c: any) => c.id !== dupSourceClassId)
                   .map((c: any) => {
                     const checked = duplicateTargetClassIds.includes(c.id);
                     return (
