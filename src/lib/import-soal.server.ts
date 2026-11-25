@@ -44,6 +44,9 @@ PANDUAN KHUSUS BAHASA ARAB DAN MATEMATIKA:
 - TABEL DAN GAMBAR SOAL:
   * TABEL: Jika teks soal memiliki data tabel (tabel markdown dengan tanda pipe '|' dan baris divider '|---|'), PERTAHANKAN seluruh isi struktur tabel tersebut secara utuh di dalam teks "question". Jangan menghapus atau menghilangkan tabel karena siswa memerlukan tabel untuk membaca soal!
   * GAMBAR LAMPIRAN: Jika pada soal ada penanda [GAMBAR: id] (contoh: [GAMBAR: img_1]), masukkan nilai "img_1" tersebut ke dalam field "image_ref", dan HAPUS tag teks [GAMBAR: ...] dari pertanyaan agar teks rapi.
+- PENANDA TEKS (BOLD, ITALIC, GARIS BAWAH) UNTUK SOROTAN KATA:
+  * Jika di dalam teks pertanyaan ("question") terdapat kata atau frasa yang dicetak tebal (**kata**), miring (*kata*), atau bergaris bawah (__kata__) untuk menyorot kata tertentu (contoh: "Arti kata **melangkah** pada kalimat tersebut...", "Kata *bermain* termasuk kata kerja...", "Makna kata yang __digarisbawahi__ adalah..."), WAJIB PERTAHANKAN tanda **...**, *...*, atau __...__ tersebut pada field "question"!
+  * Jangan menghapus format tebal/miring/garis bawah di dalam "question", tetapi pada daftar "options" hapus tanda **...** / __...__ jika tanda tersebut hanya digunakan guru untuk menandai kunci jawaban.
 - KELENGKAPAN NARASI / STIMULUS SOAL (SANGAT PENTING):
   * SALIN VERBATIM (KATA PER KATA): Jika sebuah soal memiliki cerita panjang, wacana, dialog, atau beberapa paragraf (misalnya: paragraf 1-3 berisi cerita/wacana/data seperti "Pak Tono memiliki sebidang kebun...", diikuti paragraf pertanyaan seperti "Berdasarkan keterangan tersebut..."), WAJIB sertakan SEMUA kalimat dan SEMUA paragraf tersebut secara UTUH ke dalam field "question" (gunakan baris baru "\\n" antar paragraf).
   * DILARANG KERAS memotong, meringkas, menyingkat, mengambil kalimat awal saja, atau membuang kalimat/paragraf pengantar di atas kata "Berdasarkan...", "Dari teks tersebut...", "Perhatikan...", dll.

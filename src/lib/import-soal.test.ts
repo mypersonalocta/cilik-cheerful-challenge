@@ -94,6 +94,12 @@ describe("htmlToMarkedText", () => {
     expect(htmlToMarkedText("<p>B. <strong>Jakarta</strong></p><img src='x'>")).toBe("B. **Jakarta**");
   });
 
+  it("keeps italic and underline marks for highlighted words in questions", () => {
+    expect(
+      htmlToMarkedText("<p>Arti kata <em>melangkah</em> dan <u>berlari</u> adalah...</p>")
+    ).toBe("Arti kata *melangkah* dan __berlari__ adalah...");
+  });
+
   it("converts img tags with data-img-id or img_ src to [GAMBAR: id] when preserveImages is true", () => {
     expect(
       htmlToMarkedText("<p>Perhatikan gambar berikut:</p><img data-img-id='img_1' src='img_1'><p>A. Apel</p>", true)

@@ -320,14 +320,42 @@ export function MathRenderer({
       return html;
     });
 
-    // 5. Bungkus segmen teks Bahasa Arab di luar tag HTML agar otomatis lebih besar, jelas, dan RTL
+    // 5. Render format teks inline (**bold**, *italic*, __underline__) dan bungkus teks Arab di luar tag HTML/KaTeX
     const arabicSegRe =
       /([\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]+(?:[\s\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF\u060C\u061B\u061F\u0640\u0660-\u0669،؛؟]*[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]+)?)/g;
+    let inKatexDepth = 0;
     content = content
       .split(/(<[^>]+>)/g)
       .map((part) => {
-        if (part.startsWith("<") && part.endsWith(">")) return part;
-        return part.replace(arabicSegRe, '<span class="arabic-text" dir="rtl">$1</span>');
+        if (part.startsWith("<") && part.endsWith(">")) {
+          if (/^<span\b[^>]*class="[^"]*\bkatex\b/.test(part)) {
+            inKatexDepth++;
+          } else if (inKatexDepth > 0 && /^<span\b/.test(part)) {
+            inKatexDepth++;
+          } else if (inKatexDepth > 0 && /^<\/span>/.test(part)) {
+            inKatexDepth--;
+          }
+          return part;
+        }
+        if (inKatexDepth > 0) return part;
+
+        // Format penekanan kata: ***bold italic***, **bold**, __underline__, *italic*
+        let formatted = part
+          .replace(/\*\*\*([^\s*](?:[^*\n]*?[^\s*])?)\*\*\*/g, '<strong class="font-extrabold"><em class="italic">$1</em></strong>')
+          .replace(/\*\*([^\s*](?:[^*\n]*?[^\s*])?)\*\*/g, '<strong class="font-extrabold">$1</strong>')
+          .replace(/__([^\s_](?:[^_\n]*?[^\s_])?)__/g, '<u class="underline decoration-2 underline-offset-2">$1</u>')
+          .replace(/(^|[\s(\["'“‘])\*([^\s*](?:[^*\n]*?[^\s*])?)\*(?=[\s).,!?:;\]"'”’]|$)/g, '$1<em class="italic">$2</em>');
+
+        // Bungkus segmen teks Bahasa Arab di luar tag HTML yang baru terbentuk
+        formatted = formatted
+          .split(/(<[^>]+>)/g)
+          .map((sub) => {
+            if (sub.startsWith("<") && sub.endsWith(">")) return sub;
+            return sub.replace(arabicSegRe, '<span class="arabic-text" dir="rtl">$1</span>');
+          })
+          .join("");
+
+        return formatted;
       })
       .join("");
 

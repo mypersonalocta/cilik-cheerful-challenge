@@ -995,7 +995,7 @@ function IndexExamPage() {
                   {/* Konten Soal */}
                   {currentQuestion ? (
                     <div className="space-y-4 overflow-x-auto" style={{ zoom: `${examZoom}%` } as any}>
-                      <div className="text-xl md:text-2xl font-semibold leading-relaxed text-left whitespace-pre-wrap">
+                      <div className="text-xl md:text-2xl font-medium leading-relaxed text-left whitespace-pre-wrap">
                         <MathRenderer text={currentQuestion.question} />
                       </div>
 

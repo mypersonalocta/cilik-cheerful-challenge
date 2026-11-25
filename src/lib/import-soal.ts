@@ -352,8 +352,9 @@ export function htmlToMarkedText(html: string, preserveImages = false): string {
   }
 
   return processed
-    .replace(/<(strong|b)>/gi, "**").replace(/<\/(strong|b)>/gi, "**")
-    .replace(/<u>/gi, "__").replace(/<\/u>/gi, "__")
+    .replace(/<(strong|b)(?:\s[^>]*)?>/gi, "**").replace(/<\/(strong|b)>/gi, "**")
+    .replace(/<(em|i)(?:\s[^>]*)?>/gi, "*").replace(/<\/(em|i)>/gi, "*")
+    .replace(/<u(?:\s[^>]*)?>/gi, "__").replace(/<\/u>/gi, "__")
     // Superscript/subscript teks biasa Word (bukan Equation): 3<sup>2</sup> -> $3^{2}$
     .replace(/([A-Za-z0-9)]*)<sup[^>]*>([\s\S]*?)<\/sup>/gi, (_m: string, base: string, sup: string) => {
       const t = sup.replace(/<[^>]+>/g, "").trim();
@@ -370,6 +371,8 @@ export function htmlToMarkedText(html: string, preserveImages = false): string {
     .replace(/<[^>]+>/g, "")
     .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'")
     .replace(/\*\*\s*\*\*/g, "")
+    .replace(/__\s*__/g, "")
+    .replace(/(^|\s)\*\s+\*(?=\s|$)/g, "$1")
     .replace(/[ \t]+/g, " ")
     .replace(/\n\s*\n+/g, "\n")
     .trim();

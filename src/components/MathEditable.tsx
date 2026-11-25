@@ -53,22 +53,87 @@ export function MathEditable({
     }
   }, [editing, multiline]);
 
+  // Bungkus teks yang diseleksi dengan penanda markdown (**bold**, *italic*, __underline__)
+  const wrapSelection = (marker: "**" | "*" | "__") => {
+    const el = textareaRef.current;
+    if (!el) return;
+    const start = el.selectionStart ?? 0;
+    const end = el.selectionEnd ?? 0;
+    const selected = value.slice(start, end) || "kata";
+    const next = `${value.slice(0, start)}${marker}${selected}${marker}${value.slice(end)}`;
+    onChange(next);
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(start + marker.length, start + marker.length + selected.length);
+      adjustTextareaHeight();
+    });
+  };
+
   if (editing) {
     return multiline ? (
-      <textarea
-        ref={textareaRef}
-        rows={rows}
-        value={value}
-        onChange={(e) => {
-          onChange(e.target.value);
-          adjustTextareaHeight();
-        }}
-        onBlur={() => setEditing(false)}
-        placeholder={placeholder}
-        aria-label={ariaLabel}
-        className={`${className} overflow-hidden resize-none transition-[height] duration-75`}
-        style={{ minHeight: `${rows * 1.5}rem` }}
-      />
+      <div className="space-y-1">
+        <div className="flex items-center gap-1 text-[11px]">
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => wrapSelection("**")}
+            title="Tebal (Ctrl+B)"
+            className="rounded-md border border-border bg-muted/60 px-2 py-0.5 font-extrabold hover:bg-muted transition"
+          >
+            B
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => wrapSelection("*")}
+            title="Miring (Ctrl+I)"
+            className="rounded-md border border-border bg-muted/60 px-2 py-0.5 italic font-semibold hover:bg-muted transition"
+          >
+            I
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => wrapSelection("__")}
+            title="Garis Bawah (Ctrl+U)"
+            className="rounded-md border border-border bg-muted/60 px-2 py-0.5 underline font-semibold hover:bg-muted transition"
+          >
+            U
+          </button>
+          <span className="text-[10px] text-muted-foreground ml-1">
+            Blok kata lalu klik B/I/U untuk menyorot
+          </span>
+        </div>
+        <textarea
+          ref={textareaRef}
+          rows={rows}
+          value={value}
+          onChange={(e) => {
+            onChange(e.target.value);
+            adjustTextareaHeight();
+          }}
+          onKeyDown={(e) => {
+            if (e.ctrlKey || e.metaKey) {
+              const k = e.key.toLowerCase();
+              if (k === "b") {
+                e.preventDefault();
+                wrapSelection("**");
+              } else if (k === "i") {
+                e.preventDefault();
+                wrapSelection("*");
+              } else if (k === "u") {
+                e.preventDefault();
+                wrapSelection("__");
+              }
+            }
+          }}
+          onBlur={() => setEditing(false)}
+          placeholder={placeholder}
+          aria-label={ariaLabel}
+          className={`${className} overflow-hidden resize-none transition-[height] duration-75`}
+          style={{ minHeight: `${rows * 1.5}rem` }}
+        />
+      </div>
     ) : (
       <input
         ref={inputRef}
