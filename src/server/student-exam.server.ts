@@ -456,6 +456,19 @@ export async function saveStudentAnswer(
     });
   }
 
+  // Gunakan atomic JSONB merge via RPC agar klik cepat antar soal tidak saling menimpa (anti race condition)
+  const { data: merged, error: rpcErr } = await (admin.rpc as any)("merge_student_answer", {
+    p_session_id: sess.id,
+    p_question_id: questionId,
+    p_answer: sanitizedAnswer,
+  });
+
+  if (!rpcErr) {
+    if (!merged) return { success: false, error: "Sesi ujian tidak aktif." };
+    return { success: true };
+  }
+
+  // Fallback jika migrasi RPC belum diterapkan di suatu environment
   const currentAnswers = (sess.answers as Record<string, any>) || {};
   currentAnswers[questionId] = sanitizedAnswer;
 

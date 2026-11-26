@@ -521,21 +521,47 @@ function IndexExamPage() {
     setStep("exam");
   };
 
-  // Debounce autosave per soal (esai: 1.2 detik, PG/MC/Kategori: 300ms) agar mengetik cepat tidak membombardir server
+  // Debounce autosave per soal (esai: 1.2 detik, PG/MC/Kategori: 300ms) + auto-retry jika sinyal HP putus sesaat
   const saveTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const queuedAnswersRef = useRef<Record<string, number | string | number[]>>({});
 
-  const sendAnswerToServer = useCallback(async (questionId: string, value: number | string | number[]) => {
-    delete queuedAnswersRef.current[questionId];
+  const sendAnswerToServer = useCallback(async (questionId: string, value: number | string | number[], retryCount = 0) => {
+    // Hapus dari antrean hanya jika nilainya masih sama dengan yang akan dikirim
+    if (queuedAnswersRef.current[questionId] === value) {
+      delete queuedAnswersRef.current[questionId];
+    }
     pendingSavesRef.current += 1;
     setSavingAnswer(true);
     try {
-      await studentAnswerFn({ data: { questionId, answer: value } });
+      const res: any = await studentAnswerFn({ data: { questionId, answer: value } });
+      if (res && res.success === false) {
+        throw new Error(res.error || "Gagal menyimpan jawaban");
+      }
     } catch (err) {
-      console.warn("Gagal autosave jawaban:", err);
+      console.warn("Gagal autosave jawaban, menjadwalkan kirim ulang:", err);
+      // Kembalikan ke antrean jika belum ada jawaban baru yang lebih mutakhir untuk soal ini
+      if (!(questionId in queuedAnswersRef.current)) {
+        queuedAnswersRef.current[questionId] = value;
+      }
+      if (retryCount < 3 && !isFinishingRef.current) {
+        if (saveTimersRef.current[questionId]) {
+          clearTimeout(saveTimersRef.current[questionId]);
+        }
+        saveTimersRef.current[questionId] = setTimeout(() => {
+          delete saveTimersRef.current[questionId];
+          const latestVal = queuedAnswersRef.current[questionId];
+          if (latestVal !== undefined) {
+            sendAnswerToServer(questionId, latestVal, retryCount + 1);
+          }
+        }, (retryCount + 1) * 3000);
+      }
     } finally {
       pendingSavesRef.current = Math.max(0, pendingSavesRef.current - 1);
-      if (pendingSavesRef.current === 0 && Object.keys(saveTimersRef.current).length === 0) {
+      if (
+        pendingSavesRef.current === 0 &&
+        Object.keys(saveTimersRef.current).length === 0 &&
+        Object.keys(queuedAnswersRef.current).length === 0
+      ) {
         setSavingAnswer(false);
       }
     }
@@ -550,9 +576,19 @@ function IndexExamPage() {
       }
     }
     if (entries.length > 0) {
-      await Promise.all(entries.map(([qid, val]) => sendAnswerToServer(qid, val)));
+      await Promise.all(entries.map(([qid, val]) => sendAnswerToServer(qid, val, 0)));
     }
   }, [sendAnswerToServer]);
+
+  // Kirim ulang otomatis semua jawaban tertunda begitu sinyal internet HP siswa kembali online
+  useEffect(() => {
+    if (step !== "exam") return;
+    const handleOnline = () => {
+      flushPendingAnswers();
+    };
+    window.addEventListener("online", handleOnline);
+    return () => window.removeEventListener("online", handleOnline);
+  }, [step, flushPendingAnswers]);
 
   // Simpan Jawaban Soal (dengan debounce agar ringan di skala 500+ siswa)
   const handleSelectAnswer = (questionId: string, value: number | string | number[]) => {
