@@ -56,7 +56,7 @@ function AdminDashboardPage() {
       return data || profile;
     },
     initialData: profile,
-    refetchInterval: 3000,
+    refetchInterval: 30000,
   });
 
   // Jika role admin dicabut dari pengguna ini, langsung alihkan ke dashboard utamanya
@@ -869,7 +869,7 @@ function AdminDashboardPage() {
       if (error) throw error;
       return data || [];
     },
-    refetchInterval: 3000, // Sinkronisasi otomatis setiap 3 detik
+    refetchInterval: 20000, // Cadangan 20 detik (update instan ditangani Realtime)
   });
 
   // Sinkronisasi realtime instan antara Admin, Pengguna, dan Pengawas

@@ -5,7 +5,7 @@ import logo from "@/assets/logo-sekolah.png";
 import {
   studentLoginFn,
   getStudentSessionFn,
-  studentAnswersBatchFn,
+  studentAnswerFn,
   studentViolationFn,
   studentUnlockFn,
   studentFinishFn,
@@ -392,12 +392,13 @@ function IndexExamPage() {
       } catch (err) {
         console.error("Gagal polling status unlock:", err);
       }
-    }, 3000);
+    }, 4000);
 
     return () => clearInterval(interval);
   }, [isLocked, step, requestFullscreen]);
 
-  // 6. Auto-Update Soal Ujian (Realtime dengan jitter + Polling Fallback 60 detik) agar soal tambahan/revisi dari guru langsung masuk tanpa membebani server
+  // 6. Auto-Update Soal Ujian (Realtime dengan Jitter + Polling Cadangan 90 detik)
+  //    Jeda acak (jitter) mencegah ratusan siswa menembak server bersamaan saat guru mengedit/menambah soal.
   useEffect(() => {
     if (!session?.sessionId || step !== "exam") return;
 
@@ -429,13 +430,13 @@ function IndexExamPage() {
       }
     };
 
-    // Debounce + random jitter (500ms-3000ms) agar ratusan siswa tidak menembak server serentak saat guru menambah soal
-    const scheduleJitteredSync = () => {
+    const scheduleSyncWithJitter = () => {
       if (jitterTimer) clearTimeout(jitterTimer);
-      const jitterMs = 500 + Math.floor(Math.random() * 2500);
+      // Jeda acak 1 – 4.5 detik agar tidak terjadi lonjakan request serentak (thundering herd)
+      const jitterMs = 1000 + Math.floor(Math.random() * 3500);
       jitterTimer = setTimeout(() => {
         jitterTimer = null;
-        syncLatestQuestions();
+        if (!cancelled) syncLatestQuestions();
       }, jitterMs);
     };
 
@@ -451,17 +452,17 @@ function IndexExamPage() {
           ...(questionFilter ? { filter: questionFilter } : {}),
         },
         () => {
-          scheduleJitteredSync();
+          scheduleSyncWithJitter();
         }
       )
       .subscribe();
 
-    // Fallback ringan tiap 60 detik (hanya saat tab aktif) jika WebSocket sempat putus
+    // Fallback polling ringan tiap 90 detik (jika WebSocket sempat terputus)
     const interval = setInterval(() => {
       if (!isLocked && document.visibilityState === "visible") {
         syncLatestQuestions();
       }
-    }, 60_000);
+    }, 90_000);
 
     return () => {
       cancelled = true;
@@ -520,75 +521,52 @@ function IndexExamPage() {
     setStep("exam");
   };
 
-  // Ref untuk antrean autosave terurut (anti race-condition: jawaban tidak akan pernah tertimpa saat klik cepat / jaringan lambat)
-  const answersRef = useRef<Record<string, any>>({});
-  const dirtyAnswersRef = useRef<Record<string, number | string | number[]>>({});
-  const flushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const flushingRef = useRef(false);
+  // Debounce autosave per soal (esai: 1.2 detik, PG/MC/Kategori: 300ms) agar mengetik cepat tidak membombardir server
+  const saveTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const queuedAnswersRef = useRef<Record<string, number | string | number[]>>({});
 
-  useEffect(() => {
-    answersRef.current = answers;
-  }, [answers]);
-
-  // Kirim antrean jawaban secara berurutan (1 request batch pada satu waktu per siswa)
-  const flushDirtyAnswers = useCallback(async () => {
-    if (flushingRef.current) return;
-    if (Object.keys(dirtyAnswersRef.current).length === 0) {
-      setSavingAnswer(false);
-      return;
-    }
-
-    flushingRef.current = true;
+  const sendAnswerToServer = useCallback(async (questionId: string, value: number | string | number[]) => {
+    delete queuedAnswersRef.current[questionId];
+    pendingSavesRef.current += 1;
     setSavingAnswer(true);
-
     try {
-      while (Object.keys(dirtyAnswersRef.current).length > 0) {
-        const batch = { ...dirtyAnswersRef.current };
-        dirtyAnswersRef.current = {};
-        try {
-          const res = await studentAnswersBatchFn({ data: { answers: batch } });
-          if (!res?.success) {
-            // Jika gagal sementara (misal jaringan drop), kembalikan key yang belum ditimpa perubahan lebih baru
-            for (const [qid, val] of Object.entries(batch)) {
-              if (!(qid in dirtyAnswersRef.current)) {
-                dirtyAnswersRef.current[qid] = val;
-              }
-            }
-            break;
-          }
-        } catch (err) {
-          console.warn("Gagal autosave batch jawaban:", err);
-          for (const [qid, val] of Object.entries(batch)) {
-            if (!(qid in dirtyAnswersRef.current)) {
-              dirtyAnswersRef.current[qid] = val;
-            }
-          }
-          break;
-        }
-      }
+      await studentAnswerFn({ data: { questionId, answer: value } });
+    } catch (err) {
+      console.warn("Gagal autosave jawaban:", err);
     } finally {
-      flushingRef.current = false;
-      if (Object.keys(dirtyAnswersRef.current).length === 0) {
+      pendingSavesRef.current = Math.max(0, pendingSavesRef.current - 1);
+      if (pendingSavesRef.current === 0 && Object.keys(saveTimersRef.current).length === 0) {
         setSavingAnswer(false);
       }
     }
   }, []);
 
-  // Simpan Jawaban Soal (debounced batch + serialized queue -> 0% race condition & hemat 70-90% request)
+  const flushPendingAnswers = useCallback(async () => {
+    const entries = Object.entries(queuedAnswersRef.current);
+    for (const [qid] of entries) {
+      if (saveTimersRef.current[qid]) {
+        clearTimeout(saveTimersRef.current[qid]);
+        delete saveTimersRef.current[qid];
+      }
+    }
+    if (entries.length > 0) {
+      await Promise.all(entries.map(([qid, val]) => sendAnswerToServer(qid, val)));
+    }
+  }, [sendAnswerToServer]);
+
+  // Simpan Jawaban Soal (dengan debounce agar ringan di skala 500+ siswa)
   const handleSelectAnswer = (questionId: string, value: number | string | number[]) => {
-    answersRef.current = { ...answersRef.current, [questionId]: value };
     setAnswers((prev) => ({ ...prev, [questionId]: value }));
-    dirtyAnswersRef.current[questionId] = value;
+    queuedAnswersRef.current[questionId] = value;
     setSavingAnswer(true);
 
-    if (flushTimerRef.current) {
-      clearTimeout(flushTimerRef.current);
+    if (saveTimersRef.current[questionId]) {
+      clearTimeout(saveTimersRef.current[questionId]);
     }
-    // Debounce 350ms untuk PG/MC/Kategori (klik cepat B-S-B cukup 1 request), 800ms untuk Esai
-    const delayMs = typeof value === "string" ? 800 : 350;
-    flushTimerRef.current = setTimeout(() => {
-      flushTimerRef.current = null;
-      flushDirtyAnswers();
+    const delayMs = typeof value === "string" ? 1200 : 300;
+    saveTimersRef.current[questionId] = setTimeout(() => {
+      delete saveTimersRef.current[questionId];
+      sendAnswerToServer(questionId, value);
     }, delayMs);
   };
 
@@ -621,20 +599,15 @@ function IndexExamPage() {
     isFinishingRef.current = true;
     setFinishingExam(true);
     try {
+      // Pastikan semua jawaban yang masih antre di debounce tersimpan sebelum dinilai di server
+      await flushPendingAnswers();
       try {
         if (document.fullscreenElement && document.exitFullscreen) {
           await document.exitFullscreen().catch(() => { });
         }
       } catch { }
 
-      if (flushTimerRef.current) {
-        clearTimeout(flushTimerRef.current);
-        flushTimerRef.current = null;
-      }
-      dirtyAnswersRef.current = {};
-
-      // Kirim seluruh jawaban terakhir di layar siswa secara atomik agar 100% akurat saat dinilai di server
-      const res = await studentFinishFn({ data: { answers: answersRef.current } });
+      const res = await studentFinishFn();
       if (res.success) {
         // Ambil kembali sesi lengkap terbaru dari server agar menyertakan kunci jawaban (answer & answers)
         // untuk riwayat pengerjaan & koreksi soal
@@ -1129,14 +1102,12 @@ function IndexExamPage() {
                                       {cats.map((cat: string, cIdx: number) => {
                                         const isChosen = selectedCat === cIdx;
                                         const handlePick = () => {
-                                          const latest = Array.isArray(answersRef.current[currentQuestion.id])
-                                            ? [...(answersRef.current[currentQuestion.id] as number[])]
-                                            : [];
-                                          while (latest.length < (currentQuestion.options?.length || 0)) {
-                                            latest.push(-1);
+                                          const next = [...currentChoices];
+                                          while (next.length < (currentQuestion.options?.length || 0)) {
+                                            next.push(-1);
                                           }
-                                          latest[sIdx] = cIdx;
-                                          handleSelectAnswer(currentQuestion.id, latest);
+                                          next[sIdx] = cIdx;
+                                          handleSelectAnswer(currentQuestion.id, next);
                                         };
 
                                         return (
@@ -1174,13 +1145,9 @@ function IndexExamPage() {
                               const optImg = (currentQuestion as any).option_images?.[optIdx];
 
                               const toggleMulti = () => {
-                                const latestList = Array.isArray(answersRef.current[currentQuestion.id])
-                                  ? (answersRef.current[currentQuestion.id] as number[])
-                                  : [];
-                                const currentlyChecked = latestList.includes(optIdx);
-                                const next = currentlyChecked
-                                  ? latestList.filter((idx) => idx !== optIdx)
-                                  : [...latestList, optIdx].sort((a, b) => a - b);
+                                const next = isChecked
+                                  ? selectedList.filter((idx) => idx !== optIdx)
+                                  : [...selectedList, optIdx].sort((a, b) => a - b);
                                 handleSelectAnswer(currentQuestion.id, next);
                               };
 

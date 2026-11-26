@@ -49,7 +49,7 @@ function PengawasPage() {
       const { data } = await supabase.from("exam_proctors").select("schedule_id").eq("proctor_id", user?.id);
       return data || [];
     },
-    refetchInterval: 30_000,
+    refetchInterval: 30000,
   });
 
   const assignedScheduleIds = proctorAssignments.map((p: any) => p.schedule_id).filter(Boolean);
@@ -83,7 +83,7 @@ function PengawasPage() {
       }
       return data || [];
     },
-    refetchInterval: 20_000, // Fallback tiap 20 detik (update instan ditangani Realtime)
+    refetchInterval: 20000, // Cadangan 20 detik (update instan ditangani Realtime)
   });
 
   // Query live profil pengawas saat ini untuk mendeteksi pencabutan peran pengawas secara realtime
@@ -94,7 +94,7 @@ function PengawasPage() {
       return data || profile;
     },
     initialData: profile,
-    refetchInterval: 30_000,
+    refetchInterval: 30000,
   });
 
   // Cek apakah masih memiliki hak akses sebagai pengawas
@@ -177,36 +177,37 @@ function PengawasPage() {
       }
       return data || [];
     },
-    refetchInterval: 15_000, // Fallback tiap 15 detik (update instan ditangani Realtime ter-debounce)
+    refetchInterval: 15000, // Cadangan 15 detik (update instan ditangani Realtime ter-debounce di bawah)
   });
 
-  // Realtime ter-debounce (1.5 detik) untuk monitoring sesi siswa agar tetap responsif tanpa membebani DB saat banyak siswa aktif
+  // Listener Realtime khusus exam_sessions pada jadwal aktif dengan debounce 1.5 detik agar 30+ event beruntun cukup 1x refetch
   useEffect(() => {
-    const schedId = currentSchedule?.id;
-    if (!schedId) return;
-
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const scheduleRefresh = () => {
-      if (timer) return;
-      timer = setTimeout(() => {
-        timer = null;
-        qc.invalidateQueries({ queryKey: ["pengawas-sessions", schedId] });
+    if (!currentSchedule?.id) return;
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleRefetch = () => {
+      if (debounceTimer) return;
+      debounceTimer = setTimeout(() => {
+        debounceTimer = null;
+        qc.invalidateQueries({ queryKey: ["pengawas-sessions", currentSchedule.id] });
       }, 1500);
     };
 
     const channel = supabase
-      .channel(`pengawas-sessions-rt-${schedId}`)
+      .channel(`pengawas-sessions-live-${currentSchedule.id}`)
       .on(
         "postgres_changes",
-        { event: "*", schema: "public", table: "exam_sessions", filter: `schedule_id=eq.${schedId}` },
-        () => {
-          scheduleRefresh();
-        }
+        {
+          event: "*",
+          schema: "public",
+          table: "exam_sessions",
+          filter: `schedule_id=eq.${currentSchedule.id}`,
+        },
+        scheduleRefetch
       )
       .subscribe();
 
     return () => {
-      if (timer) clearTimeout(timer);
+      if (debounceTimer) clearTimeout(debounceTimer);
       supabase.removeChannel(channel);
     };
   }, [currentSchedule?.id, qc]);
@@ -229,7 +230,7 @@ function PengawasPage() {
       }
       return data || [];
     },
-    refetchInterval: 30_000,
+    refetchInterval: 30000,
   });
 
   // Generate / Rotasi Token Akses Sesi Ujian
