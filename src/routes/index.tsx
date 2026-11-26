@@ -20,7 +20,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { showConfirm, showSuccess, showWarning } from "@/lib/swal";
+import { showConfirm, showError, showSuccess, showWarning } from "@/lib/swal";
 import { supabase } from "@/integrations/supabase/client";
 import { MathRenderer } from "@/components/MathRenderer";
 import { AppLoader } from "@/components/AppLoader";
@@ -39,6 +39,38 @@ export const Route = createFileRoute("/")({
 const btn = "rounded-2xl px-6 py-3 font-bold shadow-pop transition active:translate-y-1 active:shadow-none disabled:opacity-50";
 const chip = (on: boolean) =>
   `rounded-2xl border-2 px-4 py-3 text-left font-semibold transition ${on ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card hover:border-primary"}`;
+
+const getBackupKey = (sessionId: string) => `exam_backup_answers_${sessionId}`;
+
+function readLocalBackup(sessionId?: string | null): Record<string, any> {
+  if (!sessionId || typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(getBackupKey(sessionId));
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeLocalBackup(sessionId: string | null | undefined, map: Record<string, any>) {
+  if (!sessionId || typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(getBackupKey(sessionId), JSON.stringify(map));
+  } catch {
+    // Abaikan jika storage penuh / private mode
+  }
+}
+
+function clearLocalBackup(sessionId?: string | null) {
+  if (!sessionId || typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(getBackupKey(sessionId));
+  } catch {
+    // Abaikan
+  }
+}
 
 function IndexExamPage() {
   const navigate = useNavigate();
@@ -149,13 +181,61 @@ function IndexExamPage() {
   const isFinishingRef = useRef(false);
   const isUnlockedAlertShownRef = useRef(false);
 
+  // Pulihkan jawaban cadangan dari localStorage jika ada yang belum sempat terkirim ke server (misal HP mati / sinyal putus)
+  const hydrateAndSyncAnswers = useCallback(
+    (sessInfo: any) => {
+      const serverAnswers: Record<string, any> = sessInfo.answers || {};
+      if (sessInfo.status === "finished") {
+        clearLocalBackup(sessInfo.sessionId);
+        setAnswers(serverAnswers);
+        return;
+      }
+
+      const localBackup = readLocalBackup(sessInfo.sessionId);
+      const validQuestionIds = new Set<string>((sessInfo.questions || []).map((q: any) => q.id));
+      const merged: Record<string, any> = { ...serverAnswers };
+      const unsyncedEntries: [string, any][] = [];
+
+      for (const [qid, localVal] of Object.entries(localBackup)) {
+        if (!validQuestionIds.has(qid)) continue;
+        const serverVal = serverAnswers[qid];
+        if (JSON.stringify(serverVal) !== JSON.stringify(localVal)) {
+          merged[qid] = localVal;
+          unsyncedEntries.push([qid, localVal]);
+        }
+      }
+
+      setAnswers(merged);
+      writeLocalBackup(sessInfo.sessionId, merged);
+
+      // Segera kirim ulang ke server jawaban yang hanya ada di localStorage
+      if (unsyncedEntries.length > 0 && sessInfo.status === "active") {
+        for (const [qid, val] of unsyncedEntries) {
+          queuedAnswersRef.current[qid] = val;
+        }
+        Promise.all(
+          unsyncedEntries.map(([qid, val]) =>
+            studentAnswerFn({ data: { questionId: qid, answer: val } })
+              .then((r: any) => {
+                if (r?.success !== false && queuedAnswersRef.current[qid] === val) {
+                  delete queuedAnswersRef.current[qid];
+                }
+              })
+              .catch(() => {})
+          )
+        );
+      }
+    },
+    []
+  );
+
   // 1. Cek sesi saat pertama kali dimuat
   const checkActiveSession = useCallback(async () => {
     try {
       const res = await getStudentSessionFn();
       if (res.sessionInfo) {
         setSession(res.sessionInfo);
-        setAnswers(res.sessionInfo.answers || {});
+        hydrateAndSyncAnswers(res.sessionInfo);
         setViolationCount(res.sessionInfo.violationCount || 0);
         setCurrentIdx(0);
         if (res.sessionInfo.status === "finished") {
@@ -174,7 +254,7 @@ function IndexExamPage() {
     } finally {
       setInitialLoading(false);
     }
-  }, []);
+  }, [hydrateAndSyncAnswers]);
 
   useEffect(() => {
     checkActiveSession();
@@ -493,7 +573,7 @@ function IndexExamPage() {
       const sessRes = await getStudentSessionFn();
       if (sessRes.sessionInfo) {
         setSession(sessRes.sessionInfo);
-        setAnswers(sessRes.sessionInfo.answers || {});
+        hydrateAndSyncAnswers(sessRes.sessionInfo);
         setCurrentIdx(0);
         if (sessRes.sessionInfo.status === "finished") {
           setStep("finished");
@@ -590,9 +670,13 @@ function IndexExamPage() {
     return () => window.removeEventListener("online", handleOnline);
   }, [step, flushPendingAnswers]);
 
-  // Simpan Jawaban Soal (dengan debounce agar ringan di skala 500+ siswa)
+  // Simpan Jawaban Soal (backup instan ke localStorage + debounce ke server agar aman & ringan di skala 500+ siswa)
   const handleSelectAnswer = (questionId: string, value: number | string | number[]) => {
-    setAnswers((prev) => ({ ...prev, [questionId]: value }));
+    setAnswers((prev) => {
+      const next = { ...prev, [questionId]: value };
+      writeLocalBackup(session?.sessionId, next);
+      return next;
+    });
     queuedAnswersRef.current[questionId] = value;
     setSavingAnswer(true);
 
@@ -635,8 +719,20 @@ function IndexExamPage() {
     isFinishingRef.current = true;
     setFinishingExam(true);
     try {
-      // Pastikan semua jawaban yang masih antre di debounce tersimpan sebelum dinilai di server
+      // Pastikan semua jawaban yang masih antre di debounce / localStorage tersimpan ke server sebelum dinilai
       await flushPendingAnswers();
+
+      // Jika masih ada jawaban yang gagal terkirim karena HP benar-benar offline (dan bukan auto-finish waktu habis),
+      // hentikan sementara agar ujian tidak dinilai dengan jawaban kosong!
+      if (Object.keys(queuedAnswersRef.current).length > 0 && !autoFinishTriggered.current) {
+        isFinishingRef.current = false;
+        showError(
+          "Koneksi Internet Terputus",
+          "Beberapa jawaban belum terkirim ke server. Pastikan koneksi internet aktif lalu klik Selesai kembali. Jawaban Anda tetap aman tersimpan di perangkat."
+        );
+        return;
+      }
+
       try {
         if (document.fullscreenElement && document.exitFullscreen) {
           await document.exitFullscreen().catch(() => { });
@@ -645,6 +741,7 @@ function IndexExamPage() {
 
       const res = await studentFinishFn();
       if (res.success) {
+        clearLocalBackup(session?.sessionId);
         // Ambil kembali sesi lengkap terbaru dari server agar menyertakan kunci jawaban (answer & answers)
         // untuk riwayat pengerjaan & koreksi soal
         try {
@@ -677,9 +774,14 @@ function IndexExamPage() {
         setStep("finished");
       } else {
         isFinishingRef.current = false;
+        showError("Gagal Menyelesaikan Ujian", res.error || "Silakan coba klik Selesai kembali.");
       }
     } catch {
       isFinishingRef.current = false;
+      showError(
+        "Koneksi Internet Terputus",
+        "Gagal mengirim hasil ujian ke server. Periksa koneksi internet Anda lalu klik Selesai kembali. Jawaban Anda tetap aman tersimpan di perangkat."
+      );
     } finally {
       setFinishingExam(false);
     }
@@ -687,6 +789,7 @@ function IndexExamPage() {
 
   // Keluar / Selesai Sesi
   const handleLogout = async () => {
+    clearLocalBackup(session?.sessionId);
     await studentLogoutFn();
     setSession(null);
     setStep("login");
