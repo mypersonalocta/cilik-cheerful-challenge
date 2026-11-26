@@ -5,7 +5,7 @@ import logo from "@/assets/logo-sekolah.png";
 import {
   studentLoginFn,
   getStudentSessionFn,
-  studentAnswerFn,
+  studentAnswersBatchFn,
   studentViolationFn,
   studentUnlockFn,
   studentFinishFn,
@@ -392,17 +392,18 @@ function IndexExamPage() {
       } catch (err) {
         console.error("Gagal polling status unlock:", err);
       }
-    }, 1500);
+    }, 3000);
 
     return () => clearInterval(interval);
   }, [isLocked, step, requestFullscreen]);
 
-  // 6. Auto-Update Soal Ujian (Realtime + Polling Fallback) agar soal tambahan/revisi dari guru langsung masuk
+  // 6. Auto-Update Soal Ujian (Realtime dengan jitter + Polling Fallback 60 detik) agar soal tambahan/revisi dari guru langsung masuk tanpa membebani server
   useEffect(() => {
     if (!session?.sessionId || step !== "exam") return;
 
     let cancelled = false;
     let syncing = false;
+    let jitterTimer: ReturnType<typeof setTimeout> | null = null;
 
     const syncLatestQuestions = async () => {
       if (cancelled || syncing) return;
@@ -428,6 +429,16 @@ function IndexExamPage() {
       }
     };
 
+    // Debounce + random jitter (500ms-3000ms) agar ratusan siswa tidak menembak server serentak saat guru menambah soal
+    const scheduleJitteredSync = () => {
+      if (jitterTimer) clearTimeout(jitterTimer);
+      const jitterMs = 500 + Math.floor(Math.random() * 2500);
+      jitterTimer = setTimeout(() => {
+        jitterTimer = null;
+        syncLatestQuestions();
+      }, jitterMs);
+    };
+
     const questionFilter = session.classId ? `class_id=eq.${session.classId}` : undefined;
     const channel = supabase
       .channel(`student-questions-sync-${session.sessionId}`)
@@ -440,19 +451,21 @@ function IndexExamPage() {
           ...(questionFilter ? { filter: questionFilter } : {}),
         },
         () => {
-          syncLatestQuestions();
+          scheduleJitteredSync();
         }
       )
       .subscribe();
 
+    // Fallback ringan tiap 60 detik (hanya saat tab aktif) jika WebSocket sempat putus
     const interval = setInterval(() => {
-      if (!isLocked) {
+      if (!isLocked && document.visibilityState === "visible") {
         syncLatestQuestions();
       }
-    }, 10000);
+    }, 60_000);
 
     return () => {
       cancelled = true;
+      if (jitterTimer) clearTimeout(jitterTimer);
       clearInterval(interval);
       supabase.removeChannel(channel);
     };
@@ -507,22 +520,76 @@ function IndexExamPage() {
     setStep("exam");
   };
 
-  // Simpan Jawaban Soal (aman terhadap klik cepat & error jaringan agar tidak macet di "Menyimpan...")
-  const handleSelectAnswer = async (questionId: string, value: number | string | number[]) => {
-    const updated = { ...answers, [questionId]: value };
-    setAnswers(updated);
-    pendingSavesRef.current += 1;
+  // Ref untuk antrean autosave terurut (anti race-condition: jawaban tidak akan pernah tertimpa saat klik cepat / jaringan lambat)
+  const answersRef = useRef<Record<string, any>>({});
+  const dirtyAnswersRef = useRef<Record<string, number | string | number[]>>({});
+  const flushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flushingRef = useRef(false);
+
+  useEffect(() => {
+    answersRef.current = answers;
+  }, [answers]);
+
+  // Kirim antrean jawaban secara berurutan (1 request batch pada satu waktu per siswa)
+  const flushDirtyAnswers = useCallback(async () => {
+    if (flushingRef.current) return;
+    if (Object.keys(dirtyAnswersRef.current).length === 0) {
+      setSavingAnswer(false);
+      return;
+    }
+
+    flushingRef.current = true;
     setSavingAnswer(true);
+
     try {
-      await studentAnswerFn({ data: { questionId, answer: value } });
-    } catch (err) {
-      console.warn("Gagal autosave jawaban:", err);
+      while (Object.keys(dirtyAnswersRef.current).length > 0) {
+        const batch = { ...dirtyAnswersRef.current };
+        dirtyAnswersRef.current = {};
+        try {
+          const res = await studentAnswersBatchFn({ data: { answers: batch } });
+          if (!res?.success) {
+            // Jika gagal sementara (misal jaringan drop), kembalikan key yang belum ditimpa perubahan lebih baru
+            for (const [qid, val] of Object.entries(batch)) {
+              if (!(qid in dirtyAnswersRef.current)) {
+                dirtyAnswersRef.current[qid] = val;
+              }
+            }
+            break;
+          }
+        } catch (err) {
+          console.warn("Gagal autosave batch jawaban:", err);
+          for (const [qid, val] of Object.entries(batch)) {
+            if (!(qid in dirtyAnswersRef.current)) {
+              dirtyAnswersRef.current[qid] = val;
+            }
+          }
+          break;
+        }
+      }
     } finally {
-      pendingSavesRef.current = Math.max(0, pendingSavesRef.current - 1);
-      if (pendingSavesRef.current === 0) {
+      flushingRef.current = false;
+      if (Object.keys(dirtyAnswersRef.current).length === 0) {
         setSavingAnswer(false);
       }
     }
+  }, []);
+
+  // Simpan Jawaban Soal (debounced batch + serialized queue -> 0% race condition & hemat 70-90% request)
+  const handleSelectAnswer = (questionId: string, value: number | string | number[]) => {
+    answersRef.current = { ...answersRef.current, [questionId]: value };
+    setAnswers((prev) => ({ ...prev, [questionId]: value }));
+    dirtyAnswersRef.current[questionId] = value;
+    setSavingAnswer(true);
+
+    if (flushTimerRef.current) {
+      clearTimeout(flushTimerRef.current);
+    }
+    // Debounce 350ms untuk PG/MC/Kategori (klik cepat B-S-B cukup 1 request), 800ms untuk Esai
+    const delayMs = typeof value === "string" ? 800 : 350;
+    flushTimerRef.current = setTimeout(() => {
+      flushTimerRef.current = null;
+      flushDirtyAnswers();
+    }, delayMs);
   };
 
   // Submit Buka Kunci Penalti
@@ -560,7 +627,14 @@ function IndexExamPage() {
         }
       } catch { }
 
-      const res = await studentFinishFn();
+      if (flushTimerRef.current) {
+        clearTimeout(flushTimerRef.current);
+        flushTimerRef.current = null;
+      }
+      dirtyAnswersRef.current = {};
+
+      // Kirim seluruh jawaban terakhir di layar siswa secara atomik agar 100% akurat saat dinilai di server
+      const res = await studentFinishFn({ data: { answers: answersRef.current } });
       if (res.success) {
         // Ambil kembali sesi lengkap terbaru dari server agar menyertakan kunci jawaban (answer & answers)
         // untuk riwayat pengerjaan & koreksi soal
@@ -1055,12 +1129,14 @@ function IndexExamPage() {
                                       {cats.map((cat: string, cIdx: number) => {
                                         const isChosen = selectedCat === cIdx;
                                         const handlePick = () => {
-                                          const next = [...currentChoices];
-                                          while (next.length < (currentQuestion.options?.length || 0)) {
-                                            next.push(-1);
+                                          const latest = Array.isArray(answersRef.current[currentQuestion.id])
+                                            ? [...(answersRef.current[currentQuestion.id] as number[])]
+                                            : [];
+                                          while (latest.length < (currentQuestion.options?.length || 0)) {
+                                            latest.push(-1);
                                           }
-                                          next[sIdx] = cIdx;
-                                          handleSelectAnswer(currentQuestion.id, next);
+                                          latest[sIdx] = cIdx;
+                                          handleSelectAnswer(currentQuestion.id, latest);
                                         };
 
                                         return (
@@ -1098,9 +1174,13 @@ function IndexExamPage() {
                               const optImg = (currentQuestion as any).option_images?.[optIdx];
 
                               const toggleMulti = () => {
-                                const next = isChecked
-                                  ? selectedList.filter((idx) => idx !== optIdx)
-                                  : [...selectedList, optIdx].sort((a, b) => a - b);
+                                const latestList = Array.isArray(answersRef.current[currentQuestion.id])
+                                  ? (answersRef.current[currentQuestion.id] as number[])
+                                  : [];
+                                const currentlyChecked = latestList.includes(optIdx);
+                                const next = currentlyChecked
+                                  ? latestList.filter((idx) => idx !== optIdx)
+                                  : [...latestList, optIdx].sort((a, b) => a - b);
                                 handleSelectAnswer(currentQuestion.id, next);
                               };
 

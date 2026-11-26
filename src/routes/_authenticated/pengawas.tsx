@@ -49,7 +49,7 @@ function PengawasPage() {
       const { data } = await supabase.from("exam_proctors").select("schedule_id").eq("proctor_id", user?.id);
       return data || [];
     },
-    refetchInterval: 3000,
+    refetchInterval: 30_000,
   });
 
   const assignedScheduleIds = proctorAssignments.map((p: any) => p.schedule_id).filter(Boolean);
@@ -83,7 +83,7 @@ function PengawasPage() {
       }
       return data || [];
     },
-    refetchInterval: 3000, // Sinkronisasi otomatis setiap 3 detik
+    refetchInterval: 20_000, // Fallback tiap 20 detik (update instan ditangani Realtime)
   });
 
   // Query live profil pengawas saat ini untuk mendeteksi pencabutan peran pengawas secara realtime
@@ -94,7 +94,7 @@ function PengawasPage() {
       return data || profile;
     },
     initialData: profile,
-    refetchInterval: 3000,
+    refetchInterval: 30_000,
   });
 
   // Cek apakah masih memiliki hak akses sebagai pengawas
@@ -177,8 +177,39 @@ function PengawasPage() {
       }
       return data || [];
     },
-    refetchInterval: 3000, // Polling setiap 3 detik untuk status realtime
+    refetchInterval: 15_000, // Fallback tiap 15 detik (update instan ditangani Realtime ter-debounce)
   });
+
+  // Realtime ter-debounce (1.5 detik) untuk monitoring sesi siswa agar tetap responsif tanpa membebani DB saat banyak siswa aktif
+  useEffect(() => {
+    const schedId = currentSchedule?.id;
+    if (!schedId) return;
+
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleRefresh = () => {
+      if (timer) return;
+      timer = setTimeout(() => {
+        timer = null;
+        qc.invalidateQueries({ queryKey: ["pengawas-sessions", schedId] });
+      }, 1500);
+    };
+
+    const channel = supabase
+      .channel(`pengawas-sessions-rt-${schedId}`)
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "exam_sessions", filter: `schedule_id=eq.${schedId}` },
+        () => {
+          scheduleRefresh();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      if (timer) clearTimeout(timer);
+      supabase.removeChannel(channel);
+    };
+  }, [currentSchedule?.id, qc]);
 
   // 3. Ambil seluruh siswa di kelas jadwal tersebut (termasuk yang non-aktif)
   const { data: classStudents = [], isLoading: loadingClassStudents } = useQuery({
@@ -198,7 +229,7 @@ function PengawasPage() {
       }
       return data || [];
     },
-    refetchInterval: 5000,
+    refetchInterval: 30_000,
   });
 
   // Generate / Rotasi Token Akses Sesi Ujian

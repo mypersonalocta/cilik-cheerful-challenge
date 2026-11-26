@@ -1,8 +1,21 @@
 import { createServerFn } from "@tanstack/react-start";
-import { getCookie, setCookie, deleteCookie } from "@tanstack/react-start/server";
+import { getCookie, setCookie, deleteCookie, getRequest } from "@tanstack/react-start/server";
 import { z } from "zod";
 
 const STUDENT_COOKIE_NAME = "ucc_student_session";
+
+function isHttpsRequest(): boolean {
+  try {
+    const req = getRequest();
+    const forwardedProto = req?.headers?.get("x-forwarded-proto");
+    if (forwardedProto) {
+      return forwardedProto.split(",")[0]!.trim().toLowerCase() === "https";
+    }
+    return Boolean(req?.url?.startsWith("https://"));
+  } catch {
+    return process.env["NODE_ENV"] === "production";
+  }
+}
 
 export const studentLoginFn = createServerFn({ method: "POST" })
   .validator((data: unknown) =>
@@ -17,12 +30,11 @@ export const studentLoginFn = createServerFn({ method: "POST" })
     const { loginStudentWithNisAndToken } = await import("@/server/student-exam.server");
     const res = await loginStudentWithNisAndToken(data.nis, data.token);
     if (res.success && res.sessionToken) {
-      const isProd = process.env["NODE_ENV"] === "production";
       setCookie(STUDENT_COOKIE_NAME, res.sessionToken, {
         path: "/",
         httpOnly: true,
         sameSite: "lax",
-        secure: isProd,
+        secure: isHttpsRequest(),
         maxAge: 60 * 60 * 6, // 6 jam
       });
       return { success: true };
@@ -38,12 +50,14 @@ export const getStudentSessionFn = createServerFn({ method: "GET" }).handler(asy
   return { sessionInfo: res.sessionInfo || null, error: res.error || null };
 });
 
+const answerValueSchema = z.union([z.number(), z.string(), z.array(z.number())]);
+
 export const studentAnswerFn = createServerFn({ method: "POST" })
   .validator((data: unknown) =>
     z
       .object({
         questionId: z.string(),
-        answer: z.union([z.number(), z.string(), z.array(z.number())]),
+        answer: answerValueSchema,
       })
       .parse(data)
   )
@@ -52,6 +66,21 @@ export const studentAnswerFn = createServerFn({ method: "POST" })
     if (!token) return { success: false, error: "Sesi tidak ditemukan" };
     const { saveStudentAnswer } = await import("@/server/student-exam.server");
     return saveStudentAnswer(token, data.questionId, data.answer);
+  });
+
+export const studentAnswersBatchFn = createServerFn({ method: "POST" })
+  .validator((data: unknown) =>
+    z
+      .object({
+        answers: z.record(z.string(), answerValueSchema),
+      })
+      .parse(data)
+  )
+  .handler(async ({ data }) => {
+    const token = getCookie(STUDENT_COOKIE_NAME);
+    if (!token) return { success: false, error: "Sesi tidak ditemukan" };
+    const { saveStudentAnswersBatch } = await import("@/server/student-exam.server");
+    return saveStudentAnswersBatch(token, data.answers);
   });
 
 export const studentViolationFn = createServerFn({ method: "POST" })
@@ -84,12 +113,21 @@ export const studentUnlockFn = createServerFn({ method: "POST" })
     return unlockStudentExamSession(sessionToken, data.token);
   });
 
-export const studentFinishFn = createServerFn({ method: "POST" }).handler(async () => {
-  const token = getCookie(STUDENT_COOKIE_NAME);
-  if (!token) return { success: false, error: "Sesi tidak ditemukan" };
-  const { finishStudentExamSession } = await import("@/server/student-exam.server");
-  return finishStudentExamSession(token);
-});
+export const studentFinishFn = createServerFn({ method: "POST" })
+  .validator((data: unknown) =>
+    z
+      .object({
+        answers: z.record(z.string(), answerValueSchema).optional(),
+      })
+      .optional()
+      .parse(data)
+  )
+  .handler(async ({ data }) => {
+    const token = getCookie(STUDENT_COOKIE_NAME);
+    if (!token) return { success: false, error: "Sesi tidak ditemukan" };
+    const { finishStudentExamSession } = await import("@/server/student-exam.server");
+    return finishStudentExamSession(token, data?.answers);
+  });
 
 export const studentLogoutFn = createServerFn({ method: "POST" }).handler(async () => {
   const token = getCookie(STUDENT_COOKIE_NAME);

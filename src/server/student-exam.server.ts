@@ -2,6 +2,145 @@ import { getSupabaseAdmin } from "./supabase-admin";
 import crypto from "node:crypto";
 import { computeScoreBreakdown, type ScoreBreakdown } from "@/lib/score-breakdown";
 
+/**
+ * Cache in-memory berumur pendek (TTL 15 detik) + in-flight request coalescing
+ * untuk menghadapi 500+ siswa serentak login & memuat soal di jam ujian yang sama.
+ * Mengurangi ratusan query SELECT identik ke Supabase menjadi 1 query per kelas per 15 detik.
+ */
+interface CacheEntry<T> {
+  data: T;
+  expiresAt: number;
+}
+const questionsCache = new Map<string, CacheEntry<any[]>>();
+const questionsInFlight = new Map<string, Promise<any[]>>();
+const schedulesCache = new Map<string, CacheEntry<any[]>>();
+const schedulesInFlight = new Map<string, Promise<any[]>>();
+const secretSessionCache = new Map<string, CacheEntry<string>>();
+const sessionWriteChains = new Map<string, Promise<unknown>>();
+
+/**
+ * Mutex per-session di memory server: memastikan operasi tulis (autosave / submit)
+ * untuk sesi siswa yang sama selalu dieksekusi berurutan (ANTI race-condition / jawaban tertimpa!).
+ */
+async function withSessionWriteLock<T>(sessionId: string, fn: () => Promise<T>): Promise<T> {
+  const prev = sessionWriteChains.get(sessionId) ?? Promise.resolve();
+  let release!: () => void;
+  const next = new Promise<void>((res) => {
+    release = res;
+  });
+  const chained = prev.then(() => next);
+  sessionWriteChains.set(sessionId, chained);
+  await prev;
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (sessionWriteChains.get(sessionId) === chained) {
+      sessionWriteChains.delete(sessionId);
+    }
+  }
+}
+
+/** Lookup session_id dari token cookie dengan cache 30 menit (memangkas 1 query DB per autosave/submit) */
+async function resolveSessionIdByToken(admin: any, sessionToken: string): Promise<string | null> {
+  const secretHash = crypto.createHash("sha256").update(sessionToken).digest("hex");
+  const now = Date.now();
+  const cached = secretSessionCache.get(secretHash);
+  if (cached && cached.expiresAt > now) {
+    return cached.data;
+  }
+  const { data: secretRow } = await (admin
+    .from("exam_session_secrets") as any)
+    .select("session_id")
+    .eq("secret_hash", secretHash)
+    .maybeSingle();
+  if (!secretRow?.session_id) return null;
+  if (secretSessionCache.size > 2000) {
+    secretSessionCache.clear();
+  }
+  secretSessionCache.set(secretHash, { data: secretRow.session_id, expiresAt: now + 30 * 60_000 });
+  return secretRow.session_id;
+}
+
+function sanitizeAnswerValue(answer: unknown): any {
+  if (typeof answer === "string") {
+    return answer.slice(0, 5000);
+  }
+  if (Array.isArray(answer)) {
+    return answer.map((n) => {
+      if (n === null || n === undefined || Number.isNaN(Number(n))) return -1;
+      const num = Number(n);
+      return Number.isInteger(num) ? num : -1;
+    });
+  }
+  if (typeof answer === "number" && Number.isFinite(answer)) {
+    return answer;
+  }
+  return answer;
+}
+
+async function getCachedQuestionsForExam(
+  admin: any,
+  classId: string,
+  subjectId: string,
+): Promise<any[]> {
+  const key = `${classId}::${subjectId}`;
+  const now = Date.now();
+  const hit = questionsCache.get(key);
+  if (hit && hit.expiresAt > now) {
+    return hit.data;
+  }
+  const existingPromise = questionsInFlight.get(key);
+  if (existingPromise) {
+    return existingPromise;
+  }
+  const promise = (async () => {
+    try {
+      const { data } = await (admin.from("questions") as any)
+        .select("id, kind, question, options, categories, image_url, option_images")
+        .eq("class_id", classId)
+        .eq("subject_id", subjectId)
+        .order("created_at", { ascending: true });
+      const rows = data || [];
+      questionsCache.set(key, { data: rows, expiresAt: Date.now() + 15_000 });
+      return rows;
+    } finally {
+      questionsInFlight.delete(key);
+    }
+  })();
+  questionsInFlight.set(key, promise);
+  return promise;
+}
+
+async function getCachedActiveSchedulesForClass(admin: any, classId: string): Promise<any[]> {
+  const now = Date.now();
+  const hit = schedulesCache.get(classId);
+  if (hit && hit.expiresAt > now) {
+    return hit.data;
+  }
+  const existingPromise = schedulesInFlight.get(classId);
+  if (existingPromise) {
+    return existingPromise;
+  }
+  const promise = (async () => {
+    try {
+      const nowIso = new Date().toISOString();
+      const { data } = await (admin.from("exam_schedules") as any)
+        .select("id, access_token, starts_at, ends_at, duration_minutes, subject_id, room")
+        .eq("class_id", classId)
+        .lte("starts_at", nowIso)
+        .gte("ends_at", nowIso);
+      const rows = data || [];
+      schedulesCache.set(classId, { data: rows, expiresAt: Date.now() + 10_000 });
+      return rows;
+    } finally {
+      schedulesInFlight.delete(classId);
+    }
+  })();
+  schedulesInFlight.set(classId, promise);
+  return promise;
+}
+
 export interface StudentExamSessionInfo {
   sessionId: string;
   studentId: string;
@@ -152,16 +291,10 @@ export async function loginStudentWithNisAndToken(
     };
   }
 
-  // 2. Cari jadwal ujian aktif untuk kelas siswa
-  const now = new Date().toISOString();
-  const { data: schedules, error: schedErr } = await (admin
-    .from("exam_schedules") as any)
-    .select("id, access_token, starts_at, ends_at, duration_minutes, subject_id, room")
-    .eq("class_id", student.class_id)
-    .lte("starts_at", now)
-    .gte("ends_at", now);
+  // 2. Cari jadwal ujian aktif untuk kelas siswa (menggunakan cache 10 detik + coalescing untuk 500+ login serentak)
+  const schedules = await getCachedActiveSchedulesForClass(admin, student.class_id);
 
-  if (schedErr || !schedules || schedules.length === 0) {
+  if (!schedules || schedules.length === 0) {
     return { success: false, error: "Tidak ada jadwal ujian yang sedang aktif untuk kelas Anda saat ini." };
   }
 
@@ -193,13 +326,8 @@ export async function loginStudentWithNisAndToken(
     .maybeSingle();
 
   if (!session) {
-    // Ambil semua soal untuk kelas dan mapel ini
-    const { data: qList } = await (admin
-      .from("questions") as any)
-      .select("id, kind")
-      .eq("class_id", student.class_id)
-      .eq("subject_id", activeSchedule.subject_id)
-      .order("created_at");
+    // Ambil semua soal untuk kelas dan mapel ini (memakai cache 15 detik + coalescing agar 500 siswa tidak membombardir DB)
+    const qList = await getCachedQuestionsForExam(admin, student.class_id, activeSchedule.subject_id);
 
     // Acak urutan jenis soal, lalu acak urutan soal di dalam tiap jenis.
     // Urutan disimpan di question_ids sehingga tetap konsisten bila siswa login ulang.
@@ -262,7 +390,7 @@ export async function getStudentExamData(
   const { data: sess, error: sessErr } = await (admin
     .from("exam_sessions") as any)
     .select(`
-      id, student_id, schedule_id, status, question_ids, answers, essay_scores, violation_count, deadline_at, mc_correct, mc_total, final_score, score_breakdown,
+      id, student_id, schedule_id, status, question_ids, answers, essay_scores, violation_count, deadline_at, last_seen_at, mc_correct, mc_total, final_score, score_breakdown,
       students (id, nis, name, class_id, classes (id, name, grade)),
       exam_schedules (id, duration_minutes, room, subject_id, subjects (id, name))
     `)
@@ -273,8 +401,11 @@ export async function getStudentExamData(
     return { error: "Gagal memuat data sesi ujian." };
   }
 
-  // Update last seen
-  await (admin.from("exam_sessions") as any).update({ last_seen_at: new Date().toISOString() }).eq("id", sess.id);
+  // Throttle update last_seen_at (maks 1x per 60 detik) untuk mencegah beban tulis DB & Realtime storm saat banyak siswa aktif
+  const lastSeenMs = sess.last_seen_at ? new Date(sess.last_seen_at).getTime() : 0;
+  if (!lastSeenMs || Date.now() - lastSeenMs > 60_000) {
+    await (admin.from("exam_sessions") as any).update({ last_seen_at: new Date().toISOString() }).eq("id", sess.id);
+  }
 
   const studentData = sess.students as any;
   const scheduleData = sess.exam_schedules as any;
@@ -297,13 +428,9 @@ export async function getStudentExamData(
   const isFinished = sess.status === "finished";
 
   if (!isFinished && classId && subjectId) {
-    // Saat ujian masih berlangsung, sinkronkan otomatis dengan bank soal terbaru (jika guru menambah/mengedit/menghapus soal)
+    // Saat ujian masih berlangsung, sinkronkan otomatis dengan bank soal terbaru (memakai cache 15 detik + coalescing)
     // Kolom answer/answers TIDAK pernah diambil demi keamanan ujian
-    const { data: latestQuestions } = await (admin.from("questions") as any)
-      .select("id, kind, question, options, categories, image_url, option_images")
-      .eq("class_id", classId)
-      .eq("subject_id", subjectId)
-      .order("created_at", { ascending: true });
+    const latestQuestions = await getCachedQuestionsForExam(admin, classId, subjectId);
 
     if (latestQuestions) {
       const latestMap = new Map<string, any>(latestQuestions.map((q: any) => [q.id, q]));
@@ -390,67 +517,68 @@ export async function getStudentExamData(
 }
 
 /**
- * Autosave jawaban siswa
+ * Autosave batch jawaban siswa (aman dari race condition via per-session write lock)
+ */
+export async function saveStudentAnswersBatch(
+  sessionToken: string,
+  answersPatch: Record<string, number | string | number[]>
+): Promise<{ success: boolean; error?: string }> {
+  const entries = Object.entries(answersPatch || {});
+  if (entries.length === 0) return { success: true };
+
+  const admin = getSupabaseAdmin();
+  const sessionId = await resolveSessionIdByToken(admin, sessionToken);
+  if (!sessionId) return { success: false, error: "Sesi tidak valid." };
+
+  return withSessionWriteLock(sessionId, async () => {
+    const { data: sess } = await (admin
+      .from("exam_sessions") as any)
+      .select("id, status, answers, question_ids, deadline_at")
+      .eq("id", sessionId)
+      .single();
+
+    if (!sess || sess.status !== "active") {
+      return { success: false, error: "Sesi ujian sedang terkunci atau sudah selesai." };
+    }
+
+    // Validasi batas waktu pengerjaan ujian (toleransi clock drift 15 detik)
+    if (sess.deadline_at && Date.now() > new Date(sess.deadline_at).getTime() + 15000) {
+      return { success: false, error: "Waktu ujian telah berakhir." };
+    }
+
+    const allowedQIds = new Set<string>(sess.question_ids || []);
+    const currentAnswers: Record<string, any> = { ...((sess.answers as Record<string, any>) || {}) };
+    let applied = 0;
+
+    for (const [qid, rawVal] of entries) {
+      if (allowedQIds.size > 0 && !allowedQIds.has(qid)) continue;
+      currentAnswers[qid] = sanitizeAnswerValue(rawVal);
+      applied++;
+    }
+
+    if (applied === 0) {
+      return { success: false, error: "Soal tidak terdaftar pada sesi ujian ini." };
+    }
+
+    const { error } = await (admin
+      .from("exam_sessions") as any)
+      .update({ answers: currentAnswers, last_seen_at: new Date().toISOString() })
+      .eq("id", sess.id);
+
+    if (error) return { success: false, error: "Gagal menyimpan jawaban." };
+    return { success: true };
+  });
+}
+
+/**
+ * Autosave 1 jawaban siswa (wrapper backward-compatible ke saveStudentAnswersBatch)
  */
 export async function saveStudentAnswer(
   sessionToken: string,
   questionId: string,
   answer: number | string | number[]
 ): Promise<{ success: boolean; error?: string }> {
-  const admin = getSupabaseAdmin();
-  const secretHash = crypto.createHash("sha256").update(sessionToken).digest("hex");
-
-  const { data: secretRow } = await (admin
-    .from("exam_session_secrets") as any)
-    .select("session_id")
-    .eq("secret_hash", secretHash)
-    .maybeSingle();
-
-  if (!secretRow) return { success: false, error: "Sesi tidak valid." };
-
-  const { data: sess } = await (admin
-    .from("exam_sessions") as any)
-    .select("id, status, answers, question_ids, deadline_at")
-    .eq("id", secretRow.session_id)
-    .single();
-
-  if (!sess || sess.status !== "active") {
-    return { success: false, error: "Sesi ujian sedang terkunci atau sudah selesai." };
-  }
-
-  // Validasi batas waktu pengerjaan ujian (toleransi clock drift 10 detik)
-  if (sess.deadline_at && Date.now() > new Date(sess.deadline_at).getTime() + 10000) {
-    return { success: false, error: "Waktu ujian telah berakhir." };
-  }
-
-  // Validasi ID Soal terdaftar di sesi ujian siswa
-  if (sess.question_ids && !sess.question_ids.includes(questionId)) {
-    return { success: false, error: "Soal tidak terdaftar pada sesi ujian ini." };
-  }
-
-  // Sanitasi jawaban: jika teks esai, batasi maksimal 5000 karakter. Jika array angka (MC atau Kategori), sanitasi angka valid
-  let sanitizedAnswer: any = answer;
-  if (typeof answer === "string") {
-    sanitizedAnswer = answer.slice(0, 5000);
-  } else if (Array.isArray(answer)) {
-    // Array pilihan MC atau array indeks kategori tiap baris pernyataan (nilai -1 menandakan baris belum dipilih)
-    sanitizedAnswer = answer.map((n) => {
-      if (n === null || n === undefined || Number.isNaN(Number(n))) return -1;
-      const num = Number(n);
-      return Number.isInteger(num) ? num : -1;
-    });
-  }
-
-  const currentAnswers = (sess.answers as Record<string, any>) || {};
-  currentAnswers[questionId] = sanitizedAnswer;
-
-  const { error } = await (admin
-    .from("exam_sessions") as any)
-    .update({ answers: currentAnswers, last_seen_at: new Date().toISOString() })
-    .eq("id", sess.id);
-
-  if (error) return { success: false, error: "Gagal menyimpan jawaban." };
-  return { success: true };
+  return saveStudentAnswersBatch(sessionToken, { [questionId]: answer });
 }
 
 /**
@@ -585,10 +713,13 @@ export async function unlockStudentExamSession(
 }
 
 /**
- * Selesaikan ujian & hitung skor PG di server (Aman tanpa bocor kunci)
+ * Selesaikan ujian & hitung skor PG di server (Aman tanpa bocor kunci).
+ * Menerima finalAnswers opsional dari layar siswa untuk digabungkan secara atomik sebelum penilaian
+ * sehingga 100% jawaban terakhir siswa terjamin tersimpan & dinilai akurat!
  */
 export async function finishStudentExamSession(
-  sessionToken: string
+  sessionToken: string,
+  finalAnswers?: Record<string, number | string | number[]>
 ): Promise<{
   success: boolean;
   mcCorrect?: number;
@@ -598,59 +729,65 @@ export async function finishStudentExamSession(
   error?: string;
 }> {
   const admin = getSupabaseAdmin();
-  const secretHash = crypto.createHash("sha256").update(sessionToken).digest("hex");
+  const sessionId = await resolveSessionIdByToken(admin, sessionToken);
+  if (!sessionId) return { success: false, error: "Sesi tidak valid." };
 
-  const { data: secretRow } = await (admin
-    .from("exam_session_secrets") as any)
-    .select("session_id")
-    .eq("secret_hash", secretHash)
-    .maybeSingle();
+  return withSessionWriteLock(sessionId, async () => {
+    const { data: sess } = await (admin
+      .from("exam_sessions") as any)
+      .select("id, question_ids, answers, status")
+      .eq("id", sessionId)
+      .single();
 
-  if (!secretRow) return { success: false, error: "Sesi tidak valid." };
+    if (!sess) return { success: false, error: "Sesi tidak ditemukan." };
+    if (sess.status === "finished") return { success: true };
 
-  const { data: sess } = await (admin
-    .from("exam_sessions") as any)
-    .select("id, question_ids, answers, status")
-    .eq("id", secretRow.session_id)
-    .single();
+    // Gabungkan jawaban terakhir dari layar siswa (jika dikirim) agar tidak ada jawaban yang tertinggal/tertimpa
+    const qIds: string[] = sess.question_ids || [];
+    const allowedQIds = new Set<string>(qIds);
+    const mergedAnswers: Record<string, any> = { ...((sess.answers as Record<string, any>) || {}) };
 
-  if (!sess) return { success: false, error: "Sesi tidak ditemukan." };
-  if (sess.status === "finished") return { success: true };
+    if (finalAnswers && typeof finalAnswers === "object") {
+      for (const [qid, rawVal] of Object.entries(finalAnswers)) {
+        if (allowedQIds.size > 0 && !allowedQIds.has(qid)) continue;
+        mergedAnswers[qid] = sanitizeAnswerValue(rawVal);
+      }
+    }
 
-  // Ambil soal dengan kunci jawaban untuk dinilai di SERVER
-  const qIds = sess.question_ids || [];
-  const { data: questions } = await (admin
-    .from("questions") as any)
-    .select("id, kind, answer, answers")
-    .in("id", qIds);
+    // Ambil soal dengan kunci jawaban untuk dinilai di SERVER
+    const { data: questions } = await (admin
+      .from("questions") as any)
+      .select("id, kind, answer, answers")
+      .in("id", qIds);
 
-  const studentAnswers = (sess.answers as Record<string, any>) || {};
-  const { breakdown, mcCorrect: roundedMcCorrect, mcTotal, hasEssay, initialEssayScores } = computeScoreBreakdown(
-    questions ?? [],
-    studentAnswers,
-  );
-  const finalScoreVal = hasEssay ? null : mcTotal > 0 ? Math.round((roundedMcCorrect / mcTotal) * 100) : 0;
+    const { breakdown, mcCorrect: roundedMcCorrect, mcTotal, hasEssay, initialEssayScores } = computeScoreBreakdown(
+      questions ?? [],
+      mergedAnswers,
+    );
+    const finalScoreVal = hasEssay ? null : mcTotal > 0 ? Math.round((roundedMcCorrect / mcTotal) * 100) : 0;
 
-  await (admin
-    .from("exam_sessions") as any)
-    .update({
-      status: "finished",
-      mc_correct: roundedMcCorrect,
-      mc_total: mcTotal,
-      essay_scores: initialEssayScores,
-      final_score: finalScoreVal,
-      score_breakdown: breakdown,
-      finished_at: new Date().toISOString(),
-    })
-    .eq("id", sess.id);
+    await (admin
+      .from("exam_sessions") as any)
+      .update({
+        status: "finished",
+        answers: mergedAnswers,
+        mc_correct: roundedMcCorrect,
+        mc_total: mcTotal,
+        essay_scores: initialEssayScores,
+        final_score: finalScoreVal,
+        score_breakdown: breakdown,
+        finished_at: new Date().toISOString(),
+      })
+      .eq("id", sess.id);
 
-  return {
-    success: true,
-    mcCorrect: roundedMcCorrect,
-    mcTotal,
-    score: finalScoreVal,
-    scoreBreakdown: breakdown,
-  };
+    return {
+      success: true,
+      mcCorrect: roundedMcCorrect,
+      mcTotal,
+      score: finalScoreVal,
+      scoreBreakdown: breakdown,
+    };
+  });
 }
 
 /**

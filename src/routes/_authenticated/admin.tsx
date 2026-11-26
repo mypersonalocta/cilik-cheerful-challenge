@@ -56,7 +56,7 @@ function AdminDashboardPage() {
       return data || profile;
     },
     initialData: profile,
-    refetchInterval: 3000,
+    refetchInterval: 30_000,
   });
 
   // Jika role admin dicabut dari pengguna ini, langsung alihkan ke dashboard utamanya
@@ -306,7 +306,7 @@ function AdminDashboardPage() {
         p_user_id: editingUser.id,
         p_full_name: editFullName.trim(),
         p_role: finalRole,
-        p_class_id: teacherType === "kelas" ? (editAssignments[0]?.class_id || editClassId || null) : null,
+        p_class_id: teacherType === "kelas" ? (editClassId || editAssignments[0]?.class_id || null) : null,
         p_password: editPassword.trim() || null,
         p_is_proctor: editIsProctor,
         p_teacher_type: teacherType,
@@ -348,7 +348,7 @@ function AdminDashboardPage() {
         p_password: newPassword,
         p_full_name: newFullName.trim(),
         p_role: finalRole,
-        p_class_id: teacherType === "kelas" ? (newAssignments[0]?.class_id || newAssignedClassId || null) : null,
+        p_class_id: teacherType === "kelas" ? (newAssignedClassId || newAssignments[0]?.class_id || null) : null,
         p_is_proctor: newIsProctor,
         p_teacher_type: teacherType,
         p_assigned_class_ids: null,
@@ -459,8 +459,7 @@ function AdminDashboardPage() {
 
   const handleDeleteSubject = async (subj: { id: string; name: string }) => {
     const confirmed = await showDeleteConfirm(
-      "Hapus Mata Pelajaran?",
-      `Anda yakin ingin menghapus mata pelajaran "${subj.name}"? Mapel yang masih memiliki bank soal atau jadwal ujian tidak dapat dihapus sebelum data terkait dibersihkan.`
+      `mata pelajaran ${subj.name}`
     );
     if (!confirmed) return;
 
@@ -870,7 +869,7 @@ function AdminDashboardPage() {
       if (error) throw error;
       return data || [];
     },
-    refetchInterval: 3000, // Sinkronisasi otomatis setiap 3 detik
+    refetchInterval: 20_000, // Fallback tiap 20 detik (update instan ditangani Realtime)
   });
 
   // Sinkronisasi realtime instan antara Admin, Pengguna, dan Pengawas
@@ -3012,6 +3011,7 @@ function AdminDashboardPage() {
                   onChange={(e) => {
                     const nextCategory = e.target.value as "guru_kelas" | "guru_bidang";
                     setNewRoleCategory(nextCategory);
+                    if (nextCategory !== "guru_kelas") setNewAssignedClassId("");
                   }}
                   className={input}
                 >
@@ -3019,6 +3019,24 @@ function AdminDashboardPage() {
                   <option value="guru_bidang">Guru Bidang</option>
                 </select>
               </label>
+
+              {newRoleCategory === "guru_kelas" && (
+                <label className="block text-xs font-semibold">
+                  Wali Kelas untuk
+                  <select
+                    value={newAssignedClassId}
+                    onChange={(e) => setNewAssignedClassId(e.target.value)}
+                    className={input}
+                  >
+                    <option value="">-- Otomatis dari kelas pertama yang dipetakan --</option>
+                    {classes.map((c: any) => (
+                      <option key={c.id} value={c.id}>
+                        Kelas {c.name}{c.homeroom_name ? ` (Saat ini: ${c.homeroom_name})` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
 
               {/* Checkbox: Tambah Role Pengawas */}
               <label className="flex items-center gap-2.5 rounded-xl border-2 border-border bg-background p-3 text-xs font-semibold cursor-pointer">
@@ -3292,7 +3310,11 @@ function AdminDashboardPage() {
                 Peran Pengguna
                 <select
                   value={editRoleCategory}
-                  onChange={(e) => setEditRoleCategory(e.target.value as any)}
+                  onChange={(e) => {
+                    const nextCat = e.target.value as any;
+                    setEditRoleCategory(nextCat);
+                    if (nextCat !== "guru_kelas") setEditClassId("");
+                  }}
                   className={input}
                 >
                   <option value="guru_kelas">Guru Kelas</option>
@@ -3300,6 +3322,27 @@ function AdminDashboardPage() {
                   {editingUser.role === "admin" && <option value="admin">Administrator</option>}
                 </select>
               </label>
+
+              {editRoleCategory === "guru_kelas" && (
+                <label className="block text-xs font-semibold">
+                  Wali Kelas untuk
+                  <select
+                    value={editClassId}
+                    onChange={(e) => setEditClassId(e.target.value)}
+                    className={input}
+                  >
+                    <option value="">-- Otomatis dari kelas pertama yang dipetakan --</option>
+                    {classes.map((c: any) => (
+                      <option key={c.id} value={c.id}>
+                        Kelas {c.name}
+                        {c.homeroom_name && c.homeroom_teacher_id !== editingUser.id
+                          ? ` (Saat ini: ${c.homeroom_name})`
+                          : ""}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
 
               {/* Checkbox: Merangkap Pengawas */}
               <label className="flex items-center gap-2.5 rounded-xl border-2 border-border bg-background p-3 text-xs font-semibold cursor-pointer">

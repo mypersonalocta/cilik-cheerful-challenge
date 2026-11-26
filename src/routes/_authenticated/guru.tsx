@@ -51,7 +51,7 @@ function GuruPage() {
       return data || profile;
     },
     initialData: profile,
-    refetchInterval: 3000,
+    refetchInterval: 30_000,
   });
 
   // Query status penugasan pengawas langsung dari tabel exam_proctors
@@ -61,7 +61,7 @@ function GuruPage() {
       const { data } = await supabase.from("exam_proctors").select("schedule_id").eq("proctor_id", user?.id);
       return data || [];
     },
-    refetchInterval: 3000,
+    refetchInterval: 30_000,
   });
 
   const isProctorActive = Boolean(liveProfile?.is_proctor || proctorAssignments.length > 0);
@@ -303,7 +303,7 @@ function GuruPage() {
       }
       return data || [];
     },
-    refetchInterval: 5000,
+    refetchInterval: 30_000,
   });
 
   // Cek apakah ada jadwal ujian yang cocok dengan kelas & mapel yang sedang dipilih
