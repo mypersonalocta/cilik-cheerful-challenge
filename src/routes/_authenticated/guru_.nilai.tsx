@@ -725,12 +725,12 @@ function SubmissionCard({
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <p className="text-lg font-bold">{studentName}</p>
-            {!student && (
+            {!session.student_id && (
               <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300">
                 Akun Siswa Dihapus
               </span>
             )}
-            {!sched && (
+            {!session.schedule_id && (
               <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-bold text-muted-foreground">
                 Jadwal Dihapus
               </span>
