@@ -1,7 +1,45 @@
+import fs from "node:fs";
+import path from "node:path";
 import { createClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 
 let _adminClient: ReturnType<typeof createClient<Database>> | null = null;
+let _envLoaded = false;
+
+/** Muat .env secara otomatis saat berjalan di production (node .output/server/index.mjs / PM2) */
+function ensureEnvLoaded() {
+  if (_envLoaded) return;
+  _envLoaded = true;
+  if (process.env["SUPABASE_URL"] && process.env["SUPABASE_SERVICE_ROLE_KEY"]) return;
+
+  const candidates = [
+    path.resolve(process.cwd(), ".env"),
+    path.resolve(process.cwd(), ".env.local"),
+    path.resolve(process.cwd(), ".env.production"),
+  ];
+  for (const envPath of candidates) {
+    if (!fs.existsSync(envPath)) continue;
+    try {
+      const content = fs.readFileSync(envPath, "utf-8");
+      for (const line of content.split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith("#")) continue;
+        const eqIdx = trimmed.indexOf("=");
+        if (eqIdx === -1) continue;
+        const key = trimmed.slice(0, eqIdx).trim();
+        let val = trimmed.slice(eqIdx + 1).trim();
+        if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+          val = val.slice(1, -1);
+        }
+        if (key && !process.env[key]) {
+          process.env[key] = val;
+        }
+      }
+    } catch {
+      // Abaikan jika tidak bisa membaca file .env
+    }
+  }
+}
 
 /**
  * Service Role Client khusus Server Side (Bypass RLS)
@@ -13,6 +51,7 @@ let _adminClient: ReturnType<typeof createClient<Database>> | null = null;
  */
 export function getSupabaseAdmin() {
   if (_adminClient) return _adminClient;
+  ensureEnvLoaded();
 
   const supabaseUrl = process.env["SUPABASE_URL"] || process.env["VITE_SUPABASE_URL"];
   const serviceKey = process.env["SUPABASE_SERVICE_ROLE_KEY"];
