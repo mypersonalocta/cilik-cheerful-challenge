@@ -14,6 +14,14 @@ interface IndonesianDateTimePickerProps {
 const HOURS = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, "0"));
 const MINUTES = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, "0"));
 
+function getLocalTodayDateStr(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
 export function IndonesianDateTimePicker({
   label,
   value,
@@ -39,12 +47,12 @@ export function IndonesianDateTimePicker({
   };
 
   const handleHourChange = (newHour: string) => {
-    const d = datePart || new Date().toISOString().slice(0, 10);
+    const d = datePart || getLocalTodayDateStr();
     onChange(`${d}T${newHour}:${currentMinute}`);
   };
 
   const handleMinuteChange = (newMinute: string) => {
-    const d = datePart || new Date().toISOString().slice(0, 10);
+    const d = datePart || getLocalTodayDateStr();
     onChange(`${d}T${currentHour}:${newMinute}`);
   };
 
@@ -130,7 +138,7 @@ export function IndonesianDateTimePicker({
             type="button"
             onClick={() => {
               if (!datePart) {
-                const todayStr = new Date().toISOString().slice(0, 10);
+                const todayStr = getLocalTodayDateStr();
                 onChange(`${todayStr}T${currentHour}:${currentMinute}`);
               }
               setOpen(false);

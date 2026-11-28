@@ -25,17 +25,35 @@ export const studentLoginFn = createServerFn({ method: "POST" })
         secure: isProd,
         maxAge: 60 * 60 * 6, // 6 jam
       });
-      return { success: true };
+      return { success: true, sessionInfo: res.sessionInfo || null };
     }
     return { success: false, error: res.error, inactiveStudent: res.inactiveStudent };
   });
 
 export const getStudentSessionFn = createServerFn({ method: "GET" }).handler(async () => {
   const token = getCookie(STUDENT_COOKIE_NAME);
-  if (!token) return { sessionInfo: null, error: "Belum login" };
+  if (!token) return { sessionInfo: null, sessionInvalidated: false, error: "Belum login" };
   const { getStudentExamData } = await import("@/server/student-exam.server");
   const res = await getStudentExamData(token);
-  return { sessionInfo: res.sessionInfo || null, error: res.error || null };
+  if (res.sessionInvalidated) {
+    deleteCookie(STUDENT_COOKIE_NAME, { path: "/" });
+  }
+  return {
+    sessionInfo: res.sessionInfo || null,
+    sessionInvalidated: Boolean(res.sessionInvalidated),
+    error: res.error || null,
+  };
+});
+
+export const getStudentSessionStatusFn = createServerFn({ method: "GET" }).handler(async () => {
+  const token = getCookie(STUDENT_COOKIE_NAME);
+  if (!token) return { valid: false, sessionInvalidated: true, error: "Belum login" };
+  const { getStudentSessionStatus } = await import("@/server/student-exam.server");
+  const res = await getStudentSessionStatus(token);
+  if (res.sessionInvalidated) {
+    deleteCookie(STUDENT_COOKIE_NAME, { path: "/" });
+  }
+  return res;
 });
 
 export const studentAnswerFn = createServerFn({ method: "POST" })
@@ -49,9 +67,13 @@ export const studentAnswerFn = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const token = getCookie(STUDENT_COOKIE_NAME);
-    if (!token) return { success: false, error: "Sesi tidak ditemukan" };
+    if (!token) return { success: false, sessionInvalidated: true, error: "Sesi tidak ditemukan" };
     const { saveStudentAnswer } = await import("@/server/student-exam.server");
-    return saveStudentAnswer(token, data.questionId, data.answer);
+    const res = await saveStudentAnswer(token, data.questionId, data.answer);
+    if (res.sessionInvalidated) {
+      deleteCookie(STUDENT_COOKIE_NAME, { path: "/" });
+    }
+    return res;
   });
 
 export const studentViolationFn = createServerFn({ method: "POST" })
@@ -79,9 +101,13 @@ export const studentUnlockFn = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const sessionToken = getCookie(STUDENT_COOKIE_NAME);
-    if (!sessionToken) return { success: false, error: "Sesi tidak ditemukan" };
+    if (!sessionToken) return { success: false, sessionInvalidated: true, error: "Sesi tidak ditemukan" };
     const { unlockStudentExamSession } = await import("@/server/student-exam.server");
-    return unlockStudentExamSession(sessionToken, data.token);
+    const res = await unlockStudentExamSession(sessionToken, data.token);
+    if (res.sessionInvalidated) {
+      deleteCookie(STUDENT_COOKIE_NAME, { path: "/" });
+    }
+    return res;
   });
 
 export const studentFinishFn = createServerFn({ method: "POST" }).handler(async () => {

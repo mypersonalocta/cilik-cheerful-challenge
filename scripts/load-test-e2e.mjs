@@ -48,7 +48,7 @@ const getNumArg = (name, def) => {
 const BASE_URL = getStrArg("url");
 if (!BASE_URL) {
   console.error(
-    "Penggunaan:\n  node scripts/load-test-e2e.mjs --url=https://domain-anda.com --users=100 --questions=30 --answers=10 --concurrency=50"
+    "Penggunaan:\n  node scripts/load-test-e2e.mjs --url=https://domain-anda.com --users=500 --questions=30 --answers=10 --concurrency=100 --submit-jitter=6000"
   );
   process.exit(1);
 }
@@ -56,12 +56,15 @@ if (!BASE_URL) {
 const TOTAL_USERS = getNumArg("users", 50);
 const TOTAL_QUESTIONS = getNumArg("questions", 30);
 const ANSWERS_PER_USER = getNumArg("answers", 10);
-const CONCURRENCY = getNumArg("concurrency", Math.min(50, TOTAL_USERS));
+const CONCURRENCY = getNumArg("concurrency", Math.min(100, TOTAL_USERS));
+const SUBMIT_CONCURRENCY = getNumArg("submit-concurrency", TOTAL_USERS);
+const SUBMIT_JITTER_MS = getNumArg("submit-jitter", 6000);
 
 // Hash ID deterministik TanStack Start Server Functions (src/lib/student-exam.functions.ts)
 const FN_IDS = {
   login: "fcfff84c090fbeaed3f564704624d933897e46b311acf389da197ff2cf00b7ac",
   getSession: "15bae44a4b12f57f4883738acca2798e5714f6dce26fc48f4be2d2922cf99984",
+  getStatus: "4927e61f8f2ac10013c9bf5bbbf5a05ad6837d7433403382d0973da2e56991d7",
   saveAnswer: "eb223e62de79d3e39e435aa1daff2c9997ce86e661e2219d8a7791663c906cd7",
   finishExam: "c7b65337d5baa7373f22382746e3a08a45cd3eefcf78923a864b5c49c7d45f4c",
 };
@@ -184,8 +187,10 @@ async function callServerFnGet(fnId, cookie) {
 
 async function main() {
   console.log(`================================================================`);
-  console.log(`SIMULASI END-TO-END KE DOMAIN HOSTING: ${BASE_URL}`);
-  console.log(`Siswa: ${TOTAL_USERS} | Soal: ${TOTAL_QUESTIONS} | Jawab/siswa: ${ANSWERS_PER_USER} | Concurrency: ${CONCURRENCY}`);
+  console.log(`SIMULASI END-TO-END KE TARGET URL: ${BASE_URL}`);
+  console.log(
+    `Siswa: ${TOTAL_USERS} | Soal: ${TOTAL_QUESTIONS} | Jawab/siswa: ${ANSWERS_PER_USER} | Concurrency: ${CONCURRENCY} | Submit Storm: ${SUBMIT_CONCURRENCY} (jitter 0-${SUBMIT_JITTER_MS}ms)`
+  );
   console.log(`================================================================`);
 
   const runTag = `E2E${Date.now().toString().slice(-5)}`;
@@ -254,10 +259,11 @@ async function main() {
     }
     console.log(`   Siap: ${testStudentIds.length} siswa dummy, ${TOTAL_QUESTIONS} soal, token=${token}.`);
 
-    // 2. Uji Tahap 1: Login via HTTP Domain Hosting
-    console.log(`\n2. Menjalankan LOGIN HTTP via ${BASE_URL}...`);
+    // 2. Uji Tahap 1: Login + Ambil Paket Soal Langsung via HTTP (alur baru 1 request)
+    console.log(`\n2. Menjalankan LOGIN + PAKET SOAL HTTP via ${BASE_URL}...`);
     const loginDurations = [];
     const loginErrors = [];
+    let leakedKeys = 0;
     const tLogin = Date.now();
 
     const loggedInUsers = await runPool(testStudentIds, CONCURRENCY, async (st) => {
@@ -269,51 +275,61 @@ async function main() {
         }
         const cookie = extractSessionCookie(res);
         if (!cookie) throw new Error("Cookie ucc_student_session tidak dikembalikan server");
+
+        let sessionInfo = result.sessionInfo || null;
+        if (!sessionInfo) {
+          // Fallback untuk build server lama yang belum menyertakan sessionInfo di respons login
+          const sessRes = await callServerFnGet(FN_IDS.getSession, cookie);
+          sessionInfo = sessRes.result?.sessionInfo || null;
+        }
+        const qs = sessionInfo?.questions || [];
+        if (qs.length !== TOTAL_QUESTIONS) {
+          throw new Error(`Jumlah soal tidak sesuai: dapat ${qs.length}, harusnya ${TOTAL_QUESTIONS}`);
+        }
+        if (qs.some((q) => q.answer !== undefined && q.answer !== null)) {
+          leakedKeys++;
+        }
+
         loginDurations.push(Date.now() - t0);
-        return { nis: st.nis, cookie };
+        return {
+          nis: st.nis,
+          cookie,
+          sessionId: sessionInfo.sessionId,
+          questionIds: qs.map((q) => q.id),
+        };
       } catch (err) {
         loginErrors.push(err?.message || String(err));
         return null;
       }
     });
-    summarize(`1. LOGIN HTTP (total ${Date.now() - tLogin}ms)`, loginDurations, loginErrors);
-
-    const activeUsers = loggedInUsers.filter(Boolean);
-
-    // 3. Uji Tahap 2: Ambil Paket Soal via HTTP Domain Hosting
-    console.log(`\n3. Menjalankan AMBIL SOAL HTTP (${activeUsers.length} siswa)...`);
-    const fetchDurations = [];
-    const fetchErrors = [];
-    let leakedKeys = 0;
-    const tFetch = Date.now();
-
-    const usersWithQuestions = await runPool(activeUsers, CONCURRENCY, async (u) => {
-      const t0 = Date.now();
-      try {
-        const { result } = await callServerFnGet(FN_IDS.getSession, u.cookie);
-        const qs = result?.sessionInfo?.questions || [];
-        if (qs.length !== TOTAL_QUESTIONS) {
-          throw new Error(`Jumlah soal tidak sesuai: dapat ${qs.length}, harusnya ${TOTAL_QUESTIONS}`);
-        }
-        // Verifikasi keamanan: kunci jawaban TIDAK boleh bocor ke siswa
-        if (qs.some((q) => q.answer !== undefined && q.answer !== null)) {
-          leakedKeys++;
-        }
-        fetchDurations.push(Date.now() - t0);
-        return { ...u, sessionId: result.sessionInfo.sessionId, questionIds: qs.map((q) => q.id) };
-      } catch (err) {
-        fetchErrors.push(err?.message || String(err));
-        return null;
-      }
-    });
-    summarize(`2. AMBIL SOAL HTTP (total ${Date.now() - tFetch}ms)`, fetchDurations, fetchErrors);
+    summarize(`1. LOGIN + AMBIL SOAL HTTP (total ${Date.now() - tLogin}ms)`, loginDurations, loginErrors);
     if (leakedKeys > 0) {
       console.warn(`   PERINGATAN KEAMANAN: Terdeteksi ${leakedKeys} sesi membocorkan kunci jawaban!`);
     } else {
       console.log(`   Keamanan OK: 0 kunci jawaban bocor ke browser siswa.`);
     }
 
-    const readyUsers = usersWithQuestions.filter(Boolean);
+    const readyUsers = loggedInUsers.filter(Boolean);
+
+    // 3. Uji Tahap 2: Polling Status Ringan (pengganti WebSocket Realtime di sisi siswa)
+    console.log(`\n3. Menjalankan CEK STATUS RINGAN HTTP (${readyUsers.length} siswa)...`);
+    const statusDurations = [];
+    const statusErrors = [];
+    const tStatus = Date.now();
+
+    await runPool(readyUsers, CONCURRENCY, async (u) => {
+      const t0 = Date.now();
+      try {
+        const { result } = await callServerFnGet(FN_IDS.getStatus, u.cookie);
+        if (!result?.valid) {
+          throw new Error(result?.error || "Status sesi tidak valid");
+        }
+        statusDurations.push(Date.now() - t0);
+      } catch (err) {
+        statusErrors.push(err?.message || String(err));
+      }
+    });
+    summarize(`2. CEK STATUS RINGAN HTTP (total ${Date.now() - tStatus}ms)`, statusDurations, statusErrors);
 
     // 4. Uji Tahap 3: Jawab / Autosave Soal via HTTP Domain Hosting
     const answersCount = Math.min(ANSWERS_PER_USER, TOTAL_QUESTIONS);
@@ -342,15 +358,20 @@ async function main() {
     });
     summarize(`3. AUTOSAVE JAWABAN HTTP (total ${Date.now() - tSave}ms)`, saveDurations, saveErrors);
 
-    // 5. Uji Tahap 4: Submit / Mengumpulkan Ujian via HTTP Domain Hosting
-    console.log(`\n5. Menjalankan SUBMIT / KUMPULKAN UJIAN HTTP (${readyUsers.length} siswa)...`);
+    // 5. Uji Tahap 4: Simulasi Auto-Submit Serentak Saat Waktu Habis (ends_at) dengan jitter acak
+    console.log(
+      `\n5. Menjalankan SIMULASI SUBMIT SERENTAK (${readyUsers.length} siswa, concurrency=${SUBMIT_CONCURRENCY}, jitter=0-${SUBMIT_JITTER_MS}ms)...`
+    );
     const finishDurations = [];
     const finishErrors = [];
     let perfectScoreCount = 0;
     const expectedScore = Math.round((answersCount / TOTAL_QUESTIONS) * 100);
     const tFin = Date.now();
 
-    await runPool(readyUsers, CONCURRENCY, async (u) => {
+    await runPool(readyUsers, SUBMIT_CONCURRENCY, async (u) => {
+      if (SUBMIT_JITTER_MS > 0) {
+        await new Promise((r) => setTimeout(r, Math.floor(Math.random() * SUBMIT_JITTER_MS)));
+      }
       const t0 = Date.now();
       try {
         const { result } = await callServerFnPost(FN_IDS.finishExam, undefined, u.cookie);
@@ -365,7 +386,7 @@ async function main() {
         finishErrors.push(err?.message || String(err));
       }
     });
-    summarize(`4. SUBMIT UJIAN HTTP (total ${Date.now() - tFin}ms)`, finishDurations, finishErrors);
+    summarize(`4. SUBMIT SERENTAK HTTP (total ${Date.now() - tFin}ms)`, finishDurations, finishErrors);
     console.log(
       `   Verifikasi Nilai Akhir: ${perfectScoreCount} / ${finishDurations.length} siswa mendapat nilai persis sesuai kunci (${expectedScore}).`
     );

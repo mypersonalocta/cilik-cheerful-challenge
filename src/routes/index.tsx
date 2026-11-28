@@ -5,6 +5,7 @@ import logo from "@/assets/logo-sekolah.png";
 import {
   studentLoginFn,
   getStudentSessionFn,
+  getStudentSessionStatusFn,
   studentAnswerFn,
   studentViolationFn,
   studentUnlockFn,
@@ -21,7 +22,6 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { showConfirm, showError, showSuccess, showWarning } from "@/lib/swal";
-import { supabase } from "@/integrations/supabase/client";
 import { MathRenderer } from "@/components/MathRenderer";
 import { AppLoader } from "@/components/AppLoader";
 import { computeScoreBreakdown, type ScoreBreakdown } from "@/lib/score-breakdown";
@@ -106,6 +106,9 @@ function IndexExamPage() {
   const [warningOpen, setWarningOpen] = useState(false);
   const [warningMessage, setWarningMessage] = useState("");
   const [showFinishedReview, setShowFinishedReview] = useState(false);
+  const [loadingFinishedReview, setLoadingFinishedReview] = useState(false);
+  const reviewLoadedRef = useRef(false);
+  const lastQuestionsFingerprintRef = useRef<string | null>(null);
   const [examZoom, setExamZoom] = useState<number>(100);
   const examZoomRef = useRef<number>(100);
   const pinchStartRef = useRef<{ dist: number; zoom: number } | null>(null);
@@ -180,6 +183,70 @@ function IndexExamPage() {
   const autoFinishTriggered = useRef(false);
   const isFinishingRef = useRef(false);
   const isUnlockedAlertShownRef = useRef(false);
+  const serverOffsetMsRef = useRef(0);
+  const sessionIdRef = useRef<string | null>(null);
+  const handleFinishExamRef = useRef<(isAuto?: boolean) => Promise<void>>(async () => {});
+
+  useEffect(() => {
+    sessionIdRef.current = session?.sessionId || null;
+  }, [session?.sessionId]);
+
+  const syncServerClock = useCallback((serverNow?: string | null) => {
+    if (!serverNow) return;
+    const serverMs = Date.parse(serverNow);
+    if (!Number.isNaN(serverMs)) {
+      serverOffsetMsRef.current = serverMs - Date.now();
+    }
+  }, []);
+
+  const calcRemainingSeconds = useCallback((deadlineAt?: string | null) => {
+    if (!deadlineAt) return null;
+    const deadlineMs = Date.parse(deadlineAt);
+    if (Number.isNaN(deadlineMs)) return null;
+    const syncedNowMs = Date.now() + serverOffsetMsRef.current;
+    return Math.max(0, Math.ceil((deadlineMs - syncedNowMs) / 1000));
+  }, []);
+
+  // Bersihkan seluruh state sesi di browser jika jadwal/akun/sesi dihapus agar siswa tidak terjebak (termasuk saat terkunci)
+  const resetSessionToLogin = useCallback((reason?: string) => {
+    for (const timer of Object.values(saveTimersRef.current)) {
+      clearTimeout(timer);
+    }
+    saveTimersRef.current = {};
+    queuedAnswersRef.current = {};
+    pendingSavesRef.current = 0;
+    autoFinishTriggered.current = false;
+    isFinishingRef.current = false;
+    isUnlockedAlertShownRef.current = false;
+    clearLocalBackup(sessionIdRef.current);
+
+    try {
+      if (document.fullscreenElement && document.exitFullscreen) {
+        void document.exitFullscreen().catch(() => {});
+      }
+    } catch {}
+
+    setSavingAnswer(false);
+    setFinishingExam(false);
+    setIsLocked(false);
+    setWarningOpen(false);
+    setNeedsFullscreenReenter(false);
+    setUnlockTokenInput("");
+    setUnlockError(null);
+    setTimeLeftSeconds(null);
+    setShowFinishedReview(false);
+    setLoadingFinishedReview(false);
+    reviewLoadedRef.current = false;
+    lastQuestionsFingerprintRef.current = null;
+    setSession(null);
+    setAnswers({});
+    setCurrentIdx(0);
+    setStep("login");
+
+    if (reason) {
+      showWarning("Sesi Ujian Dihentikan", reason);
+    }
+  }, []);
 
   // Pulihkan jawaban cadangan dari localStorage jika ada yang belum sempat terkirim ke server (misal HP mati / sinyal putus)
   const hydrateAndSyncAnswers = useCallback(
@@ -234,16 +301,22 @@ function IndexExamPage() {
     try {
       const res = await getStudentSessionFn();
       if (res.sessionInfo) {
+        syncServerClock(res.sessionInfo.serverNow);
+        autoFinishTriggered.current = false;
+        isFinishingRef.current = false;
         setSession(res.sessionInfo);
+        setTimeLeftSeconds(calcRemainingSeconds(res.sessionInfo.deadlineAt));
         hydrateAndSyncAnswers(res.sessionInfo);
         setViolationCount(res.sessionInfo.violationCount || 0);
         setCurrentIdx(0);
         if (res.sessionInfo.status === "finished") {
+          setIsLocked(false);
           setStep("finished");
         } else if (res.sessionInfo.status === "locked") {
           setIsLocked(true);
           setStep("exam");
         } else {
+          setIsLocked(false);
           setStep("exam");
         }
       } else {
@@ -254,29 +327,45 @@ function IndexExamPage() {
     } finally {
       setInitialLoading(false);
     }
-  }, [hydrateAndSyncAnswers]);
+  }, [hydrateAndSyncAnswers, syncServerClock, calcRemainingSeconds]);
 
   useEffect(() => {
     checkActiveSession();
   }, [checkActiveSession]);
 
-  // 2. Timer hitung mundur
+  // 2. Timer hitung mundur tersinkronisasi jam server + auto-kumpulkan andal (termasuk saat terkunci / layar bangun dari sleep)
   useEffect(() => {
-    if (step !== "exam" || !session?.deadlineAt || isLocked) return;
+    if ((step !== "exam" && step !== "rules") || !session?.deadlineAt) return;
 
-    const interval = setInterval(() => {
-      const remaining = Math.max(0, Math.floor((new Date(session.deadlineAt).getTime() - Date.now()) / 1000));
+    const tick = () => {
+      const remaining = calcRemainingSeconds(session.deadlineAt);
+      if (remaining === null) return;
       setTimeLeftSeconds(remaining);
 
       if (remaining <= 0 && !autoFinishTriggered.current) {
         autoFinishTriggered.current = true;
-        clearInterval(interval);
-        handleFinishExam();
+        void handleFinishExamRef.current(true);
       }
-    }, 1000);
+    };
 
-    return () => clearInterval(interval);
-  }, [step, session, isLocked]);
+    // Hitung segera saat masuk halaman tanpa menunggu 1 detik pertama
+    tick();
+    const interval = setInterval(tick, 1000);
+
+    const handleWakeUp = () => {
+      if (document.visibilityState === "visible") {
+        tick();
+      }
+    };
+    document.addEventListener("visibilitychange", handleWakeUp);
+    window.addEventListener("focus", tick);
+
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", handleWakeUp);
+      window.removeEventListener("focus", tick);
+    };
+  }, [step, session?.sessionId, session?.deadlineAt, calcRemainingSeconds]);
 
   // Request Layar Penuh
   const requestFullscreen = useCallback(async () => {
@@ -406,151 +495,181 @@ function IndexExamPage() {
     };
   }, [step, isLocked]);
 
-  // 4. Deteksi Realtime Buka Kunci Langsung dari Pengawas Ruangan
+  // 4. Sinkronisasi Status Sesi Super Ringan (Tanpa WebSocket Realtime di sisi siswa -> hemat 500+ koneksi Supabase Realtime)
+  //    - Saat terkunci: cek tiap 4 detik agar pembukaan kunci / penghapusan jadwal langsung terdeteksi.
+  //    - Saat aktif (rules/exam): cek tiap 25-35 detik dengan jitter acak (payload ~150 byte, 1 roundtrip RPC).
+  //    - Hanya mengunduh ulang paket soal penuh jika fingerprint daftar soal benar-benar berubah.
   useEffect(() => {
-    if (!session?.sessionId || step !== "exam") return;
-
-    const channel = supabase
-      .channel(`student-session-status-${session.sessionId}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "UPDATE",
-          schema: "public",
-          table: "exam_sessions",
-          filter: `id=eq.${session.sessionId}`,
-        },
-        (payload: any) => {
-          if (payload.new && payload.new.status === "active") {
-            setIsLocked(false);
-            setWarningOpen(false);
-            setUnlockTokenInput("");
-            setUnlockError(null);
-            setNeedsFullscreenReenter(true);
-            requestFullscreen();
-
-            if (!isUnlockedAlertShownRef.current) {
-              isUnlockedAlertShownRef.current = true;
-              showSuccess("Ujian Dibuka", "Pengawas telah membuka kunci ujian Anda. Silakan lanjutkan mengerjakan.");
-            }
-          } else if (payload.new && payload.new.status === "locked") {
-            isUnlockedAlertShownRef.current = false;
-            setIsLocked(true);
-          }
-        }
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [session?.sessionId, step, requestFullscreen]);
-
-  // 5. Polling Cepat Saat Terkunci (Fallback instan jika WebSocket reconnecting)
-  useEffect(() => {
-    if (!isLocked || step !== "exam") return;
-
-    // Reset flag saat mulai terkunci
-    isUnlockedAlertShownRef.current = false;
-
-    const interval = setInterval(async () => {
-      try {
-        const res = await getStudentSessionFn();
-        if (res.sessionInfo && res.sessionInfo.status === "active") {
-          setIsLocked(false);
-          setWarningOpen(false);
-          setUnlockTokenInput("");
-          setUnlockError(null);
-          setNeedsFullscreenReenter(true);
-          requestFullscreen();
-
-          if (!isUnlockedAlertShownRef.current) {
-            isUnlockedAlertShownRef.current = true;
-            showSuccess("Ujian Dibuka", "Pengawas telah membuka kunci ujian Anda. Silakan lanjutkan mengerjakan.");
-          }
-        }
-      } catch (err) {
-        console.error("Gagal polling status unlock:", err);
-      }
-    }, 4000);
-
-    return () => clearInterval(interval);
-  }, [isLocked, step, requestFullscreen]);
-
-  // 6. Auto-Update Soal Ujian (Realtime dengan Jitter + Polling Cadangan 90 detik)
-  //    Jeda acak (jitter) mencegah ratusan siswa menembak server bersamaan saat guru mengedit/menambah soal.
-  useEffect(() => {
-    if (!session?.sessionId || step !== "exam") return;
+    if (!session?.sessionId || (step !== "exam" && step !== "rules")) return;
 
     let cancelled = false;
-    let syncing = false;
-    let jitterTimer: ReturnType<typeof setTimeout> | null = null;
+    let checking = false;
+    let pollTimer: ReturnType<typeof setTimeout> | null = null;
+    let questionSyncTimer: ReturnType<typeof setTimeout> | null = null;
+
+    if (isLocked) {
+      isUnlockedAlertShownRef.current = false;
+    }
 
     const syncLatestQuestions = async () => {
-      if (cancelled || syncing) return;
-      syncing = true;
+      if (cancelled) return;
       try {
         const res = await getStudentSessionFn();
-        if (cancelled || !res.sessionInfo) return;
+        if (cancelled) return;
+        if (res.sessionInvalidated || !res.sessionInfo) {
+          resetSessionToLogin(
+            res.error || "Sesi ujian telah berakhir karena jadwal ujian atau akun dihapus."
+          );
+          return;
+        }
+        syncServerClock(res.sessionInfo.serverNow);
         const nextQuestions = res.sessionInfo.questions || [];
+        const nextDeadlineAt = res.sessionInfo.deadlineAt;
         setSession((prev: any) => {
           if (!prev) return prev;
           const prevSig = JSON.stringify(prev.questions || []);
           const nextSig = JSON.stringify(nextQuestions);
-          if (prevSig === nextSig) return prev;
+          const deadlineChanged = nextDeadlineAt && prev.deadlineAt !== nextDeadlineAt;
+          if (prevSig === nextSig && !deadlineChanged) return prev;
           return {
             ...prev,
             questions: nextQuestions,
+            ...(deadlineChanged ? { deadlineAt: nextDeadlineAt } : {}),
           };
         });
       } catch (err) {
         console.warn("Gagal sinkronisasi pembaruan soal:", err);
-      } finally {
-        syncing = false;
       }
     };
 
-    const scheduleSyncWithJitter = () => {
-      if (jitterTimer) clearTimeout(jitterTimer);
-      // Jeda acak 1 – 4.5 detik agar tidak terjadi lonjakan request serentak (thundering herd)
-      const jitterMs = 1000 + Math.floor(Math.random() * 3500);
-      jitterTimer = setTimeout(() => {
-        jitterTimer = null;
-        if (!cancelled) syncLatestQuestions();
-      }, jitterMs);
+    const scheduleNextPoll = () => {
+      if (cancelled) return;
+      if (pollTimer) clearTimeout(pollTimer);
+      // Saat terkunci: 4 detik; saat aktif: 25 - 35 detik acak agar 500 siswa tersebar merata
+      const delayMs = isLocked ? 4000 : 25_000 + Math.floor(Math.random() * 10_000);
+      pollTimer = setTimeout(() => {
+        void checkStatus();
+      }, delayMs);
     };
 
-    const questionFilter = session.classId ? `class_id=eq.${session.classId}` : undefined;
-    const channel = supabase
-      .channel(`student-questions-sync-${session.sessionId}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "questions",
-          ...(questionFilter ? { filter: questionFilter } : {}),
-        },
-        () => {
-          scheduleSyncWithJitter();
+    const checkStatus = async () => {
+      if (cancelled || checking || isFinishingRef.current) {
+        scheduleNextPoll();
+        return;
+      }
+      // Jangan polling saat tab sedang tersembunyi (kecuali saat terkunci)
+      if (!isLocked && document.visibilityState !== "visible") {
+        scheduleNextPoll();
+        return;
+      }
+
+      checking = true;
+      try {
+        const res = await getStudentSessionStatusFn();
+        if (cancelled) return;
+
+        if (!res.valid || res.sessionInvalidated) {
+          resetSessionToLogin(
+            res.error || "Sesi ujian telah berakhir karena jadwal ujian atau akun dihapus."
+          );
+          return;
         }
-      )
-      .subscribe();
 
-    // Fallback polling ringan tiap 90 detik (jika WebSocket sempat terputus)
-    const interval = setInterval(() => {
-      if (!isLocked && document.visibilityState === "visible") {
-        syncLatestQuestions();
+        syncServerClock(res.serverNow);
+
+        // Sinkronkan perubahan waktu selesai jadwal secara instan
+        if (res.deadlineAt) {
+          setSession((prev: any) => {
+            if (!prev) return prev;
+            if (prev.deadlineAt === res.deadlineAt && prev.durationMinutes === (res.durationMinutes ?? prev.durationMinutes)) {
+              return prev;
+            }
+            return {
+              ...prev,
+              deadlineAt: res.deadlineAt,
+              durationMinutes: res.durationMinutes ?? prev.durationMinutes,
+            };
+          });
+          setTimeLeftSeconds(calcRemainingSeconds(res.deadlineAt));
+        }
+
+        if (res.status === "finished") {
+          setIsLocked(false);
+          setWarningOpen(false);
+          try {
+            const fullRes = await getStudentSessionFn();
+            if (!cancelled && fullRes.sessionInfo) {
+              reviewLoadedRef.current = true;
+              setSession(fullRes.sessionInfo);
+              setAnswers(fullRes.sessionInfo.answers || {});
+            }
+          } catch {}
+          if (!cancelled) setStep("finished");
+          return;
+        }
+
+        if (isLocked && res.status === "active") {
+          setIsLocked(false);
+          setWarningOpen(false);
+          setUnlockTokenInput("");
+          setUnlockError(null);
+          if (step === "exam") {
+            setNeedsFullscreenReenter(true);
+            requestFullscreen();
+          }
+          if (!isUnlockedAlertShownRef.current) {
+            isUnlockedAlertShownRef.current = true;
+            showSuccess("Ujian Dibuka", "Pengawas telah membuka kunci ujian Anda. Silakan lanjutkan mengerjakan.");
+          }
+        } else if (!isLocked && res.status === "locked") {
+          isUnlockedAlertShownRef.current = false;
+          setIsLocked(true);
+        }
+
+        // Deteksi perubahan bank soal via fingerprint ringan (tanpa mengunduh soal jika tidak ada perubahan)
+        if (res.questionsFingerprint) {
+          if (lastQuestionsFingerprintRef.current === null) {
+            lastQuestionsFingerprintRef.current = res.questionsFingerprint;
+          } else if (lastQuestionsFingerprintRef.current !== res.questionsFingerprint) {
+            lastQuestionsFingerprintRef.current = res.questionsFingerprint;
+            if (questionSyncTimer) clearTimeout(questionSyncTimer);
+            // Jeda acak 1-4.5 detik agar 500 siswa tidak mengunduh soal di milidetik yang sama
+            const jitterMs = 1000 + Math.floor(Math.random() * 3500);
+            questionSyncTimer = setTimeout(() => {
+              questionSyncTimer = null;
+              void syncLatestQuestions();
+            }, jitterMs);
+          }
+        }
+      } catch (err) {
+        console.warn("Gagal mengecek status sesi:", err);
+      } finally {
+        checking = false;
+        if (!cancelled) scheduleNextPoll();
       }
-    }, 90_000);
+    };
+
+    // Mulai polling (saat terkunci cek cepat 4 detik; saat aktif beri jeda awal acak 8-22 detik agar tidak menumpuk saat login massal)
+    const initialDelayMs = isLocked ? 4000 : 8_000 + Math.floor(Math.random() * 14_000);
+    pollTimer = setTimeout(() => {
+      void checkStatus();
+    }, initialDelayMs);
+
+    const handleVisibilityResume = () => {
+      if (document.visibilityState === "visible" && !checking && !isFinishingRef.current) {
+        if (pollTimer) clearTimeout(pollTimer);
+        void checkStatus();
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibilityResume);
 
     return () => {
       cancelled = true;
-      if (jitterTimer) clearTimeout(jitterTimer);
-      clearInterval(interval);
-      supabase.removeChannel(channel);
+      if (pollTimer) clearTimeout(pollTimer);
+      if (questionSyncTimer) clearTimeout(questionSyncTimer);
+      document.removeEventListener("visibilitychange", handleVisibilityResume);
     };
-  }, [session?.sessionId, session?.classId, step, isLocked]);
+  }, [session?.sessionId, step, isLocked, requestFullscreen, resetSessionToLogin, syncServerClock, calcRemainingSeconds]);
 
   // Submit Login Siswa
   const handleLogin = async (e: React.FormEvent) => {
@@ -559,7 +678,7 @@ function IndexExamPage() {
     setLoginLoading(true);
 
     try {
-      const res = await studentLoginFn({ data: { nis, token: tokenInput } });
+      const res: any = await studentLoginFn({ data: { nis, token: tokenInput } });
       if (!res.success) {
         if (res.inactiveStudent) {
           showWarning("Akses Dibatasi", "Akun Anda belum diaktifkan untuk mengikuti ujian. Silakan hubungi pengawas ruangan.");
@@ -570,21 +689,36 @@ function IndexExamPage() {
         return;
       }
 
-      const sessRes = await getStudentSessionFn();
-      if (sessRes.sessionInfo) {
-        setSession(sessRes.sessionInfo);
-        hydrateAndSyncAnswers(sessRes.sessionInfo);
+      // Gunakan sessionInfo yang langsung dikirim dari server saat login (hemat 1 roundtrip HTTP)
+      let sessionInfo = res.sessionInfo || null;
+      let loadError: string | null = null;
+      if (!sessionInfo) {
+        const sessRes = await getStudentSessionFn();
+        sessionInfo = sessRes.sessionInfo || null;
+        loadError = sessRes.error || null;
+      }
+
+      if (sessionInfo) {
+        syncServerClock(sessionInfo.serverNow);
+        autoFinishTriggered.current = false;
+        isFinishingRef.current = false;
+        setSession(sessionInfo);
+        setTimeLeftSeconds(calcRemainingSeconds(sessionInfo.deadlineAt));
+        hydrateAndSyncAnswers(sessionInfo);
+        setViolationCount(sessionInfo.violationCount || 0);
         setCurrentIdx(0);
-        if (sessRes.sessionInfo.status === "finished") {
+        if (sessionInfo.status === "finished") {
+          setIsLocked(false);
           setStep("finished");
-        } else if (sessRes.sessionInfo.status === "locked") {
+        } else if (sessionInfo.status === "locked") {
           setIsLocked(true);
           setStep("exam");
         } else {
+          setIsLocked(false);
           setStep("rules");
         }
       } else {
-        setLoginError(sessRes.error || "Sesi berhasil dibuat tapi gagal dimuat.");
+        setLoginError(loadError || "Sesi berhasil dibuat tapi gagal dimuat.");
       }
     } catch (err: any) {
       console.error("Login exception:", err);
@@ -601,7 +735,7 @@ function IndexExamPage() {
     setStep("exam");
   };
 
-  // Debounce autosave per soal (esai: 1.2 detik, PG/MC/Kategori: 300ms) + auto-retry jika sinyal HP putus sesaat
+  // Debounce autosave per soal (esai: 800ms, PG/MC/Kategori: 150ms) + auto-retry jika sinyal HP putus sesaat
   const saveTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const queuedAnswersRef = useRef<Record<string, number | string | number[]>>({});
 
@@ -615,7 +749,23 @@ function IndexExamPage() {
     try {
       const res: any = await studentAnswerFn({ data: { questionId, answer: value } });
       if (res && res.success === false) {
-        throw new Error(res.error || "Gagal menyimpan jawaban");
+        if (res.sessionInvalidated) {
+          resetSessionToLogin(res.error || "Sesi ujian telah berakhir karena jadwal ujian atau akun dihapus.");
+          return;
+        }
+        const errMsg = String(res.error || "Gagal menyimpan jawaban");
+        const isTerminal =
+          errMsg.includes("berakhir") ||
+          errMsg.includes("terkunci") ||
+          errMsg.includes("selesai") ||
+          errMsg.includes("dihapus") ||
+          errMsg.includes("tidak valid") ||
+          errMsg.includes("tidak terdaftar");
+        if (isTerminal) {
+          // Jangan retry terus-menerus jika ujian memang sudah berakhir / terkunci
+          return;
+        }
+        throw new Error(errMsg);
       }
     } catch (err) {
       console.warn("Gagal autosave jawaban, menjadwalkan kirim ulang:", err);
@@ -633,7 +783,7 @@ function IndexExamPage() {
           if (latestVal !== undefined) {
             sendAnswerToServer(questionId, latestVal, retryCount + 1);
           }
-        }, (retryCount + 1) * 3000);
+        }, (retryCount + 1) * 2500);
       }
     } finally {
       pendingSavesRef.current = Math.max(0, pendingSavesRef.current - 1);
@@ -670,7 +820,7 @@ function IndexExamPage() {
     return () => window.removeEventListener("online", handleOnline);
   }, [step, flushPendingAnswers]);
 
-  // Simpan Jawaban Soal (backup instan ke localStorage + debounce ke server agar aman & ringan di skala 500+ siswa)
+  // Simpan Jawaban Soal (backup instan ke localStorage + debounce singkat ke server)
   const handleSelectAnswer = (questionId: string, value: number | string | number[]) => {
     setAnswers((prev) => {
       const next = { ...prev, [questionId]: value };
@@ -683,7 +833,7 @@ function IndexExamPage() {
     if (saveTimersRef.current[questionId]) {
       clearTimeout(saveTimersRef.current[questionId]);
     }
-    const delayMs = typeof value === "string" ? 1200 : 300;
+    const delayMs = typeof value === "string" ? 800 : 150;
     saveTimersRef.current[questionId] = setTimeout(() => {
       delete saveTimersRef.current[questionId];
       sendAnswerToServer(questionId, value);
@@ -696,10 +846,14 @@ function IndexExamPage() {
     setUnlockError(null);
     setUnlockLoading(true);
 
-    const res = await studentUnlockFn({ data: { token: unlockTokenInput } });
+    const res: any = await studentUnlockFn({ data: { token: unlockTokenInput } });
     setUnlockLoading(false);
 
     if (!res.success) {
+      if (res.sessionInvalidated) {
+        resetSessionToLogin(res.error || "Sesi ujian telah berakhir karena jadwal ujian atau akun dihapus.");
+        return;
+      }
       setUnlockError(res.error || "Token pembuka salah.");
       return;
     }
@@ -714,17 +868,31 @@ function IndexExamPage() {
     }
   };
 
-  // Selesai Ujian
-  const handleFinishExam = async () => {
+  // Selesai Ujian (manual maupun otomatis saat waktu habis)
+  const handleFinishExam = async (isAuto = false) => {
+    if (isFinishingRef.current) return;
     isFinishingRef.current = true;
     setFinishingExam(true);
     try {
-      // Pastikan semua jawaban yang masih antre di debounce / localStorage tersimpan ke server sebelum dinilai
-      await flushPendingAnswers();
+      // Pastikan semua jawaban yang masih antre di debounce / localStorage tersimpan ke server sebelum dinilai.
+      // Saat auto-finish, beri batas waktu flush maks 2.5 detik lalu sebar submit dengan jitter acak 0-6 detik
+      // agar 500 siswa yang waktu jadwalnya habis serentak tidak menghantam server di 1 detik yang sama.
+      if (isAuto) {
+        await Promise.race([
+          flushPendingAnswers().catch(() => {}),
+          new Promise<void>((resolve) => setTimeout(resolve, 2500)),
+        ]);
+        const submitJitterMs = Math.floor(Math.random() * 6000);
+        if (submitJitterMs > 0) {
+          await new Promise<void>((resolve) => setTimeout(resolve, submitJitterMs));
+        }
+      } else {
+        await flushPendingAnswers();
+      }
 
       // Jika masih ada jawaban yang gagal terkirim karena HP benar-benar offline (dan bukan auto-finish waktu habis),
       // hentikan sementara agar ujian tidak dinilai dengan jawaban kosong!
-      if (Object.keys(queuedAnswersRef.current).length > 0 && !autoFinishTriggered.current) {
+      if (!isAuto && Object.keys(queuedAnswersRef.current).length > 0 && !autoFinishTriggered.current) {
         isFinishingRef.current = false;
         showError(
           "Koneksi Internet Terputus",
@@ -739,58 +907,98 @@ function IndexExamPage() {
         }
       } catch { }
 
-      const res = await studentFinishFn();
-      if (res.success) {
-        clearLocalBackup(session?.sessionId);
-        // Ambil kembali sesi lengkap terbaru dari server agar menyertakan kunci jawaban (answer & answers)
-        // untuk riwayat pengerjaan & koreksi soal
+      let res: any = null;
+      const maxAttempts = isAuto ? 3 : 1;
+      for (let attempt = 0; attempt < maxAttempts; attempt++) {
         try {
-          const freshSessionRes = await getStudentSessionFn();
-          if (freshSessionRes?.sessionInfo) {
-            setSession(freshSessionRes.sessionInfo);
-            setAnswers(freshSessionRes.sessionInfo.answers || {});
-          } else {
-            setSession((prev: any) => ({
-              ...prev,
-              status: "finished",
-              mc_correct: res.mcCorrect,
-              mc_total: res.mcTotal,
-              final_score: res.score,
-              finalScore: res.score,
-              scoreBreakdown: res.scoreBreakdown,
-            }));
-          }
+          res = await studentFinishFn();
+          if (res?.success) break;
         } catch {
-          setSession((prev: any) => ({
-            ...prev,
-            status: "finished",
-            mc_correct: res.mcCorrect,
-            mc_total: res.mcTotal,
-            final_score: res.score,
-            finalScore: res.score,
-            scoreBreakdown: res.scoreBreakdown,
-          }));
+          res = null;
         }
+        if (attempt < maxAttempts - 1) {
+          await new Promise((r) => setTimeout(r, 1500 + Math.floor(Math.random() * 1500)));
+        }
+      }
+
+      if (res?.success) {
+        // Bersihkan seluruh timer & antrean autosave yang tersisa
+        for (const timer of Object.values(saveTimersRef.current)) {
+          clearTimeout(timer);
+        }
+        saveTimersRef.current = {};
+        queuedAnswersRef.current = {};
+        setSavingAnswer(false);
+        setIsLocked(false);
+        setWarningOpen(false);
+        setShowFinishedReview(false);
+        reviewLoadedRef.current = false;
+        clearLocalBackup(session?.sessionId);
+
+        // Langsung tampilkan nilai dari respons studentFinishFn tanpa memicu 500 request getStudentSessionFn serentak!
+        // Kunci jawaban & riwayat soal dimuat secara lazy hanya saat siswa menekan "Lihat Riwayat Jawaban".
+        setSession((prev: any) => ({
+          ...prev,
+          status: "finished",
+          mc_correct: res.mcCorrect,
+          mc_total: res.mcTotal,
+          mcCorrect: res.mcCorrect,
+          mcTotal: res.mcTotal,
+          final_score: res.score,
+          finalScore: res.score,
+          scoreBreakdown: res.scoreBreakdown ?? prev?.scoreBreakdown ?? null,
+        }));
         setStep("finished");
       } else {
         isFinishingRef.current = false;
-        showError("Gagal Menyelesaikan Ujian", res.error || "Silakan coba klik Selesai kembali.");
+        if (isAuto) {
+          // Izinkan timer mencoba auto-kumpulkan lagi 5 detik kemudian jika koneksi sempat terputus
+          setTimeout(() => {
+            autoFinishTriggered.current = false;
+          }, 5000);
+        } else {
+          showError("Gagal Menyelesaikan Ujian", res?.error || "Silakan coba klik Selesai kembali.");
+        }
       }
     } catch {
       isFinishingRef.current = false;
-      showError(
-        "Koneksi Internet Terputus",
-        "Gagal mengirim hasil ujian ke server. Periksa koneksi internet Anda lalu klik Selesai kembali. Jawaban Anda tetap aman tersimpan di perangkat."
-      );
+      if (isAuto) {
+        setTimeout(() => {
+          autoFinishTriggered.current = false;
+        }, 5000);
+      } else {
+        showError(
+          "Koneksi Internet Terputus",
+          "Gagal mengirim hasil ujian ke server. Periksa koneksi internet Anda lalu klik Selesai kembali. Jawaban Anda tetap aman tersimpan di perangkat."
+        );
+      }
     } finally {
       setFinishingExam(false);
     }
   };
 
+  // Selalu arahkan ref ke closure terbaru agar interval timer tidak memanggil fungsi basi
+  handleFinishExamRef.current = handleFinishExam;
+
   // Keluar / Selesai Sesi
   const handleLogout = async () => {
+    for (const timer of Object.values(saveTimersRef.current)) {
+      clearTimeout(timer);
+    }
+    saveTimersRef.current = {};
+    queuedAnswersRef.current = {};
+    autoFinishTriggered.current = false;
+    isFinishingRef.current = false;
+    setSavingAnswer(false);
+    setIsLocked(false);
+    setWarningOpen(false);
+    setTimeLeftSeconds(null);
     clearLocalBackup(session?.sessionId);
     await studentLogoutFn();
+    setShowFinishedReview(false);
+    setLoadingFinishedReview(false);
+    reviewLoadedRef.current = false;
+    lastQuestionsFingerprintRef.current = null;
     setSession(null);
     setStep("login");
     setNis("");
@@ -981,20 +1189,35 @@ function IndexExamPage() {
           {/* STEP 2: TATA TERTIB & PERATURAN */}
           {step === "rules" && session && (
             <div className="rounded-3xl border-2 border-border bg-card p-6 shadow-pop md:p-8 space-y-6">
-              <div className="border-b pb-4">
-                <span className="text-sm font-bold text-accent">Data Peserta</span>
-                <h2 className="text-2xl font-bold mt-1">{session.studentName}</h2>
-                <p className="text-muted-foreground">
-                  NIS: <b>{session.nis}</b> · Kelas: <b>{session.className}</b> · Mata Pelajaran: <b>{session.subjectName}</b>
-                </p>
-                {session.room && <p className="text-sm text-muted-foreground">Ruang: {session.room}</p>}
+              <div className="flex flex-wrap items-start justify-between gap-3 border-b pb-4">
+                <div>
+                  <span className="text-sm font-bold text-accent">Data Peserta</span>
+                  <h2 className="text-2xl font-bold mt-1">{session.studentName}</h2>
+                  <p className="text-muted-foreground">
+                    NIS: <b>{session.nis}</b> · Kelas: <b>{session.className}</b> · Mata Pelajaran: <b>{session.subjectName}</b>
+                  </p>
+                  {session.room && <p className="text-sm text-muted-foreground">Ruang: {session.room}</p>}
+                </div>
+                {timeLeftSeconds != null && (
+                  <span
+                    className={`rounded-full px-4 py-1.5 font-bold text-xs sm:text-sm font-mono whitespace-nowrap shrink-0 ${
+                      timeLeftSeconds < 300
+                        ? "bg-destructive text-destructive-foreground animate-pulse"
+                        : "bg-secondary text-secondary-foreground"
+                    }`}
+                  >
+                    Sisa Waktu: {mm}:{ss}
+                  </span>
+                )}
               </div>
 
               <div>
                 <h3 className="text-xl font-bold mb-3">Petunjuk Pengerjaan</h3>
                 <ul className="space-y-3">
                   {[
-                    `Waktu pengerjaan adalah ${session.durationMinutes} menit.`,
+                    timeLeftSeconds != null && timeLeftSeconds < session.durationMinutes * 60
+                      ? `Durasi ujian ${session.durationMinutes} menit (sisa waktu mengikuti jadwal saat ini: ${mm}:${ss}).`
+                      : `Waktu pengerjaan adalah ${session.durationMinutes} menit.`,
                     "Ujian berlangsung dalam mode layar penuh.",
                     "Jangan keluar dari layar penuh, menutup jendela, atau berpindah tab.",
                     "Ujian akan otomatis terkunci jika Anda berpindah halaman.",
@@ -1374,12 +1597,12 @@ function IndexExamPage() {
                         onClick={async () => {
                           const confirmed = await showConfirm(
                             "Kumpulkan Jawaban?",
-                            "Pastikan semua soal sudah terisi sebelum mengumpulkan ujian.",
+                            "Pastikan semua soal sudah diperiksa sebelum mengumpulkan ujian.",
                             "Ya, Kumpulkan",
                             "Periksa Lagi"
                           );
                           if (confirmed) {
-                            handleFinishExam();
+                            handleFinishExam(false);
                           }
                         }}
                         className={`${btn} flex-1 bg-accent text-accent-foreground`}
@@ -1486,16 +1709,51 @@ function IndexExamPage() {
                 })()}
               </div>
 
-              {/* Tombol Lihat Riwayat Pengerjaan Soal */}
+              {/* Tombol Lihat Riwayat Pengerjaan Soal (lazy-load kunci jawaban agar tidak membebani server saat submit massal) */}
               {questions.length > 0 && (
                 <div className="pt-2">
                   <button
                     type="button"
-                    onClick={() => setShowFinishedReview(!showFinishedReview)}
-                    className="inline-flex items-center gap-2 rounded-2xl border-2 border-primary bg-primary/10 px-5 py-2.5 text-sm font-bold text-primary transition hover:bg-primary/20 shadow-sm"
+                    disabled={loadingFinishedReview}
+                    onClick={async () => {
+                      if (showFinishedReview) {
+                        setShowFinishedReview(false);
+                        return;
+                      }
+                      const hasKeys =
+                        reviewLoadedRef.current ||
+                        questions.some(
+                          (q: any) =>
+                            (q.kind === "pg" && q.answer !== undefined) ||
+                            ((q.kind === "mc" || q.kind === "kategori") && Array.isArray(q.answers))
+                        );
+                      if (!hasKeys) {
+                        setLoadingFinishedReview(true);
+                        try {
+                          const freshRes = await getStudentSessionFn();
+                          if (freshRes?.sessionInfo) {
+                            reviewLoadedRef.current = true;
+                            setSession(freshRes.sessionInfo);
+                            setAnswers(freshRes.sessionInfo.answers || {});
+                          }
+                        } catch (err) {
+                          console.warn("Gagal memuat riwayat kunci jawaban:", err);
+                        } finally {
+                          setLoadingFinishedReview(false);
+                        }
+                      }
+                      setShowFinishedReview(true);
+                    }}
+                    className="inline-flex items-center gap-2 rounded-2xl border-2 border-primary bg-primary/10 px-5 py-2.5 text-sm font-bold text-primary transition hover:bg-primary/20 shadow-sm disabled:opacity-60"
                   >
-                    <span>{showFinishedReview ? "Tutup Riwayat Jawaban" : "Lihat Riwayat Jawaban"}</span>
-                    <span>{showFinishedReview ? "▲" : "▼"}</span>
+                    <span>
+                      {loadingFinishedReview
+                        ? "Memuat Riwayat Jawaban..."
+                        : showFinishedReview
+                          ? "Tutup Riwayat Jawaban"
+                          : "Lihat Riwayat Jawaban"}
+                    </span>
+                    {!loadingFinishedReview && <span>{showFinishedReview ? "▲" : "▼"}</span>}
                   </button>
                 </div>
               )}

@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate, redirect } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { showSuccess, showError, showConfirm, showWarning } from "@/lib/swal";
 import { formatIdTimeRange, formatIdTimeSeconds } from "@/lib/date-format";
@@ -177,14 +177,35 @@ function PengawasPage() {
       }
       return data || [];
     },
-    refetchInterval: 15000, // Cadangan 15 detik (update instan ditangani Realtime ter-debounce di bawah)
+    refetchInterval: 20000, // Cadangan 20 detik (update instan ditangani Realtime ter-debounce di bawah)
   });
 
-  // Listener Realtime khusus exam_sessions pada jadwal aktif dengan debounce 1.5 detik agar 30+ event beruntun cukup 1x refetch
+  // Simpan referensi daftar sesi terakhir agar update autosave jawaban (tanpa perubahan status/pelanggaran) tidak memicu refetch
+  const sessionsRef = useRef<any[]>([]);
+  useEffect(() => {
+    sessionsRef.current = sessions;
+  }, [sessions]);
+
+  // Listener Realtime khusus exam_sessions pada jadwal aktif dengan filter perubahan bermakna + debounce 1.5 detik
   useEffect(() => {
     if (!currentSchedule?.id) return;
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-    const scheduleRefetch = () => {
+    const scheduleRefetch = (payload: any) => {
+      if (payload?.eventType === "UPDATE" && payload.new?.id) {
+        const existing = sessionsRef.current.find((s: any) => s.id === payload.new.id);
+        if (
+          existing &&
+          existing.status === payload.new.status &&
+          (existing.violation_count || 0) === (payload.new.violation_count || 0) &&
+          (existing.unlock_code || null) === (payload.new.unlock_code || null) &&
+          (existing.finished_at || null) === (payload.new.finished_at || null) &&
+          (existing.deadline_at || null) === (payload.new.deadline_at || null) &&
+          (existing.last_seen_at || null) === (payload.new.last_seen_at || null)
+        ) {
+          // Hanya perubahan kolom answers (siswa autosave) -> abaikan agar tidak memicu refetch storm
+          return;
+        }
+      }
       if (debounceTimer) return;
       debounceTimer = setTimeout(() => {
         debounceTimer = null;

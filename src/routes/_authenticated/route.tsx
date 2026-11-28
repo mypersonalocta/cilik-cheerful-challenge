@@ -1,5 +1,5 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
-import { getCurrentUserRole } from "@/lib/role-redirect";
+import { clearCachedUserRole, getCurrentUserRole } from "@/lib/role-redirect";
 import { useState, useEffect } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { showSuccess, showError } from "@/lib/swal";
@@ -28,30 +28,12 @@ function AuthenticatedLayout() {
   // Monitor idle activity: logout otomatis jika tidak ada aktivitas selama 15 menit
   useSessionTimeout();
 
-  // Periksa langsung ke database profiles saat layout di-mount di browser
+  // Sinkronkan state dari context beforeLoad tanpa mengulang query auth + profiles ganda saat mount
   useEffect(() => {
-    async function checkStatus() {
-      try {
-        const { data: authData } = await supabase.auth.getUser();
-        if (!authData?.user) return;
-        setUser(authData.user);
-
-        const { data: prof, error } = await (supabase
-          .from("profiles") as any)
-          .select("*")
-          .eq("id", authData.user.id)
-          .maybeSingle();
-
-        if (prof) {
-          setProfile(prof);
-          setMustChange(Boolean(prof.must_change_password));
-        }
-      } catch (e) {
-        console.error("Gagal memeriksa status profil:", e);
-      }
-    }
-    checkStatus();
-  }, []);
+    setProfile(context.profile);
+    setUser(context.user);
+    setMustChange(Boolean(context.profile?.must_change_password));
+  }, [context.profile, context.user]);
 
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -98,6 +80,7 @@ function AuthenticatedLayout() {
         }
       }
 
+      clearCachedUserRole();
       setMustChange(false);
       setProfile((prev: any) => ({ ...prev, must_change_password: false }));
 

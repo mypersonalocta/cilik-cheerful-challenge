@@ -2,13 +2,74 @@ import { useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { showError } from "@/lib/swal";
 
+async function compressImageToBlob(file: File): Promise<{ blob: Blob; ext: string; contentType: string } | null> {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement("canvas");
+        let width = img.width;
+        let height = img.height;
+        const maxDimension = 1200;
+
+        if (width > maxDimension || height > maxDimension) {
+          if (width > height) {
+            height = Math.round((height * maxDimension) / width);
+            width = maxDimension;
+          } else {
+            width = Math.round((width * maxDimension) / height);
+            height = maxDimension;
+          }
+        }
+
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          resolve(null);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        canvas.toBlob(
+          (blob) => {
+            if (blob) {
+              resolve({ blob, ext: "webp", contentType: "image/webp" });
+            } else {
+              canvas.toBlob(
+                (jpgBlob) =>
+                  resolve(jpgBlob ? { blob: jpgBlob, ext: "jpg", contentType: "image/jpeg" } : null),
+                "image/jpeg",
+                0.82
+              );
+            }
+          },
+          "image/webp",
+          0.82
+        );
+      };
+      img.onerror = () => resolve(null);
+      img.src = e.target?.result as string;
+    };
+    reader.onerror = () => resolve(null);
+    reader.readAsDataURL(file);
+  });
+}
+
 export async function processImageFile(file: File): Promise<string> {
-  // 1. Coba upload ke Supabase Storage (bucket exam-images) jika bucket tersedia
+  // 1. Kompres ringan ke WebP (kecuali GIF animasi) lalu unggah ke Supabase Storage (bucket exam-images)
+  //    agar kolom questions.image_url hanya menyimpan URL pendek, bukan base64 besar di database.
   try {
-    const ext = file.name.split(".").pop() || "png";
+    const compressed =
+      file.type !== "image/gif" ? await compressImageToBlob(file) : null;
+    const uploadBody: Blob | File = compressed ? compressed.blob : file;
+    const ext = compressed ? compressed.ext : (file.name.split(".").pop() || "png");
+    const contentType = compressed ? compressed.contentType : file.type || "image/png";
     const fileName = `img_${Date.now()}_${Math.random().toString(36).substring(2, 8)}.${ext}`;
-    const { data, error } = await supabase.storage.from("exam-images").upload(fileName, file, {
-      cacheControl: "3600",
+
+    const { data, error } = await supabase.storage.from("exam-images").upload(fileName, uploadBody, {
+      cacheControl: "31536000",
+      contentType,
       upsert: true,
     });
     if (!error && data) {
@@ -16,9 +77,11 @@ export async function processImageFile(file: File): Promise<string> {
         data: { publicUrl },
       } = supabase.storage.from("exam-images").getPublicUrl(fileName);
       if (publicUrl) return publicUrl;
+    } else if (error) {
+      console.warn("Gagal upload ke Supabase Storage exam-images, memakai fallback:", error.message);
     }
-  } catch {
-    // Lanjut ke kompresi canvas jika storage bucket belum disetup
+  } catch (err) {
+    console.warn("Exception upload Supabase Storage, memakai fallback:", err);
   }
 
   // 2. Fallback cerdas: Kompresi gambar via HTML5 Canvas menjadi format WebP/JPEG ringan (~20-50KB)

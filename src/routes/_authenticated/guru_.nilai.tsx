@@ -148,7 +148,7 @@ function NilaiPage() {
 
       let q = (supabase.from("exam_sessions") as any)
         .select(`
-          id, student_id, schedule_id, class_id, subject_id, student_name_snapshot, student_nis_snapshot, class_name_snapshot, subject_name_snapshot, status, mc_correct, mc_total, essay_scores, final_score, score_breakdown, graded_at, finished_at, answers,
+          id, student_id, schedule_id, class_id, subject_id, student_name_snapshot, student_nis_snapshot, class_name_snapshot, subject_name_snapshot, status, mc_correct, mc_total, essay_scores, final_score, score_breakdown, graded_at, finished_at,
           students (id, nis, name, class_id, classes (id, name, grade)),
           exam_schedules (id, subject_id, subjects (id, name), class_id)
         `)
@@ -636,21 +636,27 @@ function SubmissionCard({
   // State Accordion untuk melihat detail pekerjaan lengkap siswa
   const [showFullHistory, setShowFullHistory] = useState(false);
 
-  // Query teks soal dan jawaban siswa untuk soal esai (di-cache agar tidak refetch berulang)
-  const { data: essayQuestions = [] } = useQuery<any[]>({
+  // Query teks soal dan jawaban siswa khusus kartu yang memiliki esai (lazy, hanya untuk kartu terlihat)
+  const { data: essayDetail } = useQuery<{ questions: any[]; answers: Record<string, any> }>({
     queryKey: ["essay-questions-detail", session.id],
     enabled: hasEssay,
     staleTime: 5 * 60_000,
     refetchOnWindowFocus: false,
     queryFn: async () => {
-      if (essayQuestionIds.length === 0) return [];
-      const { data } = await supabase
-        .from("questions")
-        .select("id, question, image_url")
-        .in("id", essayQuestionIds);
-      return data || [];
+      if (essayQuestionIds.length === 0) return { questions: [], answers: session.answers || {} };
+      const [qRes, aRes] = await Promise.all([
+        supabase.from("questions").select("id, question, image_url").in("id", essayQuestionIds),
+        session.answers
+          ? Promise.resolve({ data: { answers: session.answers } })
+          : (supabase.from("exam_sessions") as any).select("answers").eq("id", session.id).maybeSingle(),
+      ]);
+      return {
+        questions: qRes.data || [],
+        answers: (aRes.data?.answers as Record<string, any>) || {},
+      };
     },
   });
+  const essayQuestions = essayDetail?.questions || [];
 
   // Form input nilai esai per nomor soal esai
   const [scores, setScores] = useState<Record<string, string>>(() => {
@@ -716,7 +722,7 @@ function SubmissionCard({
     }
   };
 
-  const studentAnswers = (session.answers as Record<string, any>) || {};
+  const studentAnswers = (essayDetail?.answers || session.answers || {}) as Record<string, any>;
 
   return (
     <div className="rounded-3xl border-2 border-border bg-card p-5 shadow-pop space-y-4">
