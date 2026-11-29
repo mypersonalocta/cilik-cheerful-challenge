@@ -1,81 +1,142 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useState } from "react";
-import { getCurrentTeacher, signInTeacher, signUpTeacher } from "@/lib/auth.functions";
+import { supabase } from "@/lib/pg-client";
+import { getCurrentUserRole, getRedirectPathByRole } from "@/lib/role-redirect";
+import { resetLastActivityTimestamp } from "@/hooks/use-session-timeout";
 
 export const Route = createFileRoute("/auth")({
+  ssr: false,
   head: () => ({
     meta: [
-      { title: "Masuk Guru — Ujian Ceria Cilik" },
-      { name: "description", content: "Masuk sebagai guru untuk mengelola soal ujian." },
-      { property: "og:title", content: "Masuk Guru — Ujian Ceria Cilik" },
-      { property: "og:description", content: "Kelola soal ujian per kelas dan mata pelajaran." },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary" },
+      { title: "Masuk Staf — Ujian Ceria Cilik" },
+      { name: "description", content: "Masuk sebagai Guru, Pengawas, atau Administrator." },
     ],
   }),
   component: AuthPage,
 });
 
-const input = "mt-1 w-full rounded-xl border-2 border-input bg-background px-4 py-3 outline-none focus:border-ring";
+const input =
+  "mt-1 w-full rounded-xl border-2 border-input bg-background px-4 py-3 outline-none focus:border-ring disabled:opacity-60 transition";
 
 function AuthPage() {
   const navigate = useNavigate();
-  const checkSession = useServerFn(getCurrentTeacher);
-  const doSignIn = useServerFn(signInTeacher);
-  const doSignUp = useServerFn(signUpTeacher);
-  const [mode, setMode] = useState<"in" | "up">("in");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [loadingStage, setLoadingStage] = useState("Memverifikasi akun...");
+
+  // Redirect otomatis jika sudah memiliki sesi aktif sesuai Role
+  const redirectUser = async () => {
+    try {
+      setLoadingStage("Menyiapkan dashboard...");
+      const roleInfo = await getCurrentUserRole();
+      if (roleInfo) {
+        const target = getRedirectPathByRole(roleInfo.role);
+        await navigate({ to: target as any });
+        return true;
+      }
+      return false;
+    } catch (err) {
+      console.warn("Gagal redirect user:", err);
+      return false;
+    }
+  };
 
   useEffect(() => {
-    checkSession()
-      .then(({ user }) => {
-        if (user) navigate({ to: "/guru" });
-      })
-      .catch(() => {});
-  }, [checkSession, navigate]);
+    // Jalankan redirect check hanya di client
+    if (typeof window !== "undefined") {
+      redirectUser();
+      const { data } = supabase.auth.onAuthStateChange((e, s) => {
+        if (e === "SIGNED_IN" && s) {
+          setBusy(true);
+          redirectUser().then((ok) => {
+            if (!ok) setBusy(false);
+          });
+        }
+      });
+      return () => data.subscription?.unsubscribe?.();
+    }
+    return undefined;
+  }, [navigate]);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
+    setLoadingStage("Memverifikasi akun...");
     setMsg(null);
     try {
-      const res =
-        mode === "in"
-          ? await doSignIn({ data: { email, password } })
-          : await doSignUp({ data: { email, password } });
-      if (!res.ok) {
-        setMsg(res.error);
+      const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+      if (error) {
+        console.error("Login error:", error);
+        setMsg(`Gagal masuk: ${error.message}`);
+        setBusy(false);
+      } else if (data.session) {
+        resetLastActivityTimestamp();
+        const redirected = await redirectUser();
+        if (!redirected) setBusy(false);
       } else {
-        navigate({ to: "/guru" });
+        setBusy(false);
       }
-    } catch {
-      setMsg("Terjadi kesalahan saat menghubungi server.");
-    } finally {
+    } catch (err: any) {
+      setMsg(`Gagal masuk: ${err?.message || "Terjadi kesalahan jaringan."}`);
       setBusy(false);
     }
   };
 
   return (
     <main className="flex min-h-screen items-center justify-center px-4 py-10">
-      <div className="w-full max-w-md rounded-3xl border-2 border-border bg-card p-6 shadow-pop">
-        <Link to="/" className="text-sm font-semibold text-primary">← Kembali ke ujian</Link>
-        <h1 className="mt-3 text-3xl font-bold">{mode === "in" ? "Masuk Guru" : "Daftar Guru"}</h1>
-        <p className="text-muted-foreground">Kelola soal untuk murid Anda.</p>
-        <form onSubmit={submit} className="mt-5 space-y-4">
-          <label className="block font-semibold">Email<input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} className={input} /></label>
-          <label className="block font-semibold">Kata sandi<input type="password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} className={input} /></label>
-          {msg && <p className="rounded-xl bg-muted p-3 text-sm">{msg}</p>}
-          <button disabled={busy} className="w-full rounded-2xl bg-primary px-6 py-3 font-bold text-primary-foreground shadow-pop disabled:opacity-50">
-            {mode === "in" ? "Masuk" : "Daftar"}
+      <div className="relative w-full max-w-md overflow-hidden rounded-3xl border-2 border-border bg-card p-6 shadow-pop">
+        <Link to="/" className="text-sm font-semibold text-primary">
+          ← Kembali ke Halaman Ujian
+        </Link>
+        <h1 className="mt-3 text-3xl font-bold">Login Staf & Guru</h1>
+        <p className="text-muted-foreground text-sm mb-5">
+          Masuk menggunakan email dan kata sandi akun sekolah Anda.
+        </p>
+        <form onSubmit={submit} className="space-y-4">
+          <label className="block font-semibold text-sm">
+            Email
+            <input
+              type="email"
+              required
+              disabled={busy}
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className={input}
+              placeholder="nama@sekolah.id"
+            />
+          </label>
+          <label className="block font-semibold text-sm">
+            Kata Sandi
+            <input
+              type="password"
+              required
+              minLength={6}
+              disabled={busy}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className={input}
+            />
+          </label>
+          {msg && (
+            <p className="rounded-xl bg-muted p-3 text-sm text-destructive font-semibold">{msg}</p>
+          )}
+          <button
+            disabled={busy}
+            className="flex w-full items-center justify-center gap-2 rounded-2xl bg-primary px-6 py-3 font-bold text-primary-foreground shadow-pop transition hover:opacity-95 disabled:opacity-60"
+          >
+            {busy && (
+              <span className="loader-btn-wrap" aria-hidden="true">
+                <span className="loader-btn" />
+              </span>
+            )}
+            <span>{busy ? loadingStage : "Masuk"}</span>
           </button>
         </form>
-        <button onClick={() => setMode(mode === "in" ? "up" : "in")} className="mt-4 w-full text-sm font-semibold text-primary">
-          {mode === "in" ? "Belum punya akun? Daftar" : "Sudah punya akun? Masuk"}
-        </button>
+        <div className="mt-6 rounded-2xl border border-border bg-muted/50 p-4 text-xs text-muted-foreground text-center">
+          Akun Staf, Guru, dan Pengawas dikelola langsung oleh Administrator. Hubungi pihak sekolah jika belum memiliki akun.
+        </div>
       </div>
     </main>
   );

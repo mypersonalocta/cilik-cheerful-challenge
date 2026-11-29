@@ -1,17 +1,41 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { requireTeacherAuth } from "./auth-middleware";
 import { MAX_DOC_CHARS, type ImportResult } from "./import-soal";
 
 const inputSchema = z.object({
   text: z.string().min(1).max(MAX_DOC_CHARS),
-  kind: z.enum(["pg", "esai"]),
+  kind: z.enum(["pg", "esai", "mc", "kategori"]),
+  imageMap: z.record(z.string(), z.string()).optional(),
 });
 
+/**
+ * Verifikasi bahwa pengguna yang mengimpor soal adalah Guru atau Administrator
+ */
+async function verifyTeacherOrAdmin() {
+  const { getAuthFromRequest } = await import("@/server/pg-engine.server");
+  const auth = getAuthFromRequest();
+  if (!auth?.user) {
+    throw new Error("Akses ditolak: Sesi login kedaluwarsa atau tidak valid.");
+  }
+  const { getSupabaseAdmin } = await import("@/server/supabase-admin");
+  const admin = getSupabaseAdmin();
+  const { data: profile } = await admin
+    .from("profiles")
+    .select("role")
+    .eq("id", auth.user.id)
+    .single();
+
+  const userRole = (profile as any)?.role;
+  if (!profile || (userRole !== "admin" && userRole !== "guru")) {
+    throw new Error("Akses ditolak: Hanya Guru atau Administrator yang diizinkan mengimpor soal.");
+  }
+  return auth.user;
+}
+
 export const extractQuestionsFromWord = createServerFn({ method: "POST" })
-  .middleware([requireTeacherAuth])
   .validator((data: unknown) => inputSchema.parse(data))
   .handler(async ({ data }): Promise<ImportResult> => {
+    await verifyTeacherOrAdmin();
     const { runExtraction } = await import("./import-soal.server");
-    return runExtraction(data.text, data.kind);
+    return runExtraction(data.text, data.kind, data.imageMap);
   });

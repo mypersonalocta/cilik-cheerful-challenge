@@ -12,7 +12,9 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as AuthRouteImport } from './routes/auth'
+import { Route as AuthenticatedAdminRouteImport } from './routes/_authenticated/admin'
 import { Route as AuthenticatedGuruRouteImport } from './routes/_authenticated/guru'
+import { Route as AuthenticatedPengawasRouteImport } from './routes/_authenticated/pengawas'
 import { Route as AuthenticatedGuruNilaiRouteImport } from './routes/_authenticated/guru_.nilai'
 
 const IndexRoute = IndexRouteImport.update({
@@ -29,9 +31,19 @@ const AuthRoute = AuthRouteImport.update({
   path: '/auth',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthenticatedAdminRoute = AuthenticatedAdminRouteImport.update({
+  id: '/admin',
+  path: '/admin',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedGuruRoute = AuthenticatedGuruRouteImport.update({
   id: '/guru',
   path: '/guru',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedPengawasRoute = AuthenticatedPengawasRouteImport.update({
+  id: '/pengawas',
+  path: '/pengawas',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedGuruNilaiRoute = AuthenticatedGuruNilaiRouteImport.update({
@@ -43,13 +55,17 @@ const AuthenticatedGuruNilaiRoute = AuthenticatedGuruNilaiRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
+  '/admin': typeof AuthenticatedAdminRoute
   '/guru': typeof AuthenticatedGuruRoute
+  '/pengawas': typeof AuthenticatedPengawasRoute
   '/guru/nilai': typeof AuthenticatedGuruNilaiRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
+  '/admin': typeof AuthenticatedAdminRoute
   '/guru': typeof AuthenticatedGuruRoute
+  '/pengawas': typeof AuthenticatedPengawasRoute
   '/guru/nilai': typeof AuthenticatedGuruNilaiRoute
 }
 export interface FileRoutesById {
@@ -57,20 +73,24 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/auth': typeof AuthRoute
+  '/_authenticated/admin': typeof AuthenticatedAdminRoute
   '/_authenticated/guru': typeof AuthenticatedGuruRoute
+  '/_authenticated/pengawas': typeof AuthenticatedPengawasRoute
   '/_authenticated/guru_/nilai': typeof AuthenticatedGuruNilaiRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/auth' | '/guru' | '/guru/nilai'
+  fullPaths: '/' | '/auth' | '/admin' | '/guru' | '/pengawas' | '/guru/nilai'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/auth' | '/guru' | '/guru/nilai'
+  to: '/' | '/auth' | '/admin' | '/guru' | '/pengawas' | '/guru/nilai'
   id:
     | '__root__'
     | '/'
     | '/_authenticated'
     | '/auth'
+    | '/_authenticated/admin'
     | '/_authenticated/guru'
+    | '/_authenticated/pengawas'
     | '/_authenticated/guru_/nilai'
   fileRoutesById: FileRoutesById
 }
@@ -103,11 +123,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_authenticated/admin': {
+      id: '/_authenticated/admin'
+      path: '/admin'
+      fullPath: '/admin'
+      preLoaderRoute: typeof AuthenticatedAdminRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/guru': {
       id: '/_authenticated/guru'
       path: '/guru'
       fullPath: '/guru'
       preLoaderRoute: typeof AuthenticatedGuruRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/pengawas': {
+      id: '/_authenticated/pengawas'
+      path: '/pengawas'
+      fullPath: '/pengawas'
+      preLoaderRoute: typeof AuthenticatedPengawasRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/guru_/nilai': {
@@ -121,12 +155,16 @@ declare module '@tanstack/react-router' {
 }
 
 interface AuthenticatedRouteRouteChildren {
+  AuthenticatedAdminRoute: typeof AuthenticatedAdminRoute
   AuthenticatedGuruRoute: typeof AuthenticatedGuruRoute
+  AuthenticatedPengawasRoute: typeof AuthenticatedPengawasRoute
   AuthenticatedGuruNilaiRoute: typeof AuthenticatedGuruNilaiRoute
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
+  AuthenticatedAdminRoute: AuthenticatedAdminRoute,
   AuthenticatedGuruRoute: AuthenticatedGuruRoute,
+  AuthenticatedPengawasRoute: AuthenticatedPengawasRoute,
   AuthenticatedGuruNilaiRoute: AuthenticatedGuruNilaiRoute,
 }
 

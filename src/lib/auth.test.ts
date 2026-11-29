@@ -1,28 +1,21 @@
 import { describe, expect, it } from "vitest";
-import {
-  createSessionToken,
-  hashPassword,
-  verifyPassword,
-  verifySessionToken,
-} from "./auth.server";
+import { createJwtToken, verifyJwtToken } from "@/server/pg-engine.server";
 
-describe("auth.server", () => {
-  it("hashes and verifies passwords correctly", () => {
-    const hash = hashPassword("rahasia123");
-    expect(hash).toContain(":");
-    expect(verifyPassword("rahasia123", hash)).toBe(true);
-    expect(verifyPassword("salah", hash)).toBe(false);
-    expect(verifyPassword("rahasia123", "invalid-format")).toBe(false);
-  });
-
-  it("creates and verifies session tokens", () => {
+describe("pg-engine JWT auth", () => {
+  it("creates and verifies 3-part HS256 JWT tokens", () => {
     const now = 1_700_000_000_000;
-    const user = { id: "11111111-1111-1111-1111-111111111111", email: "guru@sekolah.id" };
-    const token = createSessionToken(user, now);
+    const user = {
+      id: "11111111-1111-1111-1111-111111111111",
+      email: "guru@sekolah.id",
+      user_metadata: { full_name: "Guru SD", role: "guru" },
+    };
+    const token = createJwtToken(user, now);
+    expect(token.split(".")).toHaveLength(3);
 
-    expect(verifySessionToken(token, now + 1000)).toEqual(user);
-    expect(verifySessionToken(`${token}x`, now + 1000)).toBeNull();
-    // Expired after 7 days
-    expect(verifySessionToken(token, now + 8 * 24 * 60 * 60 * 1000)).toBeNull();
+    const verified = verifyJwtToken(token, now + 1000);
+    expect(verified?.user.id).toBe(user.id);
+    expect(verified?.user.email).toBe(user.email);
+    expect(verifyJwtToken(`${token}x`, now + 1000)).toBeNull();
+    expect(verifyJwtToken(token, now + 8 * 24 * 60 * 60 * 1000)).toBeNull();
   });
 });

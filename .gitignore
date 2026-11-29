@@ -8,6 +8,7 @@ pnpm-debug.log*
 lerna-debug.log*
 
 node_modules
+cilik-cheerful-challenge
 dist
 dist-ssr
 .output
@@ -19,7 +20,6 @@ dist-ssr
 .env.*
 !.env.example
 db/supabase-dump.sql
-db/02-seed.sql
 
 # Wrangler / Cloudflare
 .wrangler/
