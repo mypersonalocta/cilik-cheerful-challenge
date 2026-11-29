@@ -650,8 +650,19 @@ function SubmissionCard({
           ? Promise.resolve({ data: { answers: session.answers } })
           : (supabase.from("exam_sessions") as any).select("answers").eq("id", session.id).maybeSingle(),
       ]);
+      let foundQuestions: any[] = qRes.data || [];
+      const foundIds = new Set(foundQuestions.map((q: any) => q.id));
+      const missingEssayIds = essayQuestionIds.filter((id) => !foundIds.has(id));
+      if (missingEssayIds.length > 0) {
+        const { data: archivedEssayQs } = await (supabase.from("archived_questions") as any)
+          .select("id, question, image_url")
+          .in("id", missingEssayIds);
+        if (archivedEssayQs && archivedEssayQs.length > 0) {
+          foundQuestions = [...foundQuestions, ...archivedEssayQs];
+        }
+      }
       return {
-        questions: qRes.data || [],
+        questions: foundQuestions,
         answers: (aRes.data?.answers as Record<string, any>) || {},
       };
     },
@@ -934,8 +945,8 @@ function FullHistoryViewer({
     if (!data || !session) return;
     const student = session.students;
     const sched = session.exam_schedules;
-    const studentName = student?.name || "Siswa";
-    const subjectName = sched?.subjects?.name || "Ujian";
+    const studentName = student?.name || session.student_name_snapshot || "Siswa";
+    const subjectName = sched?.subjects?.name || session.subject_name_snapshot || "Ujian";
 
     const html = generateStudentReportHtml({
       session,

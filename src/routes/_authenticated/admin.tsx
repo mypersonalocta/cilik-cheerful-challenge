@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate, redirect } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { adminCreateUserFn, adminDeleteUserFn } from "@/lib/admin.functions";
 import { ImageUploader } from "@/components/ImageUploader";
@@ -1519,9 +1519,11 @@ function AdminDashboardPage() {
   const [newQImageUrl, setNewQImageUrl] = useState<string | null>(null);
   const [newQOptionImages, setNewQOptionImages] = useState<(string | null)[]>([null, null, null, null]);
   const [savingQuestion, setSavingQuestion] = useState(false);
+  const isCreatingQuestionRef = useRef(false);
 
   const handleCreateQuestion = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isCreatingQuestionRef.current || savingQuestion) return;
     if (!newQClassId || !newQSubjectId || !newQText.trim()) {
       showWarning("Data Belum Lengkap", "Pilih kelas, mata pelajaran, dan ketik pertanyaan.");
       return;
@@ -1545,6 +1547,7 @@ function AdminDashboardPage() {
       }
     }
 
+    isCreatingQuestionRef.current = true;
     setSavingQuestion(true);
     const insertPayload: any =
       newQKind === "pg"
@@ -1601,8 +1604,14 @@ function AdminDashboardPage() {
 
     const targetClassIds = Array.from(new Set([newQClassId, ...newQExtraClassIds].filter(Boolean)));
     const rowsToInsert = targetClassIds.map((cid) => ({ ...insertPayload, class_id: cid }));
-    const { error } = await (supabase.from("questions") as any).insert(rowsToInsert);
-    setSavingQuestion(false);
+    let error: any = null;
+    try {
+      const res = await (supabase.from("questions") as any).insert(rowsToInsert);
+      error = res.error;
+    } finally {
+      isCreatingQuestionRef.current = false;
+      setSavingQuestion(false);
+    }
 
     if (error) {
       const isColumnErr =
@@ -1627,6 +1636,7 @@ function AdminDashboardPage() {
       setNewQCategoryAnswers([0, 0, 0]);
       setNewQImageUrl(null);
       setNewQOptionImages([null, null, null, null]);
+      setNewQExtraClassIds([]);
       setIsAddingQuestion(false);
       qc.invalidateQueries({ queryKey: ["admin-questions"] });
     }
@@ -4218,8 +4228,8 @@ function AdminDashboardPage() {
                 </div>
               </label>
 
-              <label className="block text-xs font-semibold">
-                Teks Pertanyaan / Narasi
+              <div className="block text-xs font-semibold space-y-1">
+                <span>Teks Pertanyaan / Narasi</span>
                 <MathEditable multiline
                   rows={3}
                   value={newQText}
@@ -4227,7 +4237,7 @@ function AdminDashboardPage() {
                   placeholder="Ketik pertanyaan atau teks narasi soal di sini..."
                   className={input}
                 />
-              </label>
+              </div>
 
               <ImageUploader
                 value={newQImageUrl}
@@ -4527,15 +4537,15 @@ function AdminDashboardPage() {
                 </div>
               </label>
 
-              <label className="block text-xs font-semibold">
-                Teks Pertanyaan / Narasi
+              <div className="block text-xs font-semibold space-y-1">
+                <span>Teks Pertanyaan / Narasi</span>
                 <MathEditable multiline
                   rows={3}
                   value={editQText}
                   onChange={(__v: string) => setEditQText(__v)}
                   className={input}
                 />
-              </label>
+              </div>
 
               <ImageUploader
                 value={editQImageUrl}

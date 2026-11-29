@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate, redirect } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { WordImport } from "@/components/WordImport";
 import { ImageUploader } from "@/components/ImageUploader";
@@ -422,9 +422,12 @@ function GuruPage() {
     return sortQuestionsByKind(list);
   }, [questionList, filterKind, searchQuestion]);
 
+  const isAddingQuestionRef = useRef(false);
+
   // Simpan Soal Manual (Create)
   const handleAddQuestion = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isAddingQuestionRef.current || saving) return;
     if (!activeClass || !activeSubject) return;
 
     if (!qText.trim()) {
@@ -450,6 +453,7 @@ function GuruPage() {
       }
     }
 
+    isAddingQuestionRef.current = true;
     setSaving(true);
     const activeClassId = (activeClass as any).id;
     const activeSubjectId = (activeSubject as any).id;
@@ -509,8 +513,14 @@ function GuruPage() {
 
     const targetClassIds = Array.from(new Set([activeClassId, ...extraClassIds].filter(Boolean)));
     const rowsToInsert = targetClassIds.map((cid) => ({ ...insertPayload, class_id: cid }));
-    const { error } = await (supabase.from("questions") as any).insert(rowsToInsert);
-    setSaving(false);
+    let error: any = null;
+    try {
+      const res = await (supabase.from("questions") as any).insert(rowsToInsert);
+      error = res.error;
+    } finally {
+      isAddingQuestionRef.current = false;
+      setSaving(false);
+    }
 
     if (error) {
       console.error(error);
@@ -1168,8 +1178,8 @@ function GuruPage() {
             )}
           </div>
 
-          <label className="block font-semibold">
-            Teks Pertanyaan / Narasi
+          <div className="block font-semibold space-y-1">
+            <span>Teks Pertanyaan / Narasi</span>
             <MathEditable multiline
               rows={3}
               value={qText}
@@ -1177,7 +1187,7 @@ function GuruPage() {
               placeholder="Tulis pertanyaan atau teks narasi soal di sini..."
               className={input}
             />
-          </label>
+          </div>
 
           <ImageUploader
             value={qImageUrl}
@@ -1640,15 +1650,15 @@ function GuruPage() {
                 )}
               </div>
 
-              <label className="block text-xs font-semibold">
-                Teks Pertanyaan / Narasi
+              <div className="block text-xs font-semibold space-y-1">
+                <span>Teks Pertanyaan / Narasi</span>
                 <MathEditable multiline
                   rows={3}
                   value={editQText}
                   onChange={(__v: string) => setEditQText(__v)}
                   className={input}
                 />
-              </label>
+              </div>
 
               <ImageUploader
                 value={editQImageUrl}

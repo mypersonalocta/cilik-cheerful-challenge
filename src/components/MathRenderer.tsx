@@ -263,13 +263,28 @@ export function MathRenderer({
       return toLatex(`${base}_{${normalSub}}`);
     });
 
-    // Pecahan dalam kurung: (1/2), (x+1/x-1)
-    content = outside(content, /\(([^()\/\n]+)\/([^()\/\n]+)\)/g, (_, a, b) =>
-      toLatex(`\\frac{${a.trim()}}{${b.trim()}}`)
-    );
-    // Pecahan angka: 3/4
-    content = outside(content, /(^|[^\w$])(\d+)\/(\d+)(?![\w])/g, (_, pre, a, b) =>
-      pre + toLatex(`\\frac{${a}}{${b}}`)
+    // Pecahan dalam kurung: (1/2), (3/2a), (x+1/x-1) — tolak kata "atau" seperti (Benar/Salah) atau (Ya/Tidak)
+    const isMathTerm = (s: string) => {
+      const t = s.trim();
+      if (!t || t.length > 30) return false;
+      // Tolak kata bahasa biasa (2+ huruf berurutan seperti Benar, Salah, Ya, Tidak, km, jam)
+      if (/[a-zA-Z]{2,}/.test(t)) return false;
+      return /^[a-zA-Z0-9+\-*^_.\s]+$/.test(t);
+    };
+    content = outside(content, /\(([^()\/\n]+)\/([^()\/\n]+)\)/g, (m, a, b) => {
+      if (!isMathTerm(a) || !isMathTerm(b)) return m;
+      return toLatex(`\\frac{${a.trim()}}{${b.trim()}}`);
+    });
+    // Pecahan angka & aljabar: 3/4, 3/2a, 2x/5, 3a/2b, 1/x, x/2
+    // Tidak menangkap tanggal (17/08/1945), satuan (km/jam, m/s), atau kata "atau" (Benar/Salah, dan/atau)
+    content = outside(
+      content,
+      /(^|[^\w$\/])(\d+[a-zA-Z]?|[a-zA-Z])\/(\d+[a-zA-Z]?|[a-zA-Z])(?![\w\/])/g,
+      (m, pre, a, b) => {
+        // Minimal salah satu sisi harus mengandung angka agar "m/s" atau "a/b" biasa tidak tertukar dengan satuan/atau
+        if (!/\d/.test(a) && !/\d/.test(b)) return m;
+        return pre + toLatex(`\\frac{${a}}{${b}}`);
+      }
     );
     // Akar: 3√(8), √(16), √16
     content = outside(content, /(\d*)√\(([^()]+)\)|(\d*)√([a-zA-Z0-9]+)/g, (_, d1, i1, d2, i2) => {

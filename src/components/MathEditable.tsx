@@ -1,11 +1,20 @@
-import { useEffect, useRef, useState, useLayoutEffect } from "react";
+import { useRef, useLayoutEffect } from "react";
 import { MathRenderer } from "@/components/MathRenderer";
 
+/** Deteksi apakah teks mengandung rumus matematika (LaTeX, pecahan, pangkat, akar, tabel) atau format sorotan */
+function hasRichFormatting(text: string): boolean {
+  if (!text) return false;
+  return (
+    /\$|\\[a-zA-Z()[\]]|[\^_]|√|[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻ⁿ₀₁₂₃₄₅₆₇₈₉]|(?:\d+[a-zA-Z]?|[a-zA-Z])\s*\/\s*(?:\d+[a-zA-Z]?|[a-zA-Z])|\*\*[^*]+\*\*|\*[^*\n]+\*|\|[^|\n]+\|/.test(
+      text
+    )
+  );
+}
+
 /**
- * Field teks yang langsung menampilkan rumus matematika (KaTeX).
- * Klik untuk mengedit teks mentah, klik di luar untuk kembali ke tampilan rumus.
- * Saat diedit, tinggi textarea otomatis menyesuaikan isi teks (auto-expanding)
- * agar teks panjang tidak tertutup atau terpotong.
+ * Field teks dengan dukungan format sorotan (B/I/U) dan pratinjau langsung rumus matematika (KaTeX).
+ * Selalu merender textarea/input asli (tanpa toggle blur/focus) sehingga kursor selalu stabil,
+ * tidak berkedip buka-tutup, dan nyaman dipakai di desktop maupun layar sentuh.
  */
 export function MathEditable({
   value,
@@ -24,9 +33,7 @@ export function MathEditable({
   placeholder?: string;
   ariaLabel?: string;
 }) {
-  const [editing, setEditing] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
 
   // Auto-resize textarea agar tingginya pas dengan konten teks
   const adjustTextareaHeight = () => {
@@ -37,21 +44,10 @@ export function MathEditable({
   };
 
   useLayoutEffect(() => {
-    if (editing && multiline) {
+    if (multiline) {
       adjustTextareaHeight();
     }
-  }, [editing, multiline, value]);
-
-  useEffect(() => {
-    if (editing) {
-      if (multiline) {
-        textareaRef.current?.focus();
-        adjustTextareaHeight();
-      } else {
-        inputRef.current?.focus();
-      }
-    }
-  }, [editing, multiline]);
+  }, [multiline, value, rows]);
 
   // Bungkus teks yang diseleksi dengan penanda markdown (**bold**, *italic*, __underline__)
   const wrapSelection = (marker: "**" | "*" | "__") => {
@@ -69,10 +65,48 @@ export function MathEditable({
     });
   };
 
-  if (editing) {
-    return multiline ? (
-      <div className="space-y-1">
-        <div className="flex items-center gap-1 text-[11px]">
+  // Sisipkan atau ubah teks terseleksi (mis. "3/2a") menjadi pecahan LaTeX eksplisit $\frac{...}{...}$
+  const insertFraction = () => {
+    const el = textareaRef.current;
+    if (!el) return;
+    const start = el.selectionStart ?? 0;
+    const end = el.selectionEnd ?? 0;
+    const selected = value.slice(start, end).trim();
+    let snippet: string;
+    let selStartOffset: number;
+    let selEndOffset: number;
+
+    if (selected.includes("/")) {
+      const [num, ...rest] = selected.split("/");
+      const den = rest.join("/").trim() || "b";
+      snippet = `$\\frac{${(num || "a").trim()}}{${den}}$`;
+      selStartOffset = snippet.length;
+      selEndOffset = snippet.length;
+    } else if (selected) {
+      snippet = `$\\frac{${selected}}{b}$`;
+      selStartOffset = snippet.length - 3;
+      selEndOffset = snippet.length - 2;
+    } else {
+      snippet = `$\\frac{a}{b}$`;
+      selStartOffset = 7;
+      selEndOffset = 8;
+    }
+
+    const next = `${value.slice(0, start)}${snippet}${value.slice(end)}`;
+    onChange(next);
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(start + selStartOffset, start + selEndOffset);
+      adjustTextareaHeight();
+    });
+  };
+
+  const showPreview = hasRichFormatting(value);
+
+  if (multiline) {
+    return (
+      <div className="space-y-1.5 w-full">
+        <div className="flex flex-wrap items-center gap-1 text-[11px]">
           <button
             type="button"
             onMouseDown={(e) => e.preventDefault()}
@@ -100,10 +134,20 @@ export function MathEditable({
           >
             U
           </button>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={insertFraction}
+            title="Sisipkan pecahan LaTeX (atau blok misal 3/2a lalu klik)"
+            className="rounded-md border border-border bg-muted/60 px-2 py-0.5 font-semibold hover:bg-muted transition"
+          >
+            a/b
+          </button>
           <span className="text-[10px] text-muted-foreground ml-1">
-            Blok kata lalu klik B/I/U untuk menyorot
+            Blok kata lalu klik B/I/U/a/b · Pecahan khusus: $\frac&#123;3&#125;&#123;2a&#125;$
           </span>
         </div>
+
         <textarea
           ref={textareaRef}
           rows={rows}
@@ -127,41 +171,43 @@ export function MathEditable({
               }
             }
           }}
-          onBlur={() => setEditing(false)}
           placeholder={placeholder}
           aria-label={ariaLabel}
-          className={`${className} overflow-hidden resize-none transition-[height] duration-75`}
+          className={`${className} overflow-hidden resize-none`}
           style={{ minHeight: `${rows * 1.5}rem` }}
         />
+
+        {showPreview && (
+          <div className="rounded-xl border border-border/70 bg-muted/30 px-3 py-2 text-xs">
+            <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground mb-1">
+              Pratinjau Tampilan
+            </div>
+            <div className="text-sm font-normal whitespace-pre-wrap break-words text-foreground">
+              <MathRenderer text={value} />
+            </div>
+          </div>
+        )}
       </div>
-    ) : (
-      <input
-        ref={inputRef}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        onBlur={() => setEditing(false)}
-        onKeyDown={(e) => e.key === "Enter" && setEditing(false)}
-        placeholder={placeholder}
-        aria-label={ariaLabel}
-        className={className}
-      />
     );
   }
 
   return (
-    <div
-      role="textbox"
-      tabIndex={0}
-      aria-label={ariaLabel}
-      title="Klik untuk mengedit"
-      onClick={() => setEditing(true)}
-      onFocus={() => setEditing(true)}
-      className={`${className} cursor-text whitespace-pre-wrap break-words ${multiline ? "min-h-[3.5rem]" : "min-h-[2.75rem]"}`}
-    >
-      {value ? (
-        <MathRenderer text={value} />
-      ) : (
-        <span className="text-muted-foreground">{placeholder || "Klik untuk mengisi..."}</span>
+    <div className="flex-1 min-w-0 space-y-1">
+      <input
+        type="text"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") e.preventDefault();
+        }}
+        placeholder={placeholder}
+        aria-label={ariaLabel}
+        className={className}
+      />
+      {showPreview && (
+        <div className="rounded-lg border border-border/70 bg-muted/30 px-2.5 py-1 text-xs font-normal whitespace-pre-wrap break-words text-foreground">
+          <MathRenderer text={value} />
+        </div>
       )}
     </div>
   );

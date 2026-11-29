@@ -605,13 +605,25 @@ export async function getStudentExamData(
       .select(selectColumns)
       .in("id", questionIds);
 
-    // Urutkan sesuai question_ids
-    if (rawQuestions) {
-      const map = new Map(rawQuestions.map((q: any) => [q.id, q]));
-      questions = questionIds
-        .map((qid: string) => map.get(qid))
-        .filter(Boolean) as any[];
+    const map = new Map<string, any>((rawQuestions || []).map((q: any) => [q.id, q]));
+
+    // Jika sesi SUDAH selesai namun sebagian/seluruh soal telah dihapus guru, ambil dari archived_questions
+    if (isFinished) {
+      const missingIds = questionIds.filter((qid) => !map.has(qid));
+      if (missingIds.length > 0) {
+        const { data: archivedRows } = await (admin.from("archived_questions") as any)
+          .select(selectColumns)
+          .in("id", missingIds);
+        for (const aq of archivedRows || []) {
+          map.set(aq.id, aq);
+        }
+      }
     }
+
+    // Urutkan sesuai question_ids
+    questions = questionIds
+      .map((qid: string) => map.get(qid))
+      .filter(Boolean) as any[];
   }
 
   await lastSeenPromise;

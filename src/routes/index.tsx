@@ -72,6 +72,34 @@ function clearLocalBackup(sessionId?: string | null) {
   }
 }
 
+/** Deteksi error lonjakan batas koneksi hosting (Apache/CloudLinux HTTP 508, 502, 503, 504, 429, atau jaringan putus sesaat) */
+function isTransientOverloadError(err: unknown): boolean {
+  const msg = String((err as any)?.message || err || "");
+  return (
+    /508|502|503|504|429|Resource Limit|Unexpected token '<'|Failed to fetch|NetworkError|Load failed|fetch failed/i.test(
+      msg
+    )
+  );
+}
+
+/** Jalankan fungsi server dengan auto-retry ber-jitter saat hosting menyentuh batas Entry Processes (HTTP 508) */
+async function withOverloadRetry<T>(fn: () => Promise<T>, maxRetries = 4): Promise<T> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastErr = err;
+      if (attempt >= maxRetries || !isTransientOverloadError(err)) {
+        throw err;
+      }
+      const backoffMs = (attempt + 1) * 900 + Math.floor(Math.random() * 1600);
+      await new Promise((resolve) => setTimeout(resolve, backoffMs));
+    }
+  }
+  throw lastErr;
+}
+
 function IndexExamPage() {
   const navigate = useNavigate();
 
@@ -678,7 +706,10 @@ function IndexExamPage() {
     setLoginLoading(true);
 
     try {
-      const res: any = await studentLoginFn({ data: { nis, token: tokenInput } });
+      const res: any = await withOverloadRetry(
+        () => studentLoginFn({ data: { nis, token: tokenInput } }),
+        4
+      );
       if (!res.success) {
         if (res.inactiveStudent) {
           showWarning("Akses Dibatasi", "Akun Anda belum diaktifkan untuk mengikuti ujian. Silakan hubungi pengawas ruangan.");
@@ -693,7 +724,7 @@ function IndexExamPage() {
       let sessionInfo = res.sessionInfo || null;
       let loadError: string | null = null;
       if (!sessionInfo) {
-        const sessRes = await getStudentSessionFn();
+        const sessRes = await withOverloadRetry(() => getStudentSessionFn(), 3);
         sessionInfo = sessRes.sessionInfo || null;
         loadError = sessRes.error || null;
       }
@@ -722,7 +753,11 @@ function IndexExamPage() {
       }
     } catch (err: any) {
       console.error("Login exception:", err);
-      setLoginError(err?.message || "Terjadi kesalahan pada server saat verifikasi.");
+      if (isTransientOverloadError(err)) {
+        setLoginError("Server sedang sibuk melayani antrean peserta. Silakan tekan tombol Masuk sekali lagi.");
+      } else {
+        setLoginError(err?.message || "Terjadi kesalahan pada server saat verifikasi.");
+      }
     } finally {
       setLoginLoading(false);
     }
@@ -773,17 +808,18 @@ function IndexExamPage() {
       if (!(questionId in queuedAnswersRef.current)) {
         queuedAnswersRef.current[questionId] = value;
       }
-      if (retryCount < 3 && !isFinishingRef.current) {
+      if (retryCount < 5 && !isFinishingRef.current) {
         if (saveTimersRef.current[questionId]) {
           clearTimeout(saveTimersRef.current[questionId]);
         }
+        const retryDelayMs = (retryCount + 1) * 1800 + Math.floor(Math.random() * 1500);
         saveTimersRef.current[questionId] = setTimeout(() => {
           delete saveTimersRef.current[questionId];
           const latestVal = queuedAnswersRef.current[questionId];
           if (latestVal !== undefined) {
             sendAnswerToServer(questionId, latestVal, retryCount + 1);
           }
-        }, (retryCount + 1) * 2500);
+        }, retryDelayMs);
       }
     } finally {
       pendingSavesRef.current = Math.max(0, pendingSavesRef.current - 1);
@@ -846,7 +882,17 @@ function IndexExamPage() {
     setUnlockError(null);
     setUnlockLoading(true);
 
-    const res: any = await studentUnlockFn({ data: { token: unlockTokenInput } });
+    let res: any;
+    try {
+      res = await withOverloadRetry(
+        () => studentUnlockFn({ data: { token: unlockTokenInput } }),
+        3
+      );
+    } catch {
+      setUnlockLoading(false);
+      setUnlockError("Server sedang sibuk. Silakan coba klik Buka Kunci sekali lagi.");
+      return;
+    }
     setUnlockLoading(false);
 
     if (!res.success) {
@@ -875,14 +921,14 @@ function IndexExamPage() {
     setFinishingExam(true);
     try {
       // Pastikan semua jawaban yang masih antre di debounce / localStorage tersimpan ke server sebelum dinilai.
-      // Saat auto-finish, beri batas waktu flush maks 2.5 detik lalu sebar submit dengan jitter acak 0-6 detik
-      // agar 500 siswa yang waktu jadwalnya habis serentak tidak menghantam server di 1 detik yang sama.
+      // Saat auto-finish, beri batas waktu flush maks 2.5 detik lalu sebar submit dengan jitter acak 0-15 detik
+      // agar 300-500 siswa tetap di bawah batas Entry Processes (HTTP 508) pada shared hosting.
       if (isAuto) {
         await Promise.race([
           flushPendingAnswers().catch(() => {}),
           new Promise<void>((resolve) => setTimeout(resolve, 2500)),
         ]);
-        const submitJitterMs = Math.floor(Math.random() * 6000);
+        const submitJitterMs = Math.floor(Math.random() * 15_000);
         if (submitJitterMs > 0) {
           await new Promise<void>((resolve) => setTimeout(resolve, submitJitterMs));
         }
@@ -907,17 +953,22 @@ function IndexExamPage() {
         }
       } catch { }
 
+      // Retry otomatis hingga 5x dengan jitter acak jika terkena limit koneksi hosting (HTTP 508/503) baik saat auto maupun manual
       let res: any = null;
-      const maxAttempts = isAuto ? 3 : 1;
+      const maxAttempts = 5;
       for (let attempt = 0; attempt < maxAttempts; attempt++) {
         try {
           res = await studentFinishFn();
           if (res?.success) break;
-        } catch {
+        } catch (finErr) {
           res = null;
+          if (!isAuto && !isTransientOverloadError(finErr) && attempt >= 1) {
+            break;
+          }
         }
         if (attempt < maxAttempts - 1) {
-          await new Promise((r) => setTimeout(r, 1500 + Math.floor(Math.random() * 1500)));
+          const backoffMs = 1200 + attempt * 1000 + Math.floor(Math.random() * 2000);
+          await new Promise((r) => setTimeout(r, backoffMs));
         }
       }
 
@@ -1730,7 +1781,7 @@ function IndexExamPage() {
                       if (!hasKeys) {
                         setLoadingFinishedReview(true);
                         try {
-                          const freshRes = await getStudentSessionFn();
+                          const freshRes = await withOverloadRetry(() => getStudentSessionFn(), 3);
                           if (freshRes?.sessionInfo) {
                             reviewLoadedRef.current = true;
                             setSession(freshRes.sessionInfo);

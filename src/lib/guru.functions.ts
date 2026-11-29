@@ -63,15 +63,29 @@ export const getSessionQuestionsReviewFn = createServerFn({ method: "POST" })
 
     const questionIds: string[] = session.question_ids || [];
 
-    // 2. Ambil seluruh soal terkait menggunakan admin client
-    const { data: questions, error: qErr } = questionIds.length > 0
-      ? await (admin.from("questions") as any)
-          .select("id, kind, question, options, categories, answer, answers, image_url, option_images, created_by")
-          .in("id", questionIds)
-      : { data: [], error: null };
+    // 2. Ambil seluruh soal terkait menggunakan admin client (dengan fallback ke archived_questions bila soal sudah dihapus)
+    let questions: any[] = [];
+    if (questionIds.length > 0) {
+      const { data: liveQs, error: qErr } = await (admin.from("questions") as any)
+        .select("id, kind, question, options, categories, answer, answers, image_url, option_images, created_by")
+        .in("id", questionIds);
 
-    if (qErr) {
-      throw new Error(`Gagal memuat soal: ${qErr.message}`);
+      if (qErr) {
+        throw new Error(`Gagal memuat soal: ${qErr.message}`);
+      }
+
+      questions = liveQs || [];
+      const foundSet = new Set(questions.map((q: any) => q.id));
+      const missingIds = questionIds.filter((id) => !foundSet.has(id));
+
+      if (missingIds.length > 0) {
+        const { data: archivedQs } = await (admin.from("archived_questions") as any)
+          .select("id, kind, question, options, categories, answer, answers, image_url, option_images, created_by")
+          .in("id", missingIds);
+        if (archivedQs && archivedQs.length > 0) {
+          questions = [...questions, ...archivedQs];
+        }
+      }
     }
 
     // 3. Otorisasi KETAT untuk Guru berdasarkan tabel teacher_assignments (Admin boleh melihat semua riwayat ujian)
@@ -192,11 +206,22 @@ export const getSessionsScoreBreakdownsFn = createServerFn({ method: "POST" })
     }
 
     if (needCompute.length > 0 && allQIds.size > 0) {
+      const allIdsArr = Array.from(allQIds);
       const { data: qRows } = await (admin.from("questions") as any)
         .select("id, kind, answer, answers")
-        .in("id", Array.from(allQIds));
+        .in("id", allIdsArr);
 
       const qMap = new Map((qRows || []).map((q: any) => [q.id, q]));
+      const missingIds = allIdsArr.filter((id) => !qMap.has(id));
+
+      if (missingIds.length > 0) {
+        const { data: archivedRows } = await (admin.from("archived_questions") as any)
+          .select("id, kind, answer, answers")
+          .in("id", missingIds);
+        for (const aq of archivedRows || []) {
+          qMap.set(aq.id, aq);
+        }
+      }
 
       for (const s of needCompute) {
         const qs = (s.question_ids || []).map((id: string) => qMap.get(id)).filter(Boolean);
