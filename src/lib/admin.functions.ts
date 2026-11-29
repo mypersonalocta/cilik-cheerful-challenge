@@ -18,12 +18,11 @@ async function verifyAdminAuth() {
   if (authErr || !userAuth?.user) {
     throw new Error("Akses ditolak: Sesi tidak sah.");
   }
-  const { data: profile } = await admin
-    .from("profiles")
+  const { data: profile } = await (admin.from("profiles") as any)
     .select("role")
     .eq("id", userAuth.user.id)
     .single();
-  if (profile?.role !== "admin") {
+  if ((profile as { role?: string } | null)?.role !== "admin") {
     throw new Error("Akses ditolak: Hanya administrator yang diizinkan mengelola pengguna.");
   }
   return userAuth.user;
@@ -66,7 +65,7 @@ export const adminCreateUserFn = createServerFn({ method: "POST" })
         });
 
         if (!authErr && newUser?.user) {
-          await admin.from("profiles").upsert({
+          await (admin.from("profiles") as any).upsert({
             id: newUser.user.id,
             email: data.email.trim(),
             full_name: data.fullName.trim(),
@@ -82,7 +81,7 @@ export const adminCreateUserFn = createServerFn({ method: "POST" })
     }
 
     // Fallback via database function (RPC)
-    const { data: rpcUserId, error: rpcErr } = await admin.rpc("admin_create_user", {
+    const { data: rpcUserId, error: rpcErr } = await (admin.rpc as any)("admin_create_user", {
       p_email: data.email.trim(),
       p_password: data.password,
       p_full_name: data.fullName.trim(),
@@ -131,7 +130,7 @@ export const adminDeleteUserFn = createServerFn({ method: "POST" })
     }
 
     // Fallback via database function (RPC)
-    const { error: rpcErr } = await admin.rpc("admin_delete_user", {
+    const { error: rpcErr } = await (admin.rpc as any)("admin_delete_user", {
       p_user_id: data.userId,
     });
 
