@@ -94,9 +94,24 @@ export function getSessionUser(): TeacherUser | null {
   return verifySessionToken(token);
 }
 
+function isSecureRequest(): boolean {
+  const override = process.env["COOKIE_SECURE"];
+  if (override === "true") return true;
+  if (override === "false") return false;
+  try {
+    const req = getRequest();
+    const proto = req?.headers?.get("x-forwarded-proto");
+    if (proto) return proto.split(",")[0]?.trim() === "https";
+    if (req?.url) return req.url.startsWith("https://");
+  } catch {
+    // ignore outside request context
+  }
+  return false;
+}
+
 export function setSessionCookie(user: TeacherUser): void {
   const token = createSessionToken(user);
-  const secure = process.env["NODE_ENV"] === "production" ? "; Secure" : "";
+  const secure = isSecureRequest() ? "; Secure" : "";
   setResponseHeader(
     "Set-Cookie",
     `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_TTL_SECONDS}${secure}`,
@@ -104,7 +119,7 @@ export function setSessionCookie(user: TeacherUser): void {
 }
 
 export function clearSessionCookie(): void {
-  const secure = process.env["NODE_ENV"] === "production" ? "; Secure" : "";
+  const secure = isSecureRequest() ? "; Secure" : "";
   setResponseHeader(
     "Set-Cookie",
     `${SESSION_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`,

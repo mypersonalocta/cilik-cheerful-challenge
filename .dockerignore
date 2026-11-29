@@ -1,0 +1,14 @@
+node_modules
+.output
+.nitro
+.tanstack
+.wrangler
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+dist
+coverage
+*.log
+npm-debug.log*

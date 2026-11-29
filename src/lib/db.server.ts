@@ -1,8 +1,8 @@
 import postgres, { type Sql } from "postgres";
 
 const globalForDb = globalThis as unknown as {
-  __pgSql?: Sql;
-  __pgSchemaPromise?: Promise<void>;
+  __pgSql?: Sql | undefined;
+  __pgSchemaPromise?: Promise<void> | undefined;
 };
 
 export function getDb(): Sql {

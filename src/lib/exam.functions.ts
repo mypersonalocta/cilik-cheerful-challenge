@@ -60,7 +60,7 @@ export const getQuestionsForExam = createServerFn({ method: "GET" })
     const { ensureSchema, getDb } = await import("./db.server");
     await ensureSchema();
     const sql = getDb();
-    return sql<
+    const rows = await sql<
       Pick<QuestionRow, "id" | "kind" | "question" | "options" | "answer">[]
     >`
       SELECT id, kind, question, options, answer
@@ -68,6 +68,7 @@ export const getQuestionsForExam = createServerFn({ method: "GET" })
       WHERE grade = ${data.grade} AND subject = ${data.subject}
       ORDER BY created_at ASC
     `;
+    return [...rows];
   });
 
 const submitExamSchema = z.object({
@@ -119,12 +120,13 @@ export const listTeacherQuestions = createServerFn({ method: "GET" })
     const { ensureSchema, getDb } = await import("./db.server");
     await ensureSchema();
     const sql = getDb();
-    return sql<QuestionRow[]>`
+    const rows = await sql<QuestionRow[]>`
       SELECT id, grade, subject, kind, question, options, answer, created_by, created_at
       FROM public.questions
       WHERE grade = ${data.grade} AND subject = ${data.subject}
       ORDER BY created_at ASC
     `;
+    return [...rows];
   });
 
 const questionInputSchema = z.discriminatedUnion("kind", [
@@ -231,20 +233,22 @@ export const listSubmissions = createServerFn({ method: "GET" })
     await ensureSchema();
     const sql = getDb();
     if (data.filter === "belum") {
-      return sql<SubmissionRow[]>`
+      const rows = await sql<SubmissionRow[]>`
         SELECT id, grade, subject, student_name, student_no, mc_correct, mc_total, essays, final_score, graded_at, created_at
         FROM public.submissions
         WHERE final_score IS NULL
         ORDER BY created_at DESC
         LIMIT 200
       `;
+      return [...rows];
     }
-    return sql<SubmissionRow[]>`
+    const rows = await sql<SubmissionRow[]>`
       SELECT id, grade, subject, student_name, student_no, mc_correct, mc_total, essays, final_score, graded_at, created_at
       FROM public.submissions
       ORDER BY created_at DESC
       LIMIT 200
     `;
+    return [...rows];
   });
 
 const gradeSubmissionSchema = z.object({
