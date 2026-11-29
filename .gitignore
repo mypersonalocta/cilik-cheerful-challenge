@@ -19,6 +19,7 @@ dist-ssr
 .env.*
 !.env.example
 db/supabase-dump.sql
+db/02-seed.sql
 
 # Wrangler / Cloudflare
 .wrangler/
