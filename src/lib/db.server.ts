@@ -21,9 +21,6 @@ export function getDb(): Sql {
     connect_timeout: 10,
   });
 
-  if (process.env["NODE_ENV"] !== "production") {
-    globalForDb.__pgSql = sql;
-  }
-
+  globalForDb.__pgSql = sql;
   return sql;
 }

@@ -1,7 +1,27 @@
 -- Full 17-Table PostgreSQL Schema untuk Ujian Ceria Cilik (Self-Hosted)
 CREATE SCHEMA IF NOT EXISTS extensions;
-CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA public;
-CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
+DO $$
+DECLARE
+  v_ext_schema text;
+BEGIN
+  SELECT n.nspname INTO v_ext_schema
+  FROM pg_extension e
+  JOIN pg_namespace n ON n.oid = e.extnamespace
+  WHERE e.extname = 'pgcrypto';
+
+  IF v_ext_schema IS NOT NULL AND v_ext_schema <> 'extensions' THEN
+    EXECUTE format(
+      'CREATE OR REPLACE FUNCTION extensions.crypt(text, text) RETURNS text LANGUAGE sql IMMUTABLE STRICT AS $f$ SELECT %I.crypt($1, $2) $f$',
+      v_ext_schema
+    );
+    EXECUTE format(
+      'CREATE OR REPLACE FUNCTION extensions.gen_salt(text) RETURNS text LANGUAGE sql VOLATILE STRICT AS $f$ SELECT %I.gen_salt($1) $f$',
+      v_ext_schema
+    );
+  END IF;
+END $$;
 
 DO $$ BEGIN
   IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'anon') THEN CREATE ROLE anon NOLOGIN; END IF;
