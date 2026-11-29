@@ -15,8 +15,9 @@ export function getDb(): Sql {
     );
   }
 
+  const maxPool = Number(process.env["PG_POOL_MAX"] ?? 25);
   const sql = postgres(url, {
-    max: 10,
+    max: Number.isFinite(maxPool) && maxPool > 0 ? maxPool : 25,
     idle_timeout: 20,
     connect_timeout: 10,
   });

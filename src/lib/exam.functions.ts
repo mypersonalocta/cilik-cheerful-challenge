@@ -54,21 +54,45 @@ const examQuerySchema = z.object({
   subject: subjectEnum,
 });
 
+type ExamQuestionItem = Pick<
+  QuestionRow,
+  "id" | "kind" | "question" | "options" | "answer"
+>;
+
+const EXAM_CACHE_TTL_MS = 60_000;
+const examQuestionCache = new Map<
+  string,
+  { expiresAt: number; data: ExamQuestionItem[] }
+>();
+
+function invalidateExamCache(grade: number, subject: string): void {
+  examQuestionCache.delete(`${grade}:${subject}`);
+}
+
 export const getQuestionsForExam = createServerFn({ method: "GET" })
   .validator((data: unknown) => examQuerySchema.parse(data))
   .handler(async ({ data }) => {
+    const cacheKey = `${data.grade}:${data.subject}`;
+    const cached = examQuestionCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.data;
+    }
+
     const { ensureSchema, getDb } = await import("./db.server");
     await ensureSchema();
     const sql = getDb();
-    const rows = await sql<
-      Pick<QuestionRow, "id" | "kind" | "question" | "options" | "answer">[]
-    >`
+    const rows = await sql<ExamQuestionItem[]>`
       SELECT id, kind, question, options, answer
       FROM public.questions
       WHERE grade = ${data.grade} AND subject = ${data.subject}
       ORDER BY created_at ASC
     `;
-    return [...rows];
+    const result = [...rows];
+    examQuestionCache.set(cacheKey, {
+      expiresAt: Date.now() + EXAM_CACHE_TTL_MS,
+      data: result,
+    });
+    return result;
   });
 
 const submitExamSchema = z.object({
@@ -168,6 +192,7 @@ export const createQuestion = createServerFn({ method: "POST" })
         ${context.user.id}
       )
     `;
+    invalidateExamCache(data.grade, data.subject);
     return { ok: true as const };
   });
 
@@ -200,6 +225,7 @@ export const createQuestionsBulk = createServerFn({ method: "POST" })
         `;
       }
     });
+    invalidateExamCache(data.grade, data.subject);
     return { ok: true as const, count: data.rows.length };
   });
 
@@ -214,10 +240,15 @@ export const deleteQuestion = createServerFn({ method: "POST" })
     const { ensureSchema, getDb } = await import("./db.server");
     await ensureSchema();
     const sql = getDb();
-    await sql`
+    const deleted = await sql<{ grade: number; subject: string }[]>`
       DELETE FROM public.questions
       WHERE id = ${data.id} AND created_by = ${context.user.id}
+      RETURNING grade, subject
     `;
+    const row = deleted[0];
+    if (row) {
+      invalidateExamCache(row.grade, row.subject);
+    }
     return { ok: true as const };
   });
 

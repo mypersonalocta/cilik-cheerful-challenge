@@ -8,6 +8,7 @@ node_modules
 .env
 .env.*
 !.env.example
+db/supabase-dump.sql
 dist
 coverage
 *.log
