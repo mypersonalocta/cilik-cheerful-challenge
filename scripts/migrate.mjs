@@ -108,7 +108,22 @@ async function runMigrations() {
       appliedSet.add("20261111000000_init.sql");
     }
 
-    // 3. Baca semua file migrasi di folder supabase/migrations
+    // 3. Pengaman data: jangan pernah menjalankan migrasi pembersihan/seeding awal (000010 & 000011)
+    //    pada database yang sudah memiliki data soal atau siswa agar data produksi 100% aman.
+    const DESTRUCTIVE_LEGACY_MIGRATIONS = new Set([
+      "20261113000010_clean_dummy_data_keep_admin.sql",
+      "20261113000011_seed_all_teachers_and_homerooms.sql",
+    ]);
+    let hasExistingProductionData = false;
+    try {
+      const [qCount] = await sql`select count(*)::int as c from public.questions;`;
+      const [sCount] = await sql`select count(*)::int as c from public.students;`;
+      hasExistingProductionData = (qCount?.c ?? 0) > 0 || (sCount?.c ?? 0) > 0;
+    } catch {
+      hasExistingProductionData = false;
+    }
+
+    // 4. Baca semua file migrasi di folder supabase/migrations
     const migrationsDir = path.join(rootDir, "supabase", "migrations");
     if (!fs.existsSync(migrationsDir)) {
       console.error(`\x1b[31mFolder migrasi tidak ditemukan: ${migrationsDir}\x1b[0m`);
@@ -125,6 +140,19 @@ async function runMigrations() {
     for (const file of migrationFiles) {
       if (appliedSet.has(file)) {
         console.log(`\x1b[90m⏭️  Sudah pernah diterapkan: ${file}\x1b[0m`);
+        continue;
+      }
+
+      if (hasExistingProductionData && DESTRUCTIVE_LEGACY_MIGRATIONS.has(file)) {
+        console.log(
+          `\x1b[36m🛡️  Melewati migrasi seeding/reset lama (database sudah berisi data): ${file}\x1b[0m`
+        );
+        await sql`
+          insert into public._schema_migrations (version)
+          values (${file})
+          on conflict (version) do nothing;
+        `;
+        appliedSet.add(file);
         continue;
       }
 

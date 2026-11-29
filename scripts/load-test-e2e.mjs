@@ -756,12 +756,21 @@ async function main() {
 
     if (KEEP_HISTORY === "full") {
       console.log(
-        `\n6. Menyimpan history ujian E2E (--keep-history=true):`
+        `\n6. Menyimpan kelas & history ujian E2E (--keep-history=true), membersihkan siswa, jadwal & bank soal dummy...`
       );
-      console.log(`   - Kelas          : UJI_${runTag}`);
+      if (testScheduleId) {
+        await admin.from("exam_schedules").delete().eq("id", testScheduleId);
+      }
+      if (testClassId) {
+        // Soal otomatis diarsipkan ke archived_questions oleh trigger DB agar detail jawaban di history tetap bisa dibuka
+        await admin.from("questions").delete().eq("class_id", testClassId);
+        await admin.from("students").delete().eq("class_id", testClassId);
+      }
+      console.log(`   - Kelas          : UJI_${runTag} (dipertahankan untuk filter history)`);
       console.log(`   - Mata Pelajaran : ${subjectName}`);
-      console.log(`   - Jumlah Riwayat : ${TOTAL_USERS} siswa × ${TOTAL_QUESTIONS} soal terjawab penuh`);
-      console.log(`   Silakan buka menu Nilai / Riwayat Ujian (login Admin) lalu filter Kelas UJI_${runTag} untuk melihat detail jawaban tiap siswa!`);
+      console.log(`   - Data Dihapus   : ${TOTAL_USERS} akun siswa dummy, jadwal dummy, & bank soal dummy`);
+      console.log(`   - Tersisa        : Kelas UJI_${runTag} + ${TOTAL_USERS} riwayat pengerjaan (detail jawaban tetap tampil via arsip soal)`);
+      console.log(`   Silakan buka menu Nilai / Riwayat Ujian (login Admin) lalu filter Kelas UJI_${runTag}!`);
     } else if (KEEP_HISTORY === "snapshot") {
       console.log(
         `\n6. Menyimpan snapshot history saja (--keep-history=snapshot): menghapus jadwal & siswa dummy, mempertahankan riwayat nilai exam_sessions...`
